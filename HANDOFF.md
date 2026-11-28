@@ -8,16 +8,8 @@ quotes; git has those.
 
 ## Status (2026-11-28)
 
-- **0.5.0** is released and published. **0.6.0** is in progress on branch `0.6.0`.
-- New in 0.6.0: LED, bar and 7-segment displays; every chip's program is a visible file; the
-  assistant adds every part, works through Claude Code too and formats its answers; Ctrl+S works
-  while typing; source files stay inside the project folder; saving does not write over other
-  programs' changes; program files no chip runs open in tabs of their own; a failed save cannot
-  leave a file half-written; "Open file location" in the project's menus; faulty KiCad files
-  no longer crash the app; a SPICE import is limited to 5,000 parts; Stop works on a silent
-  assistant; Arduino builds time out; releases run the checks first (the workflow has not run
-  yet); one unreadable setting no longer resets all;
-  imports are drawn with wires; New project is a message box that can give the project a folder.
+- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`; only the version is raised
+  so far, and nothing is planned for it yet.
 - **Not yet tried by the user:** formatted assistant answers, the new conversation on changing
   model, the bar display's bolder look, and several chains on neighbouring chip pins.
 - 631 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
@@ -61,8 +53,7 @@ cargo fmt --all
 - Dropping a part keeps the Place tool. Releasing Ctrl drops an unfinished wire.
 - Build and Run save first.
 - A new project gets a folder of its own unless the user unticks it.
-- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept
-  (keeping it was offered for later).
+- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept.
 
 **Files**
 
@@ -102,15 +93,19 @@ cargo fmt --all
 6. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
    expressions, EXP/SFFM sources.
-7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows only files its circuit already has; the installer's project-file
-   association is untried.
+7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
+   only files its circuit already has; the installer's project-file association is untried.
 8. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
    same-named open files may share a cursor and undo (untested).
 9. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
    it did not happen again. If it does, record the file's changes while repeating the steps.
+10. **Responsiveness:** the DC operating point and the project's files are read on the interface
+    thread. Moving them off it is a redesign: only if sluggishness shows, and agreed first.
 
 ## Offered, not agreed (ask first)
 
 - Warn on an assistant card when new parts join nothing but ground.
 - Warn when a chip pin carries more than 20 mA.
 - Fan chains on neighbouring pins into evenly spaced rows.
+- Crash recovery: keep a copy of unsaved work.
+- Keep KiCad's own arrangement when importing.
