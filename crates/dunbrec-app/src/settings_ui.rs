@@ -200,6 +200,16 @@ impl SettingsDialog {
                     ui.label("Server address");
                     ui.add(TextEdit::singleline(&mut ai.ollama_url).desired_width(300.0));
                     ui.end_row();
+                    if ai::unencrypted_elsewhere(&ai.ollama_url) {
+                        ui.label("");
+                        // Wrapped by hand: a grid cell does not wrap.
+                        ui.colored_label(
+                            egui::Color32::from_rgb(220, 150, 30),
+                            "⚠ Not encrypted: others on the network could\n\
+                             read your circuit, programs and questions.",
+                        );
+                        ui.end_row();
+                    }
                     ui.label("Model");
                     model_row(ui, "ollama_model", &mut ai.ollama_model, &self.models);
                     ui.end_row();

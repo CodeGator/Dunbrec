@@ -117,9 +117,13 @@ fn main() -> eframe::Result {
             )),
         ..Default::default()
     };
-    eframe::run_native(
+    std::thread::spawn(ai::claude_code::tidy);
+    let ran = eframe::run_native(
         "Dunbrec",
         options,
         Box::new(|cc| Ok(Box::new(app::DunbrecApp::new(cc, initial, initial_project)))),
-    )
+    );
+    // An answer still being written is no longer wanted.
+    ai::claude_code::close();
+    ran
 }

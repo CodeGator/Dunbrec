@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 
 use dunbrec_mcu::process;
 use serde_json::Value;
@@ -68,6 +68,88 @@ fn find_in(folders: &[PathBuf]) -> Option<PathBuf> {
     })
 }
 
+/// The questions Claude Code is answering, so that closing Dunbrec can stop
+/// them all.
+#[derive(Default)]
+struct Sessions {
+    closing: AtomicBool,
+    running: AtomicU32,
+}
+
+/// One question, counted until dropped.
+struct Session<'a>(&'a Sessions);
+
+impl Sessions {
+    fn begin(&self) -> Session<'_> {
+        self.running.fetch_add(1, Ordering::SeqCst);
+        Session(self)
+    }
+
+    fn closing(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
+    }
+
+    /// Tell every question to stop, and wait up to `wait` for them to.
+    fn close(&self, wait: Duration) {
+        self.closing.store(true, Ordering::SeqCst);
+        let end = Instant::now() + wait;
+        while self.running.load(Ordering::SeqCst) > 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+static SESSIONS: Sessions = Sessions {
+    closing: AtomicBool::new(false),
+    running: AtomicU32::new(0),
+};
+
+/// Stop Claude Code and remove what it was given, before Dunbrec ends: waits a
+/// moment for that to be done.
+pub fn close() {
+    SESSIONS.close(Duration::from_secs(5));
+}
+
+/// How the name of every working folder starts.
+const FOLDER_PREFIX: &str = "dunbrec-assistant-";
+/// A working folder this old was left behind: no question lasts so long.
+const LEFT_BEHIND: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Remove the working folders that earlier runs left in the temporary folder
+/// (a crash, a computer switched off), which hold what was asked.
+pub fn tidy() {
+    remove_left_behind(&std::env::temp_dir(), SystemTime::now());
+}
+
+/// Remove the working folders in `dir` that are old at the time `now`.
+fn remove_left_behind(dir: &Path, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(FOLDER_PREFIX);
+        // Not through a link, which could lead anywhere.
+        let folder = entry.file_type().is_ok_and(|t| t.is_dir());
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|then| now.duration_since(then).is_ok_and(|age| age > LEFT_BEHIND));
+        if ours && folder && old {
+            // What cannot be removed now is tried again next time.
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// A new empty folder to run in, removed when dropped.
 struct WorkFolder(PathBuf);
 
@@ -75,7 +157,7 @@ impl WorkFolder {
     fn new() -> Result<WorkFolder, String> {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!(
-            "dunbrec-assistant-{}-{}",
+            "{FOLDER_PREFIX}{}-{}",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
@@ -192,6 +274,11 @@ pub(super) fn run(
     repaint: &dyn Fn(),
 ) -> Result<(), String> {
     let program = find().ok_or(NOT_FOUND)?;
+    // Declared first, so it ends last: after the folder has gone.
+    let _session = SESSIONS.begin();
+    if SESSIONS.closing() {
+        return Ok(());
+    }
     let folder = WorkFolder::new()?;
     let instructions = folder.0.join("instructions.txt");
     std::fs::write(&instructions, &request.system)
@@ -232,7 +319,7 @@ pub(super) fn run(
 
     let mut heard = Instant::now();
     let outcome = loop {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.load(Ordering::Relaxed) || SESSIONS.closing() {
             break Ok(());
         }
         match lines.recv_timeout(TICK) {
@@ -366,6 +453,41 @@ mod tests {
             r#"{{"type":"stream_event","event":{{"delta":{{"type":"text_delta","text":"a@{BREAK}b"}}}}}}"#
         );
         assert_eq!(parse_line(&line), Delta::Text("a@b".into()));
+    }
+
+    #[test]
+    fn closing_waits_for_the_questions_to_stop() {
+        let sessions = Sessions::default();
+        std::thread::scope(|scope| {
+            let session = sessions.begin();
+            let answering = &sessions;
+            scope.spawn(move || {
+                while !answering.closing() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+                drop(session);
+            });
+            sessions.close(Duration::from_secs(10));
+            assert_eq!(sessions.running.load(Ordering::SeqCst), 0);
+        });
+    }
+
+    #[test]
+    fn only_old_working_folders_are_removed() {
+        let dir = std::env::temp_dir().join(format!("dunbrec-tidy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let left = dir.join(format!("{FOLDER_PREFIX}1-0"));
+        let other = dir.join("someone-elses");
+        std::fs::create_dir_all(&left).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(left.join("instructions.txt"), "circuit").unwrap();
+        // Just made: it may be in use.
+        remove_left_behind(&dir, SystemTime::now());
+        assert!(left.is_dir());
+        remove_left_behind(&dir, SystemTime::now() + 2 * LEFT_BEHIND);
+        assert!(!left.exists() && other.is_dir());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

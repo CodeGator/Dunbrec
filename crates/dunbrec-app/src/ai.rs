@@ -104,6 +104,28 @@ impl AiSettings {
     }
 }
 
+/// Whether what is sent to the server at `url` crosses a network where it can
+/// be read: it is on another computer, and the address is not `https`.
+pub fn unencrypted_elsewhere(url: &str) -> bool {
+    let url = url.trim();
+    let rest = match url.split_once("://") {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => rest,
+        Some(_) => return false,
+        None => url,
+    };
+    let server = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let server = server.rsplit('@').next().unwrap_or("");
+    let host = match server.strip_prefix('[') {
+        Some(bracketed) => bracketed.split(']').next().unwrap_or(""),
+        None => server.split(':').next().unwrap_or(""),
+    };
+    let this_computer = host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified());
+    !host.is_empty() && !this_computer
+}
+
 /// The Claude API key, in the Windows Credential Manager.
 pub mod key {
     const SERVICE: &str = "Dunbrec";
@@ -647,6 +669,32 @@ mod tests {
         assert!(m.contains("invalid x-api-key") && m.contains("API key"));
         assert!(http_error(404, r#"{"error":"model 'x' not found"}"#).contains("not found"));
         assert!(http_error(500, "<html>").contains("500"));
+    }
+
+    #[test]
+    fn an_unencrypted_server_elsewhere_is_noticed() {
+        for url in [
+            "http://192.168.1.20:11434",
+            " HTTP://server.local/ ",
+            "server:11434",
+            "http://localhost.example.com",
+            "http://localhost@evil.example",
+            "http://[fe80::1]:11434",
+        ] {
+            assert!(unencrypted_elsewhere(url), "{url}");
+        }
+        for url in [
+            DEFAULT_OLLAMA_URL,
+            "localhost:11434",
+            "http://127.0.0.1:11434",
+            "http://127.1.2.3",
+            "http://[::1]:11434",
+            "http://0.0.0.0:11434",
+            "https://server.example",
+            "",
+        ] {
+            assert!(!unencrypted_elsewhere(url), "{url}");
+        }
     }
 
     #[test]
