@@ -61,7 +61,9 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 
 ## The app
 
-- **Panels** (`dock.rs`, `PaneViewer` in `app.rs`) are `egui_dock` tabs; the menu, toolbar and
+- `app.rs` holds the application's state and each frame; the rest of it is in `app/`, by
+  subject.
+- **Panels** (`dock.rs`, `PaneViewer` in `app/viewers.rs`) are `egui_dock` tabs; the menu, toolbar and
   status bar are fixed. The layout is saved apart from `Settings` and restored through `sanitize`;
   bump the `dunbrec.layout.v1` key if old layouts cannot express a change. In a split, `fraction`
   is the first child's share, whatever the crate's wording says.
@@ -118,6 +120,13 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   current over 20 ms so multiplexed digits look steady. Displays simulate as composites of real
   LEDs, which solve their own series resistance (`Diode::folded`).
 - `pins()` returns static lists, so each variant needs its own.
+
+## Other programs and releases
+
+- Start other programs through `dunbrec_mcu::process` (full search paths only, no console
+  window, stopping a whole process tree).
+- The release workflow runs fmt, clippy and the tests with a pinned toolchain, and builds
+  `--locked`. Raise the pinned version on purpose.
 
 ## Traps
 

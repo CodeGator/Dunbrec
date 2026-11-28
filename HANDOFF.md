@@ -14,11 +14,13 @@ quotes; git has those.
   while typing; source files stay inside the project folder; saving does not write over other
   programs' changes; program files no chip runs open in tabs of their own; a failed save cannot
   leave a file half-written; "Open file location" in the project's menus; faulty KiCad files
-  no longer crash the app, and a SPICE import is limited to 5,000 parts.
+  no longer crash the app; a SPICE import is limited to 5,000 parts; Stop works on a silent
+  assistant; Arduino builds time out; releases run the checks first (the workflow has not run
+  yet); one unreadable setting no longer resets all.
 - **Not yet tried by the user:** formatted assistant answers, the new conversation on changing
   model, the bar display's bolder look, and several chains on neighbouring chip pins.
 - Releasing 0.6.0 has not been asked for.
-- 612 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 622 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -99,8 +101,7 @@ cargo fmt --all
    expressions, EXP/SFFM sources.
 7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows only files its circuit already has; the installer's project-file
    association is untried.
-8. **Small faults, not fixed:** runs of spaces in the CD4066 hint (`properties.rs`) and context
-   size hint (`settings_ui.rs`); source text boxes take their id from the file name alone, so
+8. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
    same-named open files may share a cursor and undo (untested).
 9. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
    it did not happen again. If it does, record the file's changes while repeating the steps.
