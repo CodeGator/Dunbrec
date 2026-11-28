@@ -15,7 +15,7 @@ use dunbrec_core::units::format_value;
 use dunbrec_core::{ComponentKind, Netlist, Schematic};
 use egui::{Align, Color32, FontId, Layout, RichText, ScrollArea, TextEdit, Ui};
 
-use crate::ai::{self, AiSettings, Chat, ChatMessage, Event, Request, Role};
+use crate::ai::{self, AiSettings, Chat, ChatMessage, Event, Provider, Request, Role};
 use crate::edits::{self, DiffKind, Edit};
 use crate::part_edits::{self, NewPart};
 
@@ -32,6 +32,14 @@ design circuits, and write or debug firmware (AVR assembly or Arduino C++). \
 Be concrete and concise: name parts by their designators, give component values, \
 and explain why. When live readings are included, they are a snapshot taken when \
 the question was sent; compare them with what the circuit should do.
+
+The user is looking at the schematic, so describe a circuit by the designators, pin \
+names and net names it has. What is inside a chip is not drawn. When you mention \
+something inside one, say that it is inside that chip, by its designator, and what it \
+does in plain words (\"a switch inside U1 connects its DIS pin to ground\"). Never name \
+it as if it were a part of the circuit (not \"the DIS transistor\"). Automatic net names \
+such as N001 are not shown on the schematic either: in what you explain, call such a net \
+by what is on it (\"the 9 V supply line\"). Keep those names for the blocks below.
 
 You cannot change the document yourself, but you can suggest changes that the user \
 applies with one click. Only use these blocks for a change you actually recommend:
@@ -320,6 +328,19 @@ pub struct Assistant {
     error: Option<String>,
     /// Scroll to the newest text on the next frame.
     stick_to_bottom: bool,
+    /// The provider and model the conversation is with.
+    with: Option<(Provider, String)>,
+    /// A conversation was dropped because another model was chosen.
+    restarted: bool,
+}
+
+/// The provider and model `settings` choose, as shown to the user.
+fn chosen(settings: &AiSettings) -> String {
+    let model = match settings.model() {
+        "" => "no model chosen",
+        m => m,
+    };
+    format!("{} · {model}", settings.provider.name())
 }
 
 /// Which suggested change: the message it is in and its block in that message.
@@ -351,6 +372,51 @@ impl Assistant {
             Err(e) => Outcome::Failed(e),
         };
         self.outcomes.insert(key, outcome);
+    }
+
+    /// Drop the conversation, and stop any answer still arriving.
+    fn clear(&mut self) {
+        if let Some(chat) = self.chat.take() {
+            chat.cancel();
+        }
+        self.messages.clear();
+        self.outcomes.clear();
+        self.error = None;
+        self.with = None;
+        self.restarted = false;
+    }
+
+    /// Start afresh if `settings` choose another provider or model than the
+    /// conversation is with: a new one would take the earlier answers for its
+    /// own, and be sent what was said to another.
+    pub fn follow(&mut self, settings: &AiSettings) {
+        let Some((provider, model)) = &self.with else {
+            return;
+        };
+        if self.messages.is_empty()
+            || (*provider == settings.provider && model == settings.model().trim())
+        {
+            return;
+        }
+        self.clear();
+        self.restarted = true;
+    }
+
+    /// Put a question and its answer in, as if asked of `settings`' model.
+    #[cfg(test)]
+    pub fn pretend_asked(&mut self, settings: &AiSettings) {
+        for (role, text) in [(Role::User, "Why?"), (Role::Assistant, "Because.")] {
+            self.messages.push(ChatMessage {
+                role,
+                text: text.into(),
+            });
+        }
+        self.with = Some((settings.provider, settings.model().trim().into()));
+    }
+
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.messages.is_empty()
     }
 
     /// Drain what the worker has sent so far.
@@ -397,6 +463,8 @@ impl Assistant {
         }
         self.input.clear();
         self.error = None;
+        self.with = Some((view.settings.provider, view.settings.model().trim().into()));
+        self.restarted = false;
         self.messages.push(ChatMessage {
             role: Role::User,
             text,
@@ -426,17 +494,7 @@ impl Assistant {
         let busy = self.chat.is_some();
 
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!(
-                    "{} · {}",
-                    view.settings.provider.name(),
-                    match view.settings.model() {
-                        "" => "no model chosen",
-                        m => m,
-                    }
-                ))
-                .weak(),
-            );
+            ui.label(RichText::new(chosen(view.settings)).weak());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.small_button("⚙ Settings").clicked() {
                     command = Some(Command::OpenSettings);
@@ -448,9 +506,7 @@ impl Assistant {
                     )
                     .clicked()
                 {
-                    self.messages.clear();
-                    self.outcomes.clear();
-                    self.error = None;
+                    self.clear();
                 }
             });
         });
@@ -508,6 +564,10 @@ impl Assistant {
             .show(ui, |ui| {
                 if self.messages.is_empty() {
                     ui.add_space(8.0);
+                    if self.restarted {
+                        ui.label(format!("New conversation with {}.", chosen(view.settings)));
+                        ui.add_space(8.0);
+                    }
                     ui.label(
                         RichText::new(
                             "Ask for help finding a fault, choosing parts, or writing \
@@ -554,6 +614,12 @@ fn show_message(
     let mut command = None;
     for (n, block) in split_blocks(&message.text).into_iter().enumerate() {
         match block {
+            Block::Text(t) if message.role == Role::Assistant => {
+                // Each piece apart, so that one's parts are not taken for
+                // another's.
+                ui.push_id((index, n), |ui| crate::markdown::show(ui, t));
+            }
+            // What the user typed is shown as it was typed.
             Block::Text(t) => {
                 ui.add(egui::Label::new(t).selectable(true).wrap());
             }
@@ -952,6 +1018,43 @@ mod tests {
         assert!(answered(vec![Event::Done], true).error.is_none());
         let a = answered(vec![Event::Text("Yes".into()), Event::Done], false);
         assert!(a.error.is_none() && a.messages.len() == 2);
+    }
+
+    #[test]
+    fn another_model_starts_a_new_conversation() {
+        let mut settings = AiSettings {
+            ollama_model: "one".into(),
+            ..AiSettings::default()
+        };
+        let mut a = Assistant::default();
+        // Nothing said yet: nothing to start afresh.
+        a.follow(&settings);
+        assert!(!a.restarted);
+        a.pretend_asked(&settings);
+        a.record((1, 0), Ok("done".into()));
+        // Other settings, and spaces round the same name, keep it.
+        settings.ollama_context += 1;
+        settings.ollama_model = " one ".into();
+        settings.claude_model = "other".into();
+        a.follow(&settings);
+        assert!(!a.is_empty() && !a.restarted);
+        // Another model drops it, with what became of its suggestions.
+        settings.ollama_model = "two".into();
+        a.follow(&settings);
+        assert!(a.is_empty() && a.outcomes.is_empty() && a.restarted);
+        // So does another provider with a model of the same name, and an
+        // answer still arriving is stopped.
+        a.pretend_asked(&settings);
+        let (_tx, rx) = std::sync::mpsc::channel();
+        let chat = crate::ai::Chat::from_events(rx);
+        let stop = chat.stop_switch();
+        a.chat = Some(chat);
+        settings.provider = Provider::Claude;
+        settings.claude_model = "two".into();
+        a.follow(&settings);
+        assert!(a.is_empty() && a.chat.is_none() && a.restarted);
+        assert!(stop.load(std::sync::atomic::Ordering::Relaxed));
+        assert_eq!(chosen(&settings), "Claude · two");
     }
 
     #[test]

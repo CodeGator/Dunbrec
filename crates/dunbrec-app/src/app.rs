@@ -343,6 +343,7 @@ impl DunbrecApp {
             .storage
             .and_then(|s| eframe::get_value(s, STORAGE_KEY))
             .unwrap_or_default();
+        cc.egui_ctx.set_fonts(crate::fonts::definitions());
         cc.egui_ctx.set_theme(settings.theme.preference());
         cc.egui_ctx.set_zoom_factor(settings.text_size.factor());
         let mut startup_problems = Vec::new();
@@ -1137,6 +1138,19 @@ impl DunbrecApp {
         std::mem::swap(&mut self.serial, &mut tools.serial);
         std::mem::swap(&mut self.debugger, &mut tools.debugger);
         std::mem::swap(&mut self.assistant, &mut tools.assistant);
+    }
+
+    /// Once Settings is closed, start every circuit's conversation afresh if
+    /// another model was chosen. Not while it is open: looking through the
+    /// choices loses nothing.
+    fn follow_model(&mut self) {
+        if self.settings_dialog.open {
+            return;
+        }
+        self.assistant.follow(&self.settings.ai);
+        for circuit in &mut self.circuits {
+            circuit.tools.assistant.follow(&self.settings.ai);
+        }
     }
 
     /// Fresh instruments, for the first circuit to be opened or none.
@@ -4342,6 +4356,7 @@ impl eframe::App for DunbrecApp {
 
         self.dialogs(ctx);
         self.settings_dialog.show(ctx, &mut self.settings);
+        self.follow_model();
     }
 }
 
@@ -5879,6 +5894,33 @@ mod tests {
         f.rig.click("Medium");
         f.rig.click("Large");
         assert_eq!(f.rig.app.settings.bar_size, BarSize::Large);
+    }
+
+    #[test]
+    fn another_model_clears_every_circuits_conversation_when_settings_close() {
+        let mut f = fixture("model");
+        f.open_both();
+        f.rig.app.settings.ai.ollama_model = "one".into();
+        let ai = f.rig.app.settings.ai.clone();
+        let active = f.rig.app.active;
+        f.rig.app.assistant.pretend_asked(&ai);
+        f.rig.app.circuits[1 - active]
+            .tools
+            .assistant
+            .pretend_asked(&ai);
+        let kept = |f: &Fixture| {
+            (
+                !f.rig.app.assistant.is_empty(),
+                !f.rig.app.circuits[1 - active].tools.assistant.is_empty(),
+            )
+        };
+        f.rig.app.settings_dialog.open();
+        f.rig.app.settings.ai.ollama_model = "two".into();
+        f.rig.settle();
+        assert_eq!(kept(&f), (true, true));
+        f.rig.app.settings_dialog.open = false;
+        f.rig.settle();
+        assert_eq!(kept(&f), (false, false));
     }
 
     #[test]

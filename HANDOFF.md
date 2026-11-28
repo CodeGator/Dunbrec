@@ -9,9 +9,9 @@ high level, one line on what it is written in, no steps and no other technical d
 one up to date.
 
 *Last updated: 2026-11-28. Version 0.6.0 in progress: four LED displays, every chip's program is
-now a visible source file, and the assistant can add every part, drawing parts in series with
-wires (tried by the user, with the fixes it needed). Version 0.5.0 is released and published.
-Start at "0.6.0" below.*
+now a visible source file, the assistant can add every part, drawing parts in series with wires
+(tried by the user, with the fixes it needed), and Claude Code is a third assistant provider (tried by
+the user; the formatted answers that followed are not yet). Version 0.5.0 is released and published. Start at "0.6.0" below.*
 
 ## Status
 
@@ -21,8 +21,8 @@ Version 0.3.0 was released on 2026-11-21 (tag `v0.3.0`, merged to `main`; 0.1.0 
 released the same day). Version 0.4.0 was merged to `main` and pushed to `release` on 2026-11-22;
 the workflow drafts the GitHub release `v0.4.0`, which is published by hand. Version 0.5.0 was
 merged to `main`, pushed to `release` and published on 2026-11-26. Work branches are named after
-the application version and merged into `main`; this one is `0.6.0`, which exists only on this
-computer (not pushed). A release is cut by merging the branch into `main` and pushing
+the application version and merged into `main`; this one is `0.6.0` (`origin/0.6.0` may lag
+behind the local branch). A release is cut by merging the branch into `main` and pushing
 `main:release`, which drafts the GitHub release (see `.github/workflows/release.yml`). Publishing
 the draft is a separate step, done when the user asks (`gh release edit v<version> --draft=false
 --latest`, after checking the assets and checksums). Then the next version's branch is made from
@@ -45,7 +45,7 @@ the draft is a separate step, done when the user asks (`gh release edit v<versio
 | 0.5.0 | Projects screen (nothing else shown without a project); assistant draws new circuits with real wires and can add sine sources; no circuit open until one is opened; a central area that never collapses; closable schematic tab. See "0.5.0" below |
 | 0.4.0 | Settings dialog; Assistant (Ollama or Claude); pop-out instruments; text size; every confirmation a message box; Code panel tabs; project behaviour changes. See "0.4.0" below |
 
-Health at handoff: `cargo test --workspace` 559 passed, 0 failed (2 ignored: a real Recycle Bin check and an
+Health at handoff: `cargo test --workspace` 572 passed, 0 failed (2 ignored: a real Recycle Bin check and an
 emulator speed
 benchmark); `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check`
 clean. Toolchain: Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
@@ -239,6 +239,21 @@ Key mechanisms worth knowing before changing the engine:
      project-wide search; the installer's `.dbrproj` association is built but not installed or
      tried.
 
+9. **Assistant: describe the flow of a circuit** (asked for by the user on 2026-11-28; not
+   started).
+   - Asking already gets an answer, but `qwen3:8b` was badly wrong four times out of four on the
+     "555 LED blinker" example (`Describe the flow of this circuit.`, no live readings, 40 to
+     60 s each): the wrong timing capacitor or charging path, "monostable", and once invented
+     faults with advice that would break the circuit. A right answer: C2 charges through R1 and
+     R2 to 6 V, discharges through R2 alone into DIS to 3 V, about 1 Hz; OUT drives the logic LED
+     directly; C1 only steadies CTRL.
+   - First step suggested, not yet agreed: test whether better facts help, before changing the
+     app. Add to the circuit text each net with everything on it, and what each chip pin does
+     (now it is a parts list, so the model has to trace the nets itself).
+   - Other options put to the user: Claude as the provider or a larger local model. The Claude
+     Code provider added the same day, with `sonnet`, answered this question correctly the one
+     time it was tried (8 s, every figure right), so the user may find this item settled; ask.
+
 ## 0.4.0
 
 New modules in `crates/dunbrec-app/src`:
@@ -246,7 +261,7 @@ New modules in `crates/dunbrec-app/src`:
 | Module | Role |
 |---|---|
 | `settings_ui.rs` | File > Settings dialog, one page per category (Appearance: theme and text size; Assistant: provider, models, context size, Claude key). Choices apply at once |
-| `ai.rs` | Providers: Ollama (`/api/chat`, `/api/tags`) and Claude (`/v1/messages`, `/v1/models`). Requests are built and replies parsed by plain functions (tested without a network); the HTTP runs on a worker thread (`ureq`) and streams `Event`s back. `AiSettings` is in `Settings`; the **Claude API key lives in the Windows Credential Manager** (`keyring`, entry `Dunbrec` / `claude-api-key`), never in the settings file |
+| `ai.rs` | Providers: Ollama (`/api/chat`, `/api/tags`), Claude (`/v1/messages`, `/v1/models`) and, since 0.6.0, Claude Code (`ai/claude_code.rs`). Requests are built and replies parsed by plain functions (tested without a network); the HTTP runs on a worker thread (`ureq`) and streams `Event`s back. `AiSettings` is in `Settings`; the **Claude API key lives in the Windows Credential Manager** (`keyring`, entry `Dunbrec` / `claude-api-key`), never in the settings file |
 | `assistant.rs` | The Assistant panel (`Pane::Assistant`, a tab beside Properties): chat, Enter sends (Shift+Enter newline), replies stream in. Builds the system prompt (instructions, the circuit as SPICE, Checks, firmware, live readings) fresh for each question. Draws suggested changes as cards |
 | `edits.rs` | Suggested changes and applying them: `Edit::{Set, File, Add, Remove}`. `dunbrec-set` blocks (`R2 = 1k`, `RV1.wiper = 0.5`, `SW1 = closed`), `dunbrec-file NAME` blocks (whole new file, shown as a diff) |
 | `part_edits.rs` | `dunbrec-add` (`R5 resistor 10k VOUT 0`: designator, kind, value, then a net per pin in pin order; `0` is ground) and `dunbrec-remove` blocks. The `KINDS` table drives parsing, the pin-order help given to the model, and a test, so they cannot disagree |
@@ -431,8 +446,8 @@ the demos look dead: blink changed every 12 s). `sync_speed` tells a running sim
 
 ## 0.6.0 (in progress)
 
-**Where things stand (2026-11-28).** Everything is committed on `0.6.0`, which is still only on
-this computer. Tried by the user, who is happy with them: the single LED, the source-file changes
+**Where things stand (2026-11-28).** Work is on `0.6.0`; see "Claude Code as a provider" below
+for the newest part. Tried by the user, who is happy with them: the single LED, the source-file changes
 below, the bar display, the one- and four-digit 7-segment displays, and the faster LED
 calculation. The LED display work is finished: the user decided to skip the 14 or 16 segment
 display. Then the assistant was taught to add every part, drawing parts in series with wires. The
@@ -440,8 +455,8 @@ user tried a resistor and LED from a spare chip pin: after the fixes in "What th
 turned up" it worked twice running. The bolder look of a lit LED is also accepted ("that's
 fine"); the bar display's has not been looked at.
 
-**Start here next time:** nothing is waiting on the user. Not yet tried: several chains on
-neighbouring pins (for instance D8 to D10). A seconds counter project made for them is in their
+**Start here next time:** have the user try the formatted answers and the new wording (below).
+Also not yet tried: several chains on neighbouring pins (for instance D8 to D10). A seconds counter project made for them is in their
 Dunbrec folder (`Display speed test`). Releasing 0.6.0 has not been asked for.
 
 **Offered, not agreed** (ask before building any):
@@ -455,6 +470,50 @@ Dunbrec folder (`Display speed test`). Releasing 0.6.0 has not been asked for.
 - Let the assistant create a chip's program file, fixing at the same time its overwriting a file of
   the same name.
 - Repair the two older hints with runs of spaces (noted under "LED displays").
+
+**Claude Code as a provider** (asked for and agreed 2026-11-28; built on `0.6.0` because the
+user did not want a separate branch). `ai/claude_code.rs` runs the installed `claude` once per
+question; Settings > Assistant has it as a third choice (`sonnet` by default, `opus`, `haiku`),
+and *Test connection* runs `claude auth status`.
+
+- *Read before releasing* (code.claude.com/docs/en/legal-and-compliance, read 2026-11-28; our
+  reading, not legal advice): running Claude Code in a product requires agreeing to Anthropic's
+  Commercial Terms; each user must run an unmodified Claude Code with their own sign-in and be
+  billed themselves; Dunbrec must not offer a Claude.ai sign-in, handle credentials, block a
+  sign-in method (so never `--bare`, which refuses plan sign-in) or use their names or logos as
+  its own. The user was advised to confirm with Anthropic before it ships.
+- *Talk only:* `--safe-mode --tools "" --strict-mcp-config --disable-slash-commands
+  --no-session-persistence`, in a new empty temporary folder, instructions by
+  `--system-prompt-file`, the conversation on standard input as one text.
+- *`@` paths:* Claude Code reads and sends a file named after an `@` in the typed text even with
+  no tools (confirmed by trying it; not so in the system prompt file). Every `@` sent is followed
+  by a zero-width space, removed again from replies. Keep this if the input changes.
+- *It adds its own context* to each request, even in safe mode: the account's email address,
+  Windows version, working folder and date. Settings says so.
+- A `result` line with `is_error` is a failure although its `subtype` says `success`.
+- On Windows the npm install's `claude.exe` is run directly, not `claude.cmd`.
+- A Dunbrec started from inside a Claude Code session passes that session's `CLAUDE*` variables
+  on to it: clear them when starting the app for a test.
+- Tried end to end by a temporary test (not kept): sign-in status, a reply, the `@` block, Stop,
+  a wrong model name, and the 555 description. The user has since switched to it and used it.
+**Answers that can be followed** (2026-11-28, after the user asked Claude Code for a circuit's
+flow; all three agreed).
+
+- The instructions now say to describe a circuit by what the schematic shows, to say that a
+  chip's hidden parts are inside it (not "the DIS transistor"), and to keep automatic net names
+  such as `N001` out of explanations. Tried four times with Claude Code `sonnet`, not with
+  Ollama.
+- Arrows showed as boxes: `fonts.rs` adds egui's `Hack` as a fallback for ordinary text and
+  replaces the few signs no font has (`fonts::showable`, used for assistant text only).
+- Assistant replies are drawn as Markdown (`markdown.rs`, parser `pulldown-cmark`): headings,
+  bold (a brighter colour; there is no bold face), italic, lists, wrapping tables, code. The
+  user's own messages stay as typed. Checked by a screenshot from a temporary test window.
+
+**Another model, a new conversation** (2026-11-28, the user's view; agreed without a
+confirmation question). Closing Settings with a different provider or model clears every open
+circuit's conversation, stops an answer still arriving, and the panel says "New conversation
+with ...". Nothing is cleared while Settings is open, or for other settings
+(`DunbrecApp::follow_model`, `Assistant::follow`). Not yet tried by the user.
 
 **The assistant adds every part** (asked for by the user).
 
