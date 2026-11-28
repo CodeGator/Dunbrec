@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use dunbrec_core::{
-    ComponentId, ComponentKind, ModelKind, Polarity, Schematic, SourceLanguage, SwitchForm,
-    Waveform,
+    CommonPin, ComponentId, ComponentKind, LedColour, ModelKind, Polarity, Schematic,
+    SourceLanguage, SwitchForm, Waveform,
     units::{format_value, parse_eng, parse_spice},
 };
 use egui::{Color32, RichText, Ui};
@@ -87,7 +87,7 @@ impl Properties {
         }
         if let Some(f) = edit {
             if self.continuous {
-                f(doc.schematic_mut());
+                f(doc.continue_edit());
             } else {
                 doc.edit(f);
             }
@@ -255,6 +255,61 @@ impl Properties {
                         r
                     }
                     ComponentKind::LogicLed => false,
+                    ComponentKind::Led { colour } | ComponentKind::LedBar { colour } => {
+                        led_colour(ui, id, colour)
+                    }
+                    kind @ (ComponentKind::SevenSegment { .. }
+                    | ComponentKind::FourDigit { .. }) => {
+                        let digits = kind.digit_count();
+                        let (ComponentKind::SevenSegment { colour, common }
+                        | ComponentKind::FourDigit { colour, common }) = kind
+                        else {
+                            unreachable!("a digit display")
+                        };
+                        let recoloured = led_colour(ui, id, colour);
+                        ui.label(if digits == 1 {
+                            "Common pin"
+                        } else {
+                            "Common pins"
+                        });
+                        let before = *common;
+                        egui::ComboBox::from_id_salt(("common", id))
+                            .selected_text(common.name())
+                            .show_ui(ui, |ui| {
+                                for c in CommonPin::ALL {
+                                    ui.selectable_value(common, c, c.name());
+                                }
+                            });
+                        ui.end_row();
+                        ui.label("");
+                        ui.label(
+                            egui::RichText::new(match (digits, *common) {
+                                (1, CommonPin::Cathode) => {
+                                    "Join COM to ground. A segment lights when its pin is \
+                                     driven high through its resistor."
+                                }
+                                (1, CommonPin::Anode) => {
+                                    "Join COM to the supply. A segment lights when its pin is \
+                                     pulled low through its resistor."
+                                }
+                                (_, CommonPin::Cathode) => {
+                                    "A digit lights while its pin, D1 to D4, is pulled to \
+                                     ground. Drive segments high through resistors and take \
+                                     the digits in turn. A digit's pin carries the current of \
+                                     all its segments, so switch it with a transistor."
+                                }
+                                (_, CommonPin::Anode) => {
+                                    "A digit lights while its pin, D1 to D4, is joined to the \
+                                     supply. Pull segments low through resistors and take the \
+                                     digits in turn. A digit's pin carries the current of all \
+                                     its segments, so switch it with a transistor."
+                                }
+                            })
+                            .weak(),
+                        );
+                        ui.end_row();
+                        recoloured || *common != before
+                    }
                     ComponentKind::OpAmp { part } => {
                         ui.label("Part");
                         let before = part.clone();
@@ -285,7 +340,12 @@ impl Properties {
                         ui.label("");
                         ui.label(
                             egui::RichText::new(
-                                "CD4066B quad bilateral switch, 3–18 V. Each switch passes                                  a signal either way between its two pins while its control                                  pin is above half of VDD, and blocks it below. Signals must                                  stay between VSS and VDD. The on resistance depends on the                                  supply: typically 470 Ω at 5 V, 180 Ω at 10 V, 125 Ω at 15 V.                                  Tie unused controls to VSS.",
+                                "CD4066B quad bilateral switch, 3–18 V. Each switch passes a \
+                                 signal either way between its two pins while its control pin \
+                                 is above half of VDD, and blocks it below. Signals must stay \
+                                 between VSS and VDD. The on resistance depends on the supply: \
+                                 typically 470 Ω at 5 V, 180 Ω at 10 V, 125 Ω at 15 V. Tie \
+                                 unused controls to VSS.",
                             )
                             .small()
                             .weak(),
@@ -368,10 +428,7 @@ impl Properties {
                             .show_ui(ui, |ui| {
                                 for name in schematic.sources.keys() {
                                     let reference = source_reference(name);
-                                    if ui
-                                        .selectable_label(*firmware == reference, name)
-                                        .clicked()
-                                    {
+                                    if ui.selectable_label(*firmware == reference, name).clicked() {
                                         *firmware = reference;
                                         changed = true;
                                     }
@@ -862,11 +919,42 @@ pub fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Clock { .. } => "Clock",
         ComponentKind::LogicSwitch { .. } => "Logic switch",
         ComponentKind::LogicLed => "Logic LED",
+        ComponentKind::Led { .. } => "LED",
+        ComponentKind::LedBar { .. } => "LED bar display",
+        ComponentKind::SevenSegment { .. } => "7-segment display",
+        ComponentKind::FourDigit { .. } => "4-digit 7-segment display",
         ComponentKind::Mcu { .. } => "Microcontroller (ATmega328P)",
         ComponentKind::OpAmp { .. } => "Operational amplifier",
         ComponentKind::Timer555 => "555 timer",
         ComponentKind::Cd4066 { .. } => "CD4066 analog switch",
     }
+}
+
+/// The colour of an LED part, and what that means for wiring it. True if it
+/// was changed.
+fn led_colour(ui: &mut Ui, id: ComponentId, colour: &mut LedColour) -> bool {
+    ui.label("Colour");
+    let before = *colour;
+    egui::ComboBox::from_id_salt(("led", id))
+        .selected_text(colour.name())
+        .show_ui(ui, |ui| {
+            for c in LedColour::ALL {
+                ui.selectable_value(colour, c, c.name());
+            }
+        });
+    ui.end_row();
+    ui.label("");
+    ui.label(
+        egui::RichText::new(format!(
+            "About {} V across it when lit, and it needs a resistor in series: from 5 V, \
+             about {} Ω.",
+            colour.forward_voltage(),
+            colour.resistor_from_5v()
+        ))
+        .weak(),
+    );
+    ui.end_row();
+    *colour != before
 }
 
 #[cfg(test)]

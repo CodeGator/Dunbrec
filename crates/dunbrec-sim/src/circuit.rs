@@ -1,6 +1,6 @@
 //! Builds the simulator's view of a circuit from a [`Netlist`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use dunbrec_core::{ComponentKind, Element, ModelLibrary, Netlist, NodeId, Polarity, Severity};
 
@@ -14,7 +14,7 @@ use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, TIMER555_EDGE, TIMER555_PORTS, TIMER555_R_OFF,
-    TIMER555_R_ON, cd4066, opamp, timer555,
+    TIMER555_R_ON, cd4066, led_display, opamp, timer555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
@@ -34,6 +34,8 @@ pub struct Circuit {
     /// Per device: first branch and first internal node it was given, so
     /// a replacement device can take over the same unknowns.
     slots: Vec<(Option<BranchId>, Option<NodeId>)>,
+    /// What each display is, by device index, to name its LEDs.
+    pub(crate) displays: std::collections::HashMap<usize, ComponentKind>,
     /// Digital parts and how they are wired (their drivers follow the
     /// netlist elements in `devices`).
     pub(crate) digital: Vec<PartSpec>,
@@ -178,7 +180,15 @@ impl Circuit {
             });
         }
 
+        let displays = netlist
+            .elements
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.kind.led_segments().is_some())
+            .map(|(index, e)| (index, e.kind.clone()))
+            .collect();
         let mut circuit = Circuit {
+            displays,
             devices,
             node_names,
             branch_owners,
@@ -190,7 +200,7 @@ impl Circuit {
             firmware_dir: None,
             sources: netlist.sources.clone(),
         };
-        circuit.check_topology()?;
+        circuit.check_topology(&netlist.unused_nets())?;
         Ok(circuit)
     }
 
@@ -296,7 +306,10 @@ impl Circuit {
         }
     }
 
-    fn check_topology(&mut self) -> Result<(), SimError> {
+    /// Fail on circuits with no solution, and tie down nodes with no DC path
+    /// to ground, saying so unless nothing was meant to be joined to them
+    /// (`unused`).
+    fn check_topology(&mut self, unused: &HashSet<NodeId>) -> Result<(), SimError> {
         let n = self.node_count();
 
         // Voltage loops: adding a voltage constraint between two nodes that
@@ -345,12 +358,27 @@ impl Circuit {
         // Otherwise (e.g. nodes between series capacitors) tie them to
         // ground with a very large resistor, as SPICE's rshunt option does.
         self.shunted = floating.iter().map(|&i| NodeId(i)).collect();
-        self.warnings.push(SimWarning::FloatingNodes {
-            nodes: floating
-                .iter()
-                .map(|&i| self.node_names[i].clone())
-                .collect(),
-        });
+        // Nothing is said of a group of nodes that holds only unused pins,
+        // and the internal nodes between them.
+        let (mut quiet, mut used) = (HashSet::new(), HashSet::new());
+        for &i in &floating {
+            if unused.contains(&NodeId(i)) {
+                quiet.insert(dsu.find(i));
+            } else if !self.node_names[i].contains('#') {
+                used.insert(dsu.find(i));
+            }
+        }
+        let nodes: Vec<String> = floating
+            .iter()
+            .filter(|&&i| {
+                let group = dsu.find(i);
+                used.contains(&group) || !quiet.contains(&group)
+            })
+            .map(|&i| self.node_names[i].clone())
+            .collect();
+        if !nodes.is_empty() {
+            self.warnings.push(SimWarning::FloatingNodes { nodes });
+        }
         Ok(())
     }
 }
@@ -693,6 +721,16 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
                 return Err(invalid(e, "diode model needs IS > 0, N > 0 and RS >= 0"));
             }
             Box::new(Diode::new(name, node(0), node(1), p))
+        }
+        ComponentKind::Led { colour } => {
+            let p = DiodeParams::from_model(&colour.model());
+            Box::new(Diode::new(name, node(0), node(1), p).folded())
+        }
+        kind @ (ComponentKind::LedBar { .. }
+        | ComponentKind::SevenSegment { .. }
+        | ComponentKind::FourDigit { .. }) => {
+            let model = led_display(kind).expect("a display has LEDs");
+            Box::new(Composite::new(name, model, &e.nodes)?)
         }
         ComponentKind::Bjt { polarity, model } => {
             let p = BjtParams::from_model(lookup(e, models, model)?);

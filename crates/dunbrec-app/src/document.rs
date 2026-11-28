@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dunbrec_core::Schematic;
+use dunbrec_core::{Schematic, SourceLanguage};
 
 /// Most snapshots kept for undo.
 const UNDO_LIMIT: usize = 200;
@@ -63,6 +63,53 @@ impl Document {
     pub fn schematic_mut(&mut self) -> &mut Schematic {
         self.generation = next_generation();
         &mut self.schematic
+    }
+
+    /// Mutable access to go on with a change that has its undo checkpoint
+    /// already: more typing, the next step of a drag. If the document was
+    /// saved since, this is a new change with a checkpoint of its own, or
+    /// it would count as saved when it is not.
+    pub fn continue_edit(&mut self) -> &mut Schematic {
+        if !self.is_dirty() {
+            self.checkpoint();
+        }
+        self.schematic_mut()
+    }
+
+    /// Another program changed the file of the source `name`: take its text,
+    /// here and in every undo and redo state that held the same as now, so
+    /// that undoing something else cannot bring the old text back to be saved
+    /// over the new. Not an edit: what is unsaved stays as it was.
+    pub fn take_from_disk(&mut self, name: &str, text: &str) {
+        let Some(old) = self.schematic.sources.get(name).map(|f| f.text.clone()) else {
+            return;
+        };
+        for (state, _) in self.undo.iter_mut().chain(&mut self.redo) {
+            if let Some(file) = state.sources.get_mut(name)
+                && file.text == old
+            {
+                file.text = text.to_string();
+            }
+        }
+        if let Some(file) = self.schematic_mut().sources.get_mut(name) {
+            file.text = text.to_string();
+        }
+    }
+
+    /// The file of the source `old` was renamed: so is the source, here and in
+    /// every undo and redo state, so that undoing cannot bring the old name
+    /// back to be saved. Not an edit.
+    pub fn rename_source(&mut self, old: &str, new: &str, language: SourceLanguage) {
+        let rename = |s: &mut Schematic| {
+            if let Some(mut file) = s.sources.remove(old) {
+                file.language = language;
+                s.sources.insert(new.to_string(), file);
+            }
+        };
+        for (state, _) in self.undo.iter_mut().chain(&mut self.redo) {
+            rename(state);
+        }
+        rename(self.schematic_mut());
     }
 
     /// Record the current state for undo before a change.
@@ -156,6 +203,58 @@ impl Document {
 mod tests {
     use super::*;
     use dunbrec_core::{ComponentKind, Point};
+
+    #[test]
+    fn text_taken_from_the_disk_replaces_only_what_it_changed() {
+        use dunbrec_core::{SourceFile, SourceLanguage};
+        let set = |doc: &mut Document, text: &str| {
+            doc.edit(|s| {
+                s.sources.insert(
+                    "a.asm".into(),
+                    SourceFile {
+                        language: SourceLanguage::Asm,
+                        text: text.into(),
+                    },
+                );
+            });
+        };
+        let text = |doc: &Document| doc.schematic().sources["a.asm"].text.clone();
+        let mut doc = Document::default();
+        set(&mut doc, "typed earlier");
+        set(&mut doc, "current");
+        add_resistor(&mut doc);
+        doc.mark_saved("a.dbr".into());
+        doc.take_from_disk("a.asm", "theirs");
+        assert_eq!(text(&doc), "theirs");
+        assert!(!doc.is_dirty(), "not an edit");
+        assert!(doc.undo());
+        assert_eq!(text(&doc), "theirs", "that step did not touch the file");
+        assert!(doc.undo());
+        assert_eq!(text(&doc), "typed earlier", "that one did");
+        doc.take_from_disk("gone.asm", "x");
+        assert!(!doc.schematic().sources.contains_key("gone.asm"));
+    }
+
+    #[test]
+    fn a_change_carried_on_past_a_save_is_unsaved() {
+        let mut doc = Document::default();
+        add_resistor(&mut doc);
+        // Carrying on before any save adds no undo step.
+        doc.continue_edit()
+            .add_wire(Point::new(0, 0), Point::new(1, 0));
+        assert!(doc.is_dirty());
+        doc.mark_saved("a.dbr".into());
+        let saved = doc.schematic().clone();
+        doc.continue_edit()
+            .add_wire(Point::new(2, 0), Point::new(3, 0));
+        assert!(doc.is_dirty());
+        doc.continue_edit()
+            .add_wire(Point::new(4, 0), Point::new(5, 0));
+        // One step takes back all since the save.
+        assert!(doc.undo());
+        assert_eq!(doc.schematic(), &saved);
+        assert!(!doc.is_dirty());
+    }
 
     fn add_resistor(doc: &mut Document) {
         doc.edit(|s| {

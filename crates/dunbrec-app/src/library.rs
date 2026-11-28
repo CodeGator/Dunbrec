@@ -259,6 +259,52 @@ pub fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "LED",
+            group: "Displays",
+            make: || ComponentKind::Led {
+                colour: dunbrec_core::LedColour::Red,
+            },
+        },
+        PaletteEntry {
+            name: "10-segment LED bar",
+            group: "Displays",
+            make: || ComponentKind::LedBar {
+                colour: dunbrec_core::LedColour::Red,
+            },
+        },
+        PaletteEntry {
+            name: "7-segment, common cathode",
+            group: "Displays",
+            make: || ComponentKind::SevenSegment {
+                colour: dunbrec_core::LedColour::Red,
+                common: dunbrec_core::CommonPin::Cathode,
+            },
+        },
+        PaletteEntry {
+            name: "7-segment, common anode",
+            group: "Displays",
+            make: || ComponentKind::SevenSegment {
+                colour: dunbrec_core::LedColour::Red,
+                common: dunbrec_core::CommonPin::Anode,
+            },
+        },
+        PaletteEntry {
+            name: "4-digit, common cathode",
+            group: "Displays",
+            make: || ComponentKind::FourDigit {
+                colour: dunbrec_core::LedColour::Red,
+                common: dunbrec_core::CommonPin::Cathode,
+            },
+        },
+        PaletteEntry {
+            name: "4-digit, common anode",
+            group: "Displays",
+            make: || ComponentKind::FourDigit {
+                colour: dunbrec_core::LedColour::Red,
+                common: dunbrec_core::CommonPin::Anode,
+            },
+        },
+        PaletteEntry {
             name: "741 op-amp",
             group: "Linear",
             make: || ComponentKind::OpAmp {
@@ -368,7 +414,8 @@ pub fn palette() -> &'static [PaletteEntry] {
             name: "ATmega328P (Arduino)",
             group: "Microcontrollers",
             make: || ComponentKind::Mcu {
-                firmware: "builtin:blink".into(),
+                // No program until the user chooses a demo or a file.
+                firmware: String::new(),
                 clock: dunbrec_core::DEFAULT_MCU_CLOCK,
             },
         },
@@ -536,6 +583,24 @@ mod tests {
         assert_eq!(group_of("CD4066 analog switch"), Some("Linear"));
         assert_eq!(group_of("AND gate"), Some("Digital"));
         assert!(all.iter().all(|(g, _)| *g != "Integrated circuits"));
+    }
+
+    #[test]
+    fn leds_are_under_displays_and_found_by_searching() {
+        let found = palette_groups("led");
+        assert!(names(&found).contains(&"LED"));
+        assert!(names(&found).contains(&"Logic LED"));
+        assert_eq!(
+            names(&palette_groups("displays")),
+            vec![
+                "LED",
+                "10-segment LED bar",
+                "7-segment, common cathode",
+                "7-segment, common anode",
+                "4-digit, common cathode",
+                "4-digit, common anode"
+            ]
+        );
     }
 
     #[test]

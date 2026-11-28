@@ -1,11 +1,17 @@
 //! Adding and removing parts on the assistant's suggestion.
 //!
-//! The assistant lists parts with the net each pin joins, in pin order:
+//! The assistant lists parts with the net each pin joins, in pin order. A
+//! part with many pins may instead name just the pins it uses, and a pin of
+//! a part already there may stand for its net (`U1.D13`; for a
+//! microcontroller's pin the chip's name may be left off when there is only
+//! one chip):
 //!
 //! ````text
 //! ```dunbrec-add
 //! R5 resistor 10k VOUT 0
 //! Q2 npn 2N3904 C1 B1 0
+//! R6 resistor 220 U1.D13 LEDA
+//! DS1 7seg-cathode red a=SA b=SB COM=0
 //! ```
 //!
 //! ```dunbrec-remove
@@ -17,8 +23,10 @@
 //! to them with real wires: positions near the pins it must reach are tried
 //! in each rotation, wires run at right angles to a pin already on each net
 //! (or to an existing ground symbol), and the tidiest drawing that passes the
-//! check below is used. Any other part is laid out in empty space below the
-//! drawing. Like an imported netlist, each of its pins gets a short stub
+//! check below is used. Parts in series that lead away from a net the circuit
+//! has (a resistor and an LED from a pin to ground, say) are drawn in a row
+//! from a pin on it, again with wires. Any other part is laid out in empty
+//! space below the drawing. Like an imported netlist, each of its pins gets a short stub
 //! ending in a net label (or a ground symbol for net `0`), and same-named
 //! labels are connected. A net the circuit never named (`N001`) first gets a
 //! label of its own on one of its pins.
@@ -31,16 +39,19 @@ use std::collections::{HashMap, HashSet};
 
 use dunbrec_core::units::{format_value, parse_eng};
 use dunbrec_core::{
-    ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY, GateOp, ModelKind, ModelLibrary, Netlist,
-    NodeId, OPAMP_PARTS, Point, Polarity, Rotation, Schematic, Waveform, build_netlist,
+    CD4066_DEFAULT_R_ON, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
+    DEFAULT_MCU_CLOCK, GateOp, LedColour, ModelKind, ModelLibrary, Netlist, NodeId, OPAMP_PARTS,
+    Point, Polarity, Rotation, Schematic, SwitchForm, Waveform, build_netlist,
 };
-use dunbrec_io::layout::{self, Part, STUB, is_ground, outward};
+use dunbrec_io::layout::{
+    self, MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, pin_direction,
+};
 use dunbrec_io::tidy;
 
 use crate::canvas::NodeMap;
 use crate::library::{
-    self, GENERIC_DIODE, GENERIC_NMOS, GENERIC_NPN, GENERIC_PMOS, GENERIC_PNP, SWITCH_R_OFF,
-    SWITCH_R_ON,
+    self, GENERIC_DIODE, GENERIC_NMOS, GENERIC_NPN, GENERIC_PMOS, GENERIC_PNP, GENERIC_ZENER,
+    SWITCH_R_OFF, SWITCH_R_ON,
 };
 
 /// Fence tag of a block that adds parts.
@@ -50,6 +61,8 @@ pub const REMOVE_TAG: &str = "dunbrec-remove";
 
 /// Rows between the bottom of the existing drawing and the new parts.
 const GAP: i32 = 12;
+/// Rows left clear between it and the top of new parts that reach far up.
+const CLEARANCE: i32 = 4;
 
 /// A part to add.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,13 +103,18 @@ pub fn parse_add(body: &str) -> Result<Vec<NewPart>, String> {
         }
         let (kind, summary) = build_kind(&words[1].to_ascii_lowercase(), words[2])
             .map_err(|e| format!("{designator}: {e}"))?;
-        let nets: Vec<String> = words[3..].iter().map(|n| n.to_string()).collect();
+        let pins = kind.pins();
+        let named = pins.len() > MANY_PINS && words[3..].iter().any(|n| n.contains('='));
+        let nets = if named {
+            named_nets(designator, &kind, &words[3..])?
+        } else {
+            words[3..].iter().map(|n| n.to_string()).collect()
+        };
         if let Some(bad) = nets.iter().find(|n| n.contains('=')) {
             return Err(format!(
                 "{designator}: write the nets in pin order, without “{bad}”."
             ));
         }
-        let pins = kind.pins();
         if nets.len() != pins.len() {
             let names: Vec<&str> = pins.iter().map(|p| p.name).collect();
             return Err(format!(
@@ -118,6 +136,35 @@ pub fn parse_add(body: &str) -> Result<Vec<NewPart>, String> {
         return Err("The block has no parts in it.".into());
     }
     Ok(parts)
+}
+
+/// The nets of a part's pins from `PIN=NET` words: pins not named are left
+/// unjoined.
+fn named_nets(designator: &str, kind: &K, words: &[&str]) -> Result<Vec<String>, String> {
+    let pins = kind.pins();
+    let mut nets = vec![UNJOINED.to_string(); pins.len()];
+    for word in words {
+        let Some((name, net)) = word.split_once('=').filter(|(_, net)| !net.is_empty()) else {
+            return Err(format!(
+                "{designator}: name every pin used as PIN=NET, or none of them (“{word}”)."
+            ));
+        };
+        let at = pins
+            .iter()
+            .position(|p| p.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| {
+                let names: Vec<&str> = pins.iter().map(|p| p.name).collect();
+                format!(
+                    "{designator} has no pin called {name}; its pins are {}.",
+                    names.join(" ")
+                )
+            })?;
+        if nets[at] != UNJOINED {
+            return Err(format!("{designator}: pin {name} is given twice."));
+        }
+        nets[at] = net.to_string();
+    }
+    Ok(nets)
 }
 
 /// Read the lines of a `dunbrec-remove` block: one designator per line.
@@ -151,7 +198,24 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("vsource", "5", "DC volts"),
     ("vsine", "0.1@1k", "sine source: peak volts@hertz"),
     ("isource", "1m", "DC amps"),
-    ("diode", "generic", "generic, or a model such as 1N4148"),
+    ("vpulse", "0:5@1k", "pulse source: low:high@hertz"),
+    ("vcvs", "10", "voltage gain"),
+    ("vccs", "1m", "transconductance in siemens"),
+    ("ccvs", "1k", "transresistance in ohms"),
+    ("cccs", "10", "current gain"),
+    ("spdt", "rest", "rest or thrown"),
+    ("dpst", "rest", "rest or thrown"),
+    ("dpdt", "rest", "rest or thrown"),
+    (
+        "button",
+        "open",
+        "how the push button is when not pressed: open or closed",
+    ),
+    (
+        "diode",
+        "generic",
+        "generic, zener (5.1 V), or a model such as 1N4148",
+    ),
     ("npn", "generic", "generic, or 2N3904"),
     ("pnp", "generic", "generic, or 2N3906"),
     ("nmos", "generic", "generic"),
@@ -170,7 +234,22 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("clock", "1k", "frequency in hertz"),
     ("logicswitch", "low", "low or high"),
     ("logicled", "default", "the word default"),
+    ("cd4066", "default", "the word default"),
+    ("led", "red", COLOURS),
+    ("ledbar", "red", COLOURS),
+    ("7seg-cathode", "red", COLOURS),
+    ("7seg-anode", "red", COLOURS),
+    ("4digit-cathode", "red", COLOURS),
+    ("4digit-anode", "red", COLOURS),
+    (
+        "atmega328p",
+        "none",
+        "none, or the name of a program file the circuit already has",
+    ),
 ];
+
+/// What the value of a LED or display is.
+const COLOURS: &str = "the colour: red, yellow, green, blue or white";
 
 /// The kinds, values and pin orders, one per line, for the assistant.
 pub fn help() -> String {
@@ -179,8 +258,13 @@ pub fn help() -> String {
         .filter_map(|(word, example, meaning)| {
             let (kind, _) = build_kind(word, example).ok()?;
             let pins: Vec<&str> = kind.pins().iter().map(|p| p.name).collect();
+            let how = if pins.len() > MANY_PINS {
+                "name the pins used, as PIN=NET, from"
+            } else {
+                "pins in order:"
+            };
             Some(format!(
-                "- {word}: value is {meaning}; pins in order: {}",
+                "- {word}: value is {meaning}; {how} {}",
                 pins.join(" ")
             ))
         })
@@ -189,6 +273,12 @@ pub fn help() -> String {
 }
 
 fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
+    // "zener default" means the same as "diode zener".
+    let value = if word == "zener" && value.eq_ignore_ascii_case("default") {
+        "zener"
+    } else {
+        value
+    };
     let number = || parse_eng(value).map_err(|e| e.to_string());
     let positive = || {
         number().and_then(|v| {
@@ -209,6 +299,14 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "ind" => "inductor",
         "pot" => "potentiometer",
         "bjt" | "npn_bjt" => "npn",
+        "pulse" | "square" => "vpulse",
+        "pushbutton" => "button",
+        "zener" => "diode",
+        "arduino" | "mcu" | "microcontroller" => "atmega328p",
+        "7seg_cathode" | "7segment-cathode" | "7seg-cc" => "7seg-cathode",
+        "7seg_anode" | "7segment-anode" | "7seg-ca" => "7seg-anode",
+        "4digit_cathode" | "4digit-cc" => "4digit-cathode",
+        "4digit_anode" | "4digit-ca" => "4digit-anode",
         other => other,
     };
     Ok(match word {
@@ -311,6 +409,11 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             )
         }
         "diode" => {
+            let value = if value.eq_ignore_ascii_case("zener") {
+                GENERIC_ZENER
+            } else {
+                value
+            };
             let model = model_name(value, ModelKind::Diode, GENERIC_DIODE, |m| K::Diode {
                 model: m,
             })?;
@@ -429,6 +532,128 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             )
         }
         "logicled" => (K::LogicLed, "logic LED".to_string()),
+        "vpulse" => pulse_source(value)?,
+        "vcvs" => {
+            let gain = number()?;
+            (
+                K::Vcvs { gain },
+                format!("voltage-controlled voltage source ×{gain}"),
+            )
+        }
+        "vccs" => {
+            let g = number()?;
+            (
+                K::Vccs {
+                    transconductance: g,
+                },
+                format!("voltage-controlled current source {}", format_value(g, "S")),
+            )
+        }
+        "ccvs" => {
+            let r = number()?;
+            (
+                K::Ccvs { transresistance: r },
+                format!("current-controlled voltage source {}", format_value(r, "Ω")),
+            )
+        }
+        "cccs" => {
+            let gain = number()?;
+            (
+                K::Cccs { gain },
+                format!("current-controlled current source ×{gain}"),
+            )
+        }
+        "spdt" | "dpst" | "dpdt" => {
+            let form = match word {
+                "spdt" => SwitchForm::Spdt,
+                "dpst" => SwitchForm::Dpst,
+                _ => SwitchForm::Dpdt,
+            };
+            let thrown = match value.to_ascii_lowercase().as_str() {
+                "rest" => false,
+                "thrown" => true,
+                _ => return Err("the switch is either rest or thrown.".into()),
+            };
+            (
+                K::MultiSwitch {
+                    form,
+                    thrown,
+                    r_on: SWITCH_R_ON,
+                    r_off: SWITCH_R_OFF,
+                },
+                format!("{} switch", form.name()),
+            )
+        }
+        "button" => {
+            let closed = match value.to_ascii_lowercase().as_str() {
+                "closed" => true,
+                "open" => false,
+                _ => return Err("a push button rests either open or closed.".into()),
+            };
+            (
+                K::Switch {
+                    closed,
+                    r_on: SWITCH_R_ON,
+                    r_off: SWITCH_R_OFF,
+                    momentary: true,
+                },
+                format!(
+                    "push button, normally {}",
+                    if closed { "closed" } else { "open" }
+                ),
+            )
+        }
+        "cd4066" => (
+            K::Cd4066 {
+                r_on: CD4066_DEFAULT_R_ON,
+            },
+            "CD4066 analog switch".to_string(),
+        ),
+        "led" => {
+            let colour = led_colour(value)?;
+            (K::Led { colour }, format!("{} LED", colour.name()))
+        }
+        "ledbar" => {
+            let colour = led_colour(value)?;
+            (
+                K::LedBar { colour },
+                format!("{} 10-segment LED bar", colour.name()),
+            )
+        }
+        "7seg-cathode" | "7seg-anode" | "4digit-cathode" | "4digit-anode" => {
+            let colour = led_colour(value)?;
+            let common = if word.ends_with("cathode") {
+                CommonPin::Cathode
+            } else {
+                CommonPin::Anode
+            };
+            let (kind, what) = if word.starts_with('7') {
+                (K::SevenSegment { colour, common }, "7-segment display")
+            } else {
+                (K::FourDigit { colour, common }, "4-digit display")
+            };
+            (kind, format!("{} {what}, {}", colour.name(), common.name()))
+        }
+        "atmega328p" => {
+            let firmware = if value.eq_ignore_ascii_case("none") {
+                String::new()
+            } else {
+                value.to_string()
+            };
+            let program = if firmware.is_empty() {
+                "no program yet"
+            } else {
+                value
+            };
+            let summary = format!("ATmega328P microcontroller, {program}");
+            (
+                K::Mcu {
+                    firmware,
+                    clock: DEFAULT_MCU_CLOCK,
+                },
+                summary,
+            )
+        }
         other => {
             let words: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
             return Err(format!(
@@ -437,6 +662,51 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             ));
         }
     })
+}
+
+/// The colour of a LED: its name, or the word `default` for red.
+fn led_colour(value: &str) -> Result<LedColour, String> {
+    if value.eq_ignore_ascii_case("default") {
+        return Ok(LedColour::Red);
+    }
+    LedColour::ALL
+        .into_iter()
+        .find(|c| c.name().eq_ignore_ascii_case(value))
+        .ok_or_else(|| "the colour is red, yellow, green, blue or white.".into())
+}
+
+/// A square-wave voltage source from `low:high@frequency`.
+fn pulse_source(value: &str) -> Result<(K, String), String> {
+    let form = "write the value as low:high@frequency, such as 0:5@1k.";
+    let (levels, frequency) = value.split_once('@').ok_or(form)?;
+    let (low, high) = levels.split_once(':').ok_or(form)?;
+    let number = |text: &str| parse_eng(text).map_err(|e| e.to_string());
+    let (low, high, frequency) = (number(low)?, number(high)?, number(frequency)?);
+    if !(low.is_finite() && high.is_finite() && frequency > 0.0 && frequency.is_finite()) {
+        return Err("the levels must be numbers and the frequency above zero.".into());
+    }
+    let period = 1.0 / frequency;
+    // Edges of a microsecond, shorter for a very fast one.
+    let edge = (period / 100.0).min(1e-6);
+    Ok((
+        K::VoltageSource {
+            waveform: Waveform::Pulse {
+                v1: low,
+                v2: high,
+                delay: 0.0,
+                rise: edge,
+                fall: edge,
+                width: period / 2.0 - edge,
+                period,
+            },
+        },
+        format!(
+            "pulse source {} to {} at {}",
+            format_value(low, "V"),
+            format_value(high, "V"),
+            format_value(frequency, "Hz")
+        ),
+    ))
 }
 
 /// The delay of a logic part: the word `default`, or seconds.
@@ -522,10 +792,41 @@ pub fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<String>, St
         }
     }
 
+    for p in parts {
+        if let K::Mcu { firmware, .. } = &p.kind
+            && !firmware.is_empty()
+            && !s.sources.contains_key(firmware)
+        {
+            let have: Vec<&str> = s.sources.keys().map(String::as_str).collect();
+            let have = if have.is_empty() {
+                "none".to_string()
+            } else {
+                format!("none, or one of {}", have.join(", "))
+            };
+            return Err(format!(
+                "{}: there is no program file called {firmware}; use {have}.",
+                p.designator
+            ));
+        }
+    }
+
     let before = build_netlist(s);
+    // A pin of a part already there stands for the net it is on, and a pin
+    // of another new part for the net that one is given.
+    let mut parts = parts.to_vec();
+    let unshown = crate::assistant::unshown_nets(s, &before);
+    set_apart(&before, &unshown, &mut parts);
+    name_chips(&before, &mut parts)?;
+    join_new_pins(&mut parts);
+    for net in parts.iter_mut().flat_map(|p| &mut p.nets) {
+        if let Some(name) = net_of_pin(&before, net) {
+            *net = name;
+        }
+    }
+    let parts = &parts[..];
     let mut nets: HashMap<String, Net> = HashMap::new();
     for net in parts.iter().flat_map(|p| &p.nets) {
-        if !is_ground(net) {
+        if !is_ground(net) && net != UNJOINED {
             nets.entry(net.clone())
                 .or_insert_with(|| classify(&before, net));
         }
@@ -540,6 +841,12 @@ pub fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<String>, St
             None => leftover.push(p),
         }
     }
+    for chain in chains(&nets, parts, &leftover) {
+        if let Some(note) = draw_chain(s, &before, &map, &nets, &chain) {
+            notes.push(note);
+            leftover.retain(|p| chain.links.iter().all(|l| l.part != *p));
+        }
+    }
     if !leftover.is_empty() && !place_tidy(s, &before, &nets, &leftover, &mut notes) {
         place_with_labels(s, &before, &nets, &leftover, &mut notes);
     }
@@ -548,6 +855,171 @@ pub fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<String>, St
     }
     verify(s, &before, parts, &nets)?;
     Ok(notes)
+}
+
+/// Rename any net of the new parts that has one of the `unshown` names, so
+/// that it is a net of their own. Left alone it would join them to whatever
+/// pin happens to have that automatic name.
+fn set_apart(before: &Netlist, unshown: &[String], parts: &mut [NewPart]) {
+    let mut taken: HashSet<String> = before
+        .nodes
+        .iter()
+        .map(|n| &n.name)
+        .chain(parts.iter().flat_map(|p| &p.nets))
+        .map(|n| n.to_ascii_uppercase())
+        .collect();
+    let mut renamed: HashMap<String, String> = HashMap::new();
+    for net in parts.iter_mut().flat_map(|p| &mut p.nets) {
+        if !unshown.iter().any(|u| u.eq_ignore_ascii_case(net)) {
+            continue;
+        }
+        let new = renamed.entry(net.to_ascii_uppercase()).or_insert_with(|| {
+            let mut new = format!("NET_{net}");
+            while !taken.insert(new.to_ascii_uppercase()) {
+                new.push('x');
+            }
+            new
+        });
+        net.clone_from(new);
+    }
+}
+
+/// What a model may put between a part and its pin: `U1.D9`, `U1:D9`.
+const PIN_MARKS: [char; 2] = ['.', ':'];
+
+/// A net that reads like a microcontroller's pin means that pin, and is
+/// rewritten as `DESIGNATOR.PIN`: taken as a new net, the parts on it would
+/// look joined to the chip without being so. That is `U1:D9`, `U1_D9` or
+/// `U1-D9`, and a pin alone (`D9`, `A0`). A net the circuit already has by
+/// that name keeps it. A pin alone also stays a net if the circuit has no
+/// chip, or a new part uses it for its own pin of that name (`A1=A1` on a LED
+/// bar) or a new chip is on it; with more than one chip there is no telling
+/// which is meant.
+fn name_chips(before: &Netlist, parts: &mut [NewPart]) -> Result<(), String> {
+    let is_chip = |kind: &K| matches!(kind, K::Mcu { .. });
+    let chips: Vec<String> = before
+        .elements
+        .iter()
+        .filter(|e| is_chip(&e.kind))
+        .map(|e| e.designator.clone())
+        .chain(
+            parts
+                .iter()
+                .filter(|p| is_chip(&p.kind))
+                .map(|p| p.designator.clone()),
+        )
+        .collect();
+    let Some(chip) = chips.first() else {
+        return Ok(());
+    };
+    let chip_pins = K::Mcu {
+        firmware: String::new(),
+        clock: DEFAULT_MCU_CLOCK,
+    }
+    .pins();
+    let existing = |net: &str| {
+        before
+            .nodes
+            .iter()
+            .any(|n| n.name.eq_ignore_ascii_case(net))
+    };
+    for net in parts.iter_mut().flat_map(|p| &mut p.nets) {
+        let Some((designator, pin)) = net.split_once(['.', ':', '_', '-']) else {
+            continue;
+        };
+        let chip = chips.iter().find(|c| c.eq_ignore_ascii_case(designator));
+        let pin = chip_pins.iter().find(|p| p.name.eq_ignore_ascii_case(pin));
+        if let (Some(chip), Some(pin)) = (chip, pin)
+            && !existing(net)
+        {
+            *net = format!("{chip}.{}", pin.name);
+        }
+    }
+    let is_real_net = |net: &str| {
+        existing(net)
+            || parts.iter().any(|p| {
+                p.kind
+                    .pins()
+                    .iter()
+                    .zip(&p.nets)
+                    .any(|(pin, n)| n == net && (is_chip(&p.kind) || pin.name == net))
+            })
+    };
+    let bare: HashSet<String> = parts
+        .iter()
+        .flat_map(|p| &p.nets)
+        .filter(|net| {
+            chip_pins.iter().any(|p| p.name.eq_ignore_ascii_case(net)) && !is_real_net(net)
+        })
+        .cloned()
+        .collect();
+    if chips.len() > 1
+        && let Some(net) = bare.iter().min()
+    {
+        return Err(format!(
+            "“{net}” could be a pin of {}: write it with the chip’s name, such as {chip}.{net}.",
+            chips.join(" or ")
+        ));
+    }
+    for net in parts.iter_mut().flat_map(|p| &mut p.nets) {
+        if bare.contains(net) {
+            *net = format!("{chip}.{net}");
+        }
+    }
+    Ok(())
+}
+
+/// The part and pin that `net` refers to, if it reads `DESIGNATOR.PIN` for
+/// one of the new parts.
+fn new_pin(parts: &[NewPart], net: &str) -> Option<(usize, usize)> {
+    let (designator, pin) = net.split_once(PIN_MARKS)?;
+    let part = parts
+        .iter()
+        .position(|p| p.designator.eq_ignore_ascii_case(designator))?;
+    let pins = parts[part].kind.pins();
+    let pin = pins.iter().position(|p| p.name.eq_ignore_ascii_case(pin))?;
+    Some((part, pin))
+}
+
+/// Where a new part's net names a pin of another new part, put both on one
+/// net: the one that pin was given, or a new one if it was given none.
+fn join_new_pins(parts: &mut [NewPart]) {
+    for i in 0..parts.len() {
+        for j in 0..parts[i].nets.len() {
+            let Some((part, pin)) = new_pin(parts, &parts[i].nets[j]) else {
+                continue;
+            };
+            let given = &parts[part].nets[pin];
+            if given == UNJOINED || new_pin(parts, given).is_some() {
+                let p = &parts[part];
+                parts[part].nets[pin] = format!("{}_{}", p.designator, p.kind.pins()[pin].name);
+            }
+            parts[i].nets[j] = parts[part].nets[pin].clone();
+        }
+    }
+}
+
+/// The name of the net that pin `PIN` of the part `DESIGNATOR` is on, if
+/// `net` reads `DESIGNATOR.PIN` and is not itself the name of a net.
+fn net_of_pin(before: &Netlist, net: &str) -> Option<String> {
+    if before
+        .nodes
+        .iter()
+        .any(|n| n.name.eq_ignore_ascii_case(net))
+    {
+        return None;
+    }
+    let (designator, pin) = net.split_once(PIN_MARKS)?;
+    let element = before
+        .elements
+        .iter()
+        .find(|e| e.designator.eq_ignore_ascii_case(designator))?;
+    let at = element
+        .kind
+        .pins()
+        .iter()
+        .position(|p| p.name.eq_ignore_ascii_case(pin))?;
+    Some(before.nodes[element.nodes[at].0].name.clone())
 }
 
 /// Draw the parts in free space below the drawing, each pin on a stub that
@@ -568,7 +1040,7 @@ fn place_with_labels(
     let mut label_of: HashMap<String, String> = HashMap::new();
     let mut used: HashSet<String> = s.labels.iter().map(|l| l.name.clone()).collect();
     for net in parts.iter().flat_map(|p| &p.nets) {
-        if is_ground(net) || label_of.contains_key(net) {
+        if is_ground(net) || net == UNJOINED || label_of.contains_key(net) {
             continue;
         }
         let label = match nets.get(net) {
@@ -626,12 +1098,22 @@ fn place_with_labels(
         let Some(c) = s.component(a.component) else {
             continue;
         };
-        let Some((_, at)) = c.pin_positions().nth(a.pin) else {
+        let Some((def, at)) = c.pin_positions().nth(a.pin) else {
             continue;
         };
-        let away = outward(Point::new(at.x - c.position.x, at.y - c.position.y));
-        let end = Point::new(at.x + away.x * STUB, at.y + away.y * STUB);
-        s.add_wire(at, end);
+        let away = pin_direction(c, def.offset);
+        let stub = Seg {
+            a: at,
+            b: step(at, away, STUB),
+        };
+        // A stub that would run into something would join it: then the name
+        // goes on the pin itself.
+        let blocked = points_of(s).any(|p| p != at && on(&stub, p))
+            || s.wires.iter().any(|w| on(&Seg { a: w.a, b: w.b }, stub.b));
+        let end = if blocked { at } else { stub.b };
+        if end != at {
+            s.add_wire(at, end);
+        }
         s.add_label(a.label.clone(), end);
         notes.push(format!(
             "Named a net {} so the new parts can join it.",
@@ -653,7 +1135,14 @@ fn place_with_labels(
 /// Copy a drawing made on its own into `s`, in the free space below what is
 /// already drawn.
 fn paste(s: &mut Schematic, placed: &Schematic) {
-    let (dx, dy) = free_space_below(s);
+    let (dx, mut dy) = free_space_below(s);
+    // A large part reaches well above and beside where it is placed.
+    if let (Some(floor), Some(ceiling)) = (
+        points_of(s).map(|p| p.y).max(),
+        points_of(placed).map(|p| p.y).min(),
+    ) {
+        dy = dy.max(floor + CLEARANCE - ceiling);
+    }
     let shift = |p: Point| Point::new(p.x + dx, p.y + dy);
     for c in &placed.components {
         let id = s.add_component_named(c.kind.clone(), c.designator.clone(), shift(c.position));
@@ -716,6 +1205,16 @@ fn place_tidy(
         names.join(", ")
     ));
     true
+}
+
+/// Every point a drawing reaches: its pins, wire ends and labels.
+fn points_of(s: &Schematic) -> impl Iterator<Item = Point> + '_ {
+    let pins = s
+        .components
+        .iter()
+        .flat_map(|c| c.pin_positions().map(|(_, at)| at).collect::<Vec<_>>());
+    pins.chain(s.wires.iter().flat_map(|w| [w.a, w.b]))
+        .chain(s.labels.iter().map(|l| l.position))
 }
 
 /// Where the labelled parts start: under everything that is drawn, at its left.
@@ -937,7 +1436,10 @@ fn try_wire(
     nets: &HashMap<String, Net>,
     part: &NewPart,
 ) -> Option<String> {
-    if part.kind.pins().len() != 2 || part.nets[0].eq_ignore_ascii_case(&part.nets[1]) {
+    if part.kind.pins().len() != 2
+        || part.nets[0].eq_ignore_ascii_case(&part.nets[1])
+        || part.nets.iter().any(|n| n == UNJOINED)
+    {
         return None;
     }
     let mut candidates_of: Vec<Vec<Point>> = Vec::new();
@@ -1087,6 +1589,449 @@ fn judge(new: &[Seg], body: &Seg, boxes: &[Area], wires: &[Seg]) -> Option<i32> 
     Some(cost)
 }
 
+// ---- drawing parts in series ----
+
+/// One part of a chain, and the pin of it nearer the start.
+struct Link<'a> {
+    part: &'a NewPart,
+    entry: usize,
+}
+
+/// Where a chain stops.
+enum End {
+    Ground,
+    /// At a net the circuit already has.
+    Existing(NodeId),
+    /// At a net other new parts join, or nothing yet: it is labelled.
+    Open(String),
+}
+
+/// Two-pin parts in series, leading away from a net the circuit has.
+struct Chain<'a> {
+    start: NodeId,
+    links: Vec<Link<'a>>,
+    end: End,
+}
+
+/// The chains among the `left` parts. A net joins two links when nothing but
+/// those two of all the new `parts` is on it.
+fn chains<'a>(
+    nets: &HashMap<String, Net>,
+    parts: &'a [NewPart],
+    left: &[&'a NewPart],
+) -> Vec<Chain<'a>> {
+    let fits = |p: &NewPart| {
+        p.kind.pins().len() == 2 && p.nets[0] != p.nets[1] && p.nets.iter().all(|n| n != UNJOINED)
+    };
+    let mut used: Vec<&str> = Vec::new();
+    let mut found = Vec::new();
+    for &first in left {
+        if !fits(first) || used.contains(&first.designator.as_str()) {
+            continue;
+        }
+        let from = first
+            .nets
+            .iter()
+            .enumerate()
+            .find_map(|(pin, net)| match nets.get(net) {
+                Some(Net::Existing { old, .. }) if !old.is_ground() => Some((pin, *old)),
+                _ => None,
+            });
+        let Some((entry, start)) = from else { continue };
+        used.push(&first.designator);
+        let mut links = vec![Link { part: first, entry }];
+        let end = loop {
+            let last = &links[links.len() - 1];
+            let net = &last.part.nets[1 - last.entry];
+            if is_ground(net) {
+                break End::Ground;
+            }
+            if let Some(Net::Existing { old, .. }) = nets.get(net) {
+                break End::Existing(*old);
+            }
+            let on: Vec<&NewPart> = parts.iter().filter(|p| p.nets.contains(net)).collect();
+            let next = left.iter().copied().find(|p| {
+                fits(p) && !used.contains(&p.designator.as_str()) && p.nets.contains(net)
+            });
+            match next {
+                Some(next) if on.len() == 2 => {
+                    used.push(&next.designator);
+                    let entry = usize::from(next.nets[0] != *net);
+                    links.push(Link { part: next, entry });
+                }
+                _ => break End::Open(net.clone()),
+            }
+        };
+        found.push(Chain { start, links, end });
+    }
+    found
+}
+
+/// A chain laid out in one particular way.
+struct Run {
+    cost: i32,
+    parts: Vec<(Point, Rotation)>,
+    wires: Vec<Seg>,
+    ground: Option<(Point, Rotation)>,
+    label: Option<Point>,
+}
+
+/// The space the text of a label takes.
+fn label_area(at: Point, name: &str) -> Area {
+    Area {
+        x0: at.x,
+        x1: at.x + 1 + name.len() as i32 / 2,
+        y0: at.y - 2,
+        y1: at.y,
+    }
+}
+
+fn step(from: Point, along: Point, far: i32) -> Point {
+    Point::new(from.x + along.x * far, from.y + along.y * far)
+}
+
+/// The room a ground symbol takes, hanging whichever way it is turned.
+fn ground_area(at: Point, rotation: Rotation) -> Area {
+    let way = rotation.apply(Point::new(0, 3));
+    let side = rotation.apply(Point::new(1, 0));
+    let corners = [
+        Point::new(at.x + side.x, at.y + side.y),
+        Point::new(at.x - side.x + way.x, at.y - side.y + way.y),
+    ];
+    Area {
+        x0: corners[0].x.min(corners[1].x),
+        x1: corners[0].x.max(corners[1].x),
+        y0: corners[0].y.min(corners[1].y),
+        y1: corners[0].y.max(corners[1].y),
+    }
+}
+
+/// Lay `chain` out in a straight line from the pin at `anchor`, in the
+/// direction `along`, for `lead` before its first part. If `aside` is not
+/// nothing, the wire first runs `turn` that way, then steps that far to one
+/// side. Gives each way of finishing it, if there is any.
+fn lay_out(
+    chain: &Chain,
+    anchor: Point,
+    along: Point,
+    (turn, aside, lead): (i32, i32, i32),
+    targets: &[Point],
+) -> Vec<Run> {
+    let mut wires = Vec::new();
+    let mut at = anchor;
+    if aside != 0 {
+        let across = Point::new(-along.y, along.x);
+        let corner = step(at, along, turn);
+        let turned = step(corner, across, aside);
+        wires.push(Seg { a: at, b: corner });
+        wires.push(Seg {
+            a: corner,
+            b: turned,
+        });
+        at = turned;
+    }
+    let mut cursor = step(at, along, lead);
+    wires.push(Seg { a: at, b: cursor });
+
+    let mut parts = Vec::new();
+    for (i, link) in chain.links.iter().enumerate() {
+        if i > 0 {
+            let next = step(cursor, along, STUB);
+            wires.push(Seg { a: cursor, b: next });
+            cursor = next;
+        }
+        let pins = link.part.kind.pins();
+        let (inward, outer) = (pins[link.entry].offset, pins[1 - link.entry].offset);
+        let turned = [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270]
+            .into_iter()
+            .find(|r| {
+                let span = r.apply(Point::new(outer.x - inward.x, outer.y - inward.y));
+                (span.x.signum(), span.y.signum()) == (along.x, along.y)
+            });
+        let Some(rotation) = turned else {
+            return Vec::new();
+        };
+        let offset = rotation.apply(inward);
+        let position = Point::new(cursor.x - offset.x, cursor.y - offset.y);
+        let leaving = rotation.apply(outer);
+        cursor = Point::new(position.x + leaving.x, position.y + leaving.y);
+        parts.push((position, rotation));
+    }
+
+    let run = |wires: Vec<Seg>, ground, label| Run {
+        cost: 0,
+        parts: parts.clone(),
+        wires,
+        ground,
+        label,
+    };
+    let beyond = step(cursor, along, STUB);
+    wires.push(Seg {
+        a: cursor,
+        b: beyond,
+    });
+    match &chain.end {
+        End::Ground => {
+            // Straight on, the symbol turned to suit; or, from a level
+            // chain, turned down to a symbol hanging the usual way.
+            let straight = (Some((beyond, ground_rotation(along))), wires.clone());
+            if along.y != 0 {
+                vec![run(straight.1, straight.0, None)]
+            } else {
+                let below = Point::new(beyond.x, beyond.y + STUB);
+                wires.push(Seg {
+                    a: beyond,
+                    b: below,
+                });
+                let mut sideways = run(straight.1, straight.0, None);
+                sideways.cost = 6;
+                vec![run(wires, Some((below, Rotation::R0)), None), sideways]
+            }
+        }
+        End::Open(name) => {
+            // A name reads to the right of its point: going left, the wire
+            // is longer so that the name ends before the part.
+            let at = if along.x < 0 {
+                let at = step(beyond, along, (name.len() as i32 + 1) / 2);
+                wires.push(Seg { a: beyond, b: at });
+                at
+            } else {
+                beyond
+            };
+            vec![run(wires, None, Some(at))]
+        }
+        End::Existing(_) => targets
+            .iter()
+            .flat_map(|&t| routes(beyond, t))
+            .map(|route| {
+                let mut all = wires.clone();
+                all.extend(route);
+                run(all, None, None)
+            })
+            .collect(),
+    }
+}
+
+/// True if `p` is on the wire, its ends included.
+fn on(w: &Seg, p: Point) -> bool {
+    let ((x0, x1), (y0, y1)) = (w.x_range(), w.y_range());
+    (w.horizontal() || w.vertical()) && x0 <= p.x && p.x <= x1 && y0 <= p.y && p.y <= y1
+}
+
+/// Draw `chain` with wires beside a pin on the net it starts from: the
+/// shortest, straightest way that keeps clear of what is drawn and passes
+/// the check. `None` leaves its parts for the labels.
+fn draw_chain(
+    s: &mut Schematic,
+    before: &Netlist,
+    map: &NodeMap,
+    nets: &HashMap<String, Net>,
+    chain: &Chain,
+) -> Option<String> {
+    // The pins it could start from, and which way each one points.
+    let anchors: Vec<(Point, Point)> = before
+        .elements
+        .iter()
+        .flat_map(|e| {
+            let c = s.component(e.component);
+            let pins = c.into_iter().flat_map(|c| {
+                c.pin_positions()
+                    .map(|(def, at)| (at, pin_direction(c, def.offset)))
+                    .collect::<Vec<_>>()
+            });
+            pins.zip(&e.nodes)
+                .filter(|(_, node)| **node == chain.start)
+                .map(|(pin, _)| pin)
+                .collect::<Vec<_>>()
+        })
+        .take(TARGETS)
+        .collect();
+    let targets = match chain.end {
+        End::Existing(node) => {
+            let from: Vec<Point> = anchors.iter().map(|a| a.0).collect();
+            nearest(net_points(s, before, map, node), &from)
+        }
+        _ => Vec::new(),
+    };
+
+    // What the new drawing must keep clear of, labels included.
+    let mut boxes: Vec<Area> = s
+        .components
+        .iter()
+        .map(|c| {
+            let pins: Vec<Point> = c.pin_positions().map(|(_, at)| at).collect();
+            if matches!(c.kind, K::Ground) {
+                ground_area(c.position, c.rotation)
+            } else {
+                body_of(&pins, false)
+            }
+        })
+        .collect();
+    boxes.extend(s.labels.iter().map(|l| label_area(l.position, &l.name)));
+    let wires: Vec<Seg> = s
+        .wires
+        .iter()
+        .map(|w| Seg { a: w.a, b: w.b })
+        .filter(|w| w.horizontal() || w.vertical())
+        .collect();
+
+    // The way out from each pin, best left free for what may join it later.
+    let ways_out: Vec<(Point, Seg)> = s
+        .components
+        .iter()
+        .flat_map(|c| {
+            c.pin_positions()
+                .map(|(def, at)| {
+                    let away = pin_direction(c, def.offset);
+                    let way = Seg {
+                        a: step(at, away, 1),
+                        b: step(at, away, 3 * STUB),
+                    };
+                    (at, way)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    // Anything a new wire passes over or ends on joins it.
+    let joints: Vec<Point> = points_of(s).collect();
+
+    let [right, down] = [Point::new(1, 0), Point::new(0, 1)];
+    let [left, up] = [Point::new(-1, 0), Point::new(0, -1)];
+    let mut runs = Vec::new();
+    for &(anchor, outward) in &anchors {
+        for along in [outward, right, down, left, up] {
+            // How far out the wire turns, how far it steps aside, and how
+            // far it runs on to the first part.
+            let ways = (-24..=24).step_by(2).flat_map(|aside| {
+                let turns = if aside == 0 { STUB } else { 6 * STUB };
+                (1..=turns).map(move |turn| (turn, aside))
+            });
+            for (turn, aside) in ways {
+                for lead in (STUB..=24).step_by(2) {
+                    'run: for mut run in
+                        lay_out(chain, anchor, along, (turn, aside, lead), &targets)
+                    {
+                        // Room for each part and the text beside it.
+                        let mut bodies: Vec<Area> = Vec::new();
+                        for (link, &(position, rotation)) in chain.links.iter().zip(&run.parts) {
+                            let ends: Vec<Point> = link
+                                .part
+                                .kind
+                                .pins()
+                                .iter()
+                                .map(|p| {
+                                    let o = rotation.apply(p.offset);
+                                    Point::new(position.x + o.x, position.y + o.y)
+                                })
+                                .collect();
+                            let body = body_of(&ends, false);
+                            let roomy = Area {
+                                y0: body.y0 - 1,
+                                y1: body.y1 + 1,
+                                ..body
+                            };
+                            if boxes.iter().any(|b| b.overlaps(&roomy))
+                                || wires.iter().any(|w| roomy.crossed_by(w))
+                            {
+                                continue 'run;
+                            }
+                            bodies.push(body);
+                        }
+                        if let Some((at, rotation)) = run.ground {
+                            let area = ground_area(at, rotation);
+                            if boxes.iter().any(|b| b.overlaps(&area))
+                                || wires.iter().any(|w| area.crossed_by(w))
+                            {
+                                continue;
+                            }
+                        }
+                        if let (Some(at), End::Open(name)) = (run.label, &chain.end) {
+                            let area = label_area(at, name);
+                            if boxes.iter().chain(&bodies).any(|b| b.overlaps(&area)) {
+                                continue;
+                            }
+                        }
+                        run.wires.retain(|w| w.a != w.b);
+                        // It may only touch the circuit where it starts, and
+                        // where it ends if it ends there.
+                        let meant = |p: Point| p == anchor || targets.contains(&p);
+                        let new_ends = run.wires.iter().flat_map(|w| [w.a, w.b]);
+                        let ground = run.ground.map(|g| g.0);
+                        if joints
+                            .iter()
+                            .any(|&p| !meant(p) && run.wires.iter().any(|w| on(w, p)))
+                            || new_ends
+                                .chain(ground)
+                                .any(|p| !meant(p) && wires.iter().any(|w| on(w, p)))
+                        {
+                            continue;
+                        }
+                        for w in &run.wires {
+                            if boxes.iter().chain(&bodies).any(|b| b.crossed_by(w))
+                                || wires.iter().any(|e| collinear_overlap(w, e))
+                            {
+                                continue 'run;
+                            }
+                            let crossings = wires.iter().filter(|e| crosses(w, e)).count();
+                            run.cost += w.length() + 2 + 6 * crossings as i32;
+                        }
+                        let blocked = ways_out
+                            .iter()
+                            .filter(|(pin, way)| {
+                                *pin != anchor
+                                    && run.wires.iter().any(|w| collinear_overlap(w, way))
+                            })
+                            .count();
+                        run.cost += 20 * blocked as i32;
+                        // The way the pin points is the natural one, and
+                        // upwards the least.
+                        if along != outward {
+                            run.cost += if along == up { 30 } else { 16 };
+                        }
+                        run.cost += aside.abs() + turn;
+                        runs.push(run);
+                    }
+                }
+            }
+        }
+    }
+    runs.sort_by_key(|r| r.cost);
+
+    let drawn: Vec<NewPart> = chain.links.iter().map(|l| l.part.clone()).collect();
+    for run in runs.into_iter().take(TRIES) {
+        let mut trial = s.clone();
+        for (part, &(position, rotation)) in drawn.iter().zip(&run.parts) {
+            let id =
+                trial.add_component_named(part.kind.clone(), part.designator.clone(), position);
+            if let Some(c) = trial.component_mut(id) {
+                c.rotation = rotation;
+            }
+            library::ensure_model(&mut trial, &part.kind);
+        }
+        for w in &run.wires {
+            trial.add_wire(w.a, w.b);
+        }
+        if let Some((at, rotation)) = run.ground {
+            let id = trial.add_component(K::Ground, at);
+            if let Some(c) = trial.component_mut(id) {
+                c.rotation = rotation;
+            }
+        }
+        if let (Some(at), End::Open(name)) = (run.label, &chain.end) {
+            trial.add_label(name.clone(), at);
+        }
+        if verify(&trial, before, &drawn, nets).is_ok() {
+            *s = trial;
+            let names: Vec<&str> = drawn.iter().map(|p| p.designator.as_str()).collect();
+            return Some(format!(
+                "{} drawn with wires next to the circuit.",
+                names.join(", ")
+            ));
+        }
+    }
+    None
+}
+
 /// Check the result: each new pin is on the net asked for, and no nets that
 /// were separate have been joined (or one split) by the new drawing.
 fn verify(
@@ -1104,7 +2049,10 @@ fn verify(
             continue;
         };
         for (&a, &b) in old.nodes.iter().zip(&new.nodes) {
-            if forward.insert(a, b).is_some_and(|prev| prev != b)
+            // Ground counts as a net of the circuit even before anything
+            // in it is grounded.
+            if a.is_ground() != b.is_ground()
+                || forward.insert(a, b).is_some_and(|prev| prev != b)
                 || backward.insert(b, a).is_some_and(|prev| prev != a)
             {
                 return Err(
@@ -1115,17 +2063,44 @@ fn verify(
             }
         }
     }
+    // Where each net only the new parts have has been found.
+    let mut new_nodes: HashMap<&str, NodeId> = HashMap::new();
     for p in parts {
         let Some(e) = after.element(&p.designator) else {
             return Err(format!("{} did not appear in the circuit.", p.designator));
         };
         for (net, &node) in p.nets.iter().zip(&e.nodes) {
+            if net == UNJOINED {
+                let pins = after.elements.iter().flat_map(|e| &e.nodes);
+                let alone = !node.is_ground()
+                    && !after.nodes[node.0].labelled
+                    && pins.filter(|&&n| n == node).count() == 1;
+                if !alone {
+                    return Err(format!(
+                        "An unused pin of {} would be joined to something; nothing was \
+                         changed.",
+                        p.designator
+                    ));
+                }
+                continue;
+            }
             let wanted = if is_ground(net) {
                 Some(NodeId::GROUND)
             } else {
                 match nets.get(net) {
                     Some(Net::Existing { old, .. }) => forward.get(old).copied(),
-                    _ => after.node_by_name(net),
+                    // By its label, or if it is only wires, wherever its
+                    // first pin is; either way a net of its own.
+                    _ => {
+                        let at = after.node_by_name(net).unwrap_or_else(|| {
+                            new_nodes.get(net.as_str()).copied().unwrap_or(node)
+                        });
+                        let shared = at.is_ground()
+                            || backward.contains_key(&at)
+                            || new_nodes.iter().any(|(&n, &v)| v == at && n != net);
+                        new_nodes.insert(net, at);
+                        (!shared).then_some(at)
+                    }
                 }
             };
             if wanted != Some(node) {
@@ -1142,6 +2117,22 @@ fn verify(
 /// Try adding `parts` to a copy of `s`; the notes if it would work.
 pub fn check_add(s: &Schematic, parts: &[NewPart]) -> Result<Vec<String>, String> {
     add_parts(&mut s.clone(), parts)
+}
+
+/// What each pin of a new part joins, for the card.
+pub fn connections(part: &NewPart) -> String {
+    if part.nets.iter().all(|n| n != UNJOINED) {
+        return part.nets.join(", ");
+    }
+    let used: Vec<String> = part
+        .kind
+        .pins()
+        .iter()
+        .zip(&part.nets)
+        .filter(|(_, net)| *net != UNJOINED)
+        .map(|(pin, net)| format!("{} {net}", pin.name))
+        .collect();
+    used.join(", ")
 }
 
 /// What a part is, for the card.
@@ -1162,7 +2153,7 @@ pub fn describe(s: &Schematic, designator: &str) -> Option<String> {
         K::Potentiometer { resistance, .. } => {
             format!("potentiometer {}", format_value(*resistance, "Ω"))
         }
-        _ => "part".to_string(),
+        other => crate::properties::kind_name(other).to_string(),
     };
     Some(format!("{} ({what})", c.designator))
 }
@@ -1503,6 +2494,450 @@ C1 capacitor 10u INPUT BASE
         assert_eq!(node_of(&s, "Vin", 0), "INPUT");
         assert_eq!(node_of(&s, "Vin", 1), "0");
         assert!(parse_add("Vin vsine 5 INPUT 0").is_err());
+    }
+
+    #[test]
+    fn every_part_in_the_palette_can_be_added() {
+        use std::mem::discriminant;
+        // The same sort of part, whatever its values.
+        let same = |a: &K, b: &K| {
+            discriminant(a) == discriminant(b)
+                && match (a, b) {
+                    (K::Bjt { polarity: a, .. }, K::Bjt { polarity: b, .. }) => a == b,
+                    (K::Mosfet { polarity: a, .. }, K::Mosfet { polarity: b, .. }) => a == b,
+                    (K::MultiSwitch { form: a, .. }, K::MultiSwitch { form: b, .. }) => a == b,
+                    (K::Switch { momentary: a, .. }, K::Switch { momentary: b, .. }) => a == b,
+                    (K::Gate { op: a, .. }, K::Gate { op: b, .. }) => a == b,
+                    (K::SevenSegment { common: a, .. }, K::SevenSegment { common: b, .. })
+                    | (K::FourDigit { common: a, .. }, K::FourDigit { common: b, .. }) => a == b,
+                    (K::VoltageSource { waveform: a }, K::VoltageSource { waveform: b }) => {
+                        discriminant(a) == discriminant(b)
+                    }
+                    _ => true,
+                }
+        };
+        let can: Vec<K> = KINDS
+            .iter()
+            .map(|(word, example, _)| build_kind(word, example).unwrap().0)
+            .collect();
+        for entry in library::palette() {
+            let kind = (entry.make)();
+            // Ground is net 0, and a junction only joins wires.
+            if matches!(kind, K::Ground | K::Junction) {
+                continue;
+            }
+            assert!(
+                can.iter().any(|k| same(k, &kind)),
+                "the assistant cannot add {}",
+                entry.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_values_of_the_new_kinds_are_checked() {
+        let p = parse_add(
+            "V2 pulse 0:5@2k a 0\nD2 zener default a 0\nD3 diode zener b 0\n\
+             LED1 led Green a 0\nS2 button closed a b\nS3 dpdt thrown a b c d e f",
+        )
+        .unwrap();
+        assert!(matches!(
+            p[0].kind,
+            K::VoltageSource { waveform: Waveform::Pulse { v2, period, width, .. } }
+                if v2 == 5.0 && (period - 500e-6).abs() < 1e-12 && width < period / 2.0
+        ));
+        assert!(
+            p[1..3]
+                .iter()
+                .all(|d| matches!(&d.kind, K::Diode { model } if model == GENERIC_ZENER))
+        );
+        assert!(matches!(
+            p[3].kind,
+            K::Led {
+                colour: LedColour::Green
+            }
+        ));
+        for bad in [
+            "V2 vpulse 5@1k a 0",
+            "V2 vpulse 0:5@0 a 0",
+            "LED1 led purple a 0",
+            "S3 spdt open a b c",
+            "S2 button maybe a b",
+        ] {
+            assert!(parse_add(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_part_with_many_pins_may_name_only_those_it_uses() {
+        let p = parse_add("DS1 7seg-cathode red b=SB c=SC com=0").unwrap();
+        assert_eq!(p[0].nets, ["-", "SB", "SC", "-", "-", "-", "-", "-", "0"]);
+        assert_eq!(connections(&p[0]), "b SB, c SC, COM 0");
+        assert!(p[0].summary.contains("common cathode"), "{}", p[0].summary);
+        for (bad, needle) in [
+            ("DS1 7seg-cathode red b=SB q=SC", "no pin called q"),
+            ("DS1 7seg-cathode red b=SB SC", "every pin"),
+            ("DS1 7seg-cathode red b=SB B=SC", "twice"),
+            ("DS1 7seg-cathode red b= c=SC", "every pin"),
+            // Parts with few pins name them all, in order.
+            ("R1 resistor 1k p=A n=B", "pin order"),
+        ] {
+            let e = parse_add(bad).unwrap_err();
+            assert!(e.contains(needle), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn an_led_is_wired_to_a_pin_of_a_chip_that_is_already_there() {
+        let mut s = Schematic::new();
+        s.add_component(
+            K::Mcu {
+                firmware: String::new(),
+                clock: DEFAULT_MCU_CLOCK,
+            },
+            Point::new(0, 0),
+        );
+        // D1 sits in a row of pins, with others above and below it.
+        let parts = parse_add(
+            "R1 resistor 220 U1.D1 LA\nLED1 led red LA 0\nR2 resistor 220 u1.d13 LB\n\
+             LED2 led green LB 0",
+        )
+        .unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        let chip = n.element("U1").unwrap();
+        let pin = |name: &str| {
+            let at = chip.kind.pins().iter().position(|p| p.name == name);
+            chip.nodes[at.unwrap()]
+        };
+        assert_eq!(n.element("R1").unwrap().nodes[0], pin("D1"));
+        assert_eq!(n.element("R2").unwrap().nodes[0], pin("D13"));
+        assert_ne!(pin("D1"), pin("D13"));
+        assert!(n.diagnostics.is_empty(), "{:?}", n.diagnostics);
+    }
+
+    #[test]
+    fn a_chip_and_a_four_digit_display_are_added_to_a_circuit() {
+        let mut s = divider();
+        let before = build_netlist(&s);
+        let segments: String = ["a", "b", "c", "d", "e", "f", "g"]
+            .iter()
+            .enumerate()
+            .map(|(k, seg)| format!("R{} resistor 220 P{k} {seg}_net\n", k + 20))
+            .collect();
+        let chip_pins: String = (0..7).map(|k| format!(" D{k}=P{k}")).collect();
+        let display_pins: String = ["a", "b", "c", "d", "e", "f", "g"]
+            .iter()
+            .map(|seg| format!(" {seg}={seg}_net"))
+            .collect();
+        let text = format!(
+            "U1 atmega328p none{chip_pins} D8=0\n{segments}\
+             DS1 4digit-cathode red{display_pins} D1=0 D2=0 D3=0 D4=0"
+        );
+        let parts = parse_add(&text).unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        let (chip, display) = (n.element("U1").unwrap(), n.element("DS1").unwrap());
+        for k in 0..7 {
+            let r = n.element(&format!("R{}", k + 20)).unwrap();
+            assert_eq!(r.nodes, [chip.nodes[k], display.nodes[k]], "segment {k}");
+        }
+        // Nothing is drawn over anything else.
+        let areas: Vec<(&str, egui::Rect)> = s
+            .components
+            .iter()
+            .filter(|c| !matches!(c.kind, K::Ground))
+            .map(|c| (c.designator.as_str(), crate::symbols::bounds(c).shrink(0.1)))
+            .collect();
+        for (i, (a, area)) in areas.iter().enumerate() {
+            for (b, other) in &areas[i + 1..] {
+                assert!(!area.intersects(*other), "{a} lies over {b}");
+            }
+        }
+        // The unused pins stayed alone, so nothing is said of them, and the
+        // circuit that was there is untouched.
+        assert!(n.diagnostics.is_empty(), "{:?}", n.diagnostics);
+        for e in &before.elements {
+            let now = n.element(&e.designator).unwrap();
+            for (a, b) in e.nodes.iter().zip(&now.nodes) {
+                assert_eq!(before.nodes[a.0].name, n.nodes[b.0].name);
+            }
+        }
+    }
+
+    /// A circuit holding one microcontroller and nothing else.
+    fn lone_chip() -> Schematic {
+        let mut s = Schematic::new();
+        s.add_component(
+            K::Mcu {
+                firmware: String::new(),
+                clock: DEFAULT_MCU_CLOCK,
+            },
+            Point::new(0, 0),
+        );
+        s
+    }
+
+    /// The net of a chip's pin, by the names of both.
+    fn chip_net(s: &Schematic, chip: &str, pin: &str) -> NodeId {
+        let n = build_netlist(s);
+        let e = n.element(chip).unwrap();
+        let at = e.kind.pins().iter().position(|p| p.name == pin);
+        e.nodes[at.unwrap()]
+    }
+
+    #[test]
+    fn a_chip_pin_named_without_its_chip_is_that_pin() {
+        let mut s = crate::examples::arduino_blink();
+        let parts = parse_add("R1 resistor 330 d9 LEDA\nLED2 led red LEDA 0").unwrap();
+        let notes = add_parts(&mut s, &parts).unwrap();
+        assert!(notes[0].contains("with wires next to"), "{notes:?}");
+        let n = build_netlist(&s);
+        assert_eq!(n.element("R1").unwrap().nodes[0], chip_net(&s, "U1", "D9"));
+        assert!(!s.labels.iter().any(|l| l.name.eq_ignore_ascii_case("D9")));
+        // A net the circuit has keeps its meaning.
+        let parts = parse_add("R2 resistor 330 D13 0").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        assert_eq!(n.element("R2").unwrap().nodes[0], chip_net(&s, "U1", "D13"));
+    }
+
+    #[test]
+    fn a_pin_is_understood_however_it_is_joined_to_its_part() {
+        for pin in ["U1:D9", "u1:d9", "U1_D9", "U1-D9", "U1.D9"] {
+            let mut s = crate::examples::arduino_blink();
+            let text = format!("R1 resistor 330 {pin} LED2:A\nLED2 led red LED2:A 0");
+            let notes = add_parts(&mut s, &parse_add(&text).unwrap()).unwrap();
+            assert!(notes[0].contains("with wires next to"), "{pin}: {notes:?}");
+            let n = build_netlist(&s);
+            let (r, led) = (n.element("R1").unwrap(), n.element("LED2").unwrap());
+            assert_eq!(r.nodes[0], chip_net(&s, "U1", "D9"), "{pin}");
+            assert_eq!(r.nodes[1], led.nodes[0], "{pin}");
+        }
+    }
+
+    #[test]
+    fn a_bare_pin_of_a_new_chip_joins_it() {
+        let mut s = divider();
+        let parts =
+            parse_add("U1 atmega328p none D2=SIG\nR9 resistor 220 D5 0\nR8 resistor 1k SIG 0")
+                .unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        assert_eq!(n.element("R9").unwrap().nodes[0], chip_net(&s, "U1", "D5"));
+        assert_eq!(n.element("R8").unwrap().nodes[0], chip_net(&s, "U1", "D2"));
+    }
+
+    #[test]
+    fn a_net_may_still_be_named_like_a_pin() {
+        // Of its own pin, on a part other than the chip.
+        let mut s = lone_chip();
+        let parts = parse_add("DS1 ledbar red A1=A1 K1=0\nR1 resistor 220 U1.D2 A1").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        let anode = n.element("DS1").unwrap().nodes[0];
+        assert_eq!(n.element("R1").unwrap().nodes[1], anode);
+        assert_ne!(anode, chip_net(&s, "U1", "A1"));
+        // With no chip at all.
+        let mut s = divider();
+        let parts = parse_add("R9 resistor 1k D9 0\nR8 resistor 1k VOUT D9").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        assert_eq!(node_of(&s, "R9", 0), node_of(&s, "R8", 1));
+    }
+
+    #[test]
+    fn a_bare_pin_is_refused_when_two_chips_have_it() {
+        let mut s = lone_chip();
+        let parts = parse_add("U2 atmega328p none D2=SIG\nR1 resistor 220 D9 0").unwrap();
+        let e = add_parts(&mut s, &parts).unwrap_err();
+        assert!(e.contains("U1 or U2") && e.contains("U1.D9"), "{e}");
+    }
+
+    #[test]
+    fn an_automatic_name_the_model_was_not_told_is_a_new_net() {
+        // N001 is what the netlist calls the unconnected pin D0.
+        let mut s = crate::examples::arduino_blink();
+        let before = build_netlist(&s);
+        assert_eq!(chip_net(&s, "U1", "D0"), NodeId(1));
+        assert_eq!(before.nodes[1].name, "N001");
+        let parts = parse_add("R1 resistor 330 D9 N001\nLED2 led red n001 0").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        let (r, led) = (n.element("R1").unwrap(), n.element("LED2").unwrap());
+        assert_eq!(r.nodes[0], chip_net(&s, "U1", "D9"));
+        assert_eq!(r.nodes[1], led.nodes[0]);
+        assert_ne!(r.nodes[1], chip_net(&s, "U1", "D0"));
+        // The pin can still be asked for by its own name.
+        let parts = parse_add("R2 resistor 330 U1.D0 0").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        assert_eq!(n.element("R2").unwrap().nodes[0], chip_net(&s, "U1", "D0"));
+    }
+
+    /// Fail if any part is drawn over another, or the netlist has anything to
+    /// say.
+    fn assert_clear(s: &Schematic) {
+        assert_apart(s);
+        let n = build_netlist(s);
+        assert!(
+            n.diagnostics.is_empty(),
+            "{:?}\n{}",
+            n.diagnostics,
+            ascii(s)
+        );
+    }
+
+    /// Fail if any part is drawn over another.
+    fn assert_apart(s: &Schematic) {
+        let areas: Vec<(&str, egui::Rect)> = s
+            .components
+            .iter()
+            .map(|c| (c.designator.as_str(), crate::symbols::bounds(c).shrink(0.2)))
+            .collect();
+        for (i, (a, area)) in areas.iter().enumerate() {
+            for (b, other) in &areas[i + 1..] {
+                assert!(!area.intersects(*other), "{a} lies over {b}\n{}", ascii(s));
+            }
+        }
+    }
+
+    #[test]
+    fn a_resistor_and_led_are_drawn_with_wires_from_a_chip_pin() {
+        for pin in ["D13", "D2", "A0"] {
+            let mut s = lone_chip();
+            let text = format!("R1 resistor 220 U1.{pin} LA\nLED1 led red LA 0");
+            let notes = add_parts(&mut s, &parse_add(&text).unwrap()).unwrap();
+            println!("{pin}: {notes:?}\n{}", ascii(&s));
+            assert!(notes.iter().any(|n| n.contains("with wires")), "{notes:?}");
+            // No labels at all: it is one drawing.
+            assert!(s.labels.is_empty(), "{:?}", s.labels);
+            assert_clear(&s);
+            // Beside the chip, level with the pin it comes from.
+            let chip = s.components[0].clone();
+            let (_, at) = chip.pin_positions().find(|(d, _)| d.name == pin).unwrap();
+            for name in ["R1", "LED1"] {
+                let c = find(&s, name).unwrap();
+                assert_eq!(c.position.y, at.y, "{pin} {name}");
+                assert!((c.position.x - at.x).abs() <= 16, "{pin} {name}");
+            }
+            let n = build_netlist(&s);
+            let (r, led) = (n.element("R1").unwrap(), n.element("LED1").unwrap());
+            let index = chip.kind.pins().iter().position(|p| p.name == pin).unwrap();
+            assert_eq!(r.nodes[0], n.element("U1").unwrap().nodes[index]);
+            assert_eq!(r.nodes[1], led.nodes[0]);
+            assert!(led.nodes[1].is_ground() && !led.nodes[0].is_ground());
+        }
+    }
+
+    #[test]
+    fn leds_on_neighbouring_pins_are_all_wired_without_overlapping() {
+        let mut s = lone_chip();
+        let text: String = (2..5)
+            .map(|k| format!("R{k} resistor 220 U1.D{k} N{k}x\nLED{k} led red N{k}x 0\n"))
+            .collect();
+        let notes = add_parts(&mut s, &parse_add(&text).unwrap()).unwrap();
+        println!("{notes:?}\n{}", ascii(&s));
+        assert!(s.labels.is_empty(), "{}", ascii(&s));
+        assert_clear(&s);
+        // One at a time works too, as when the user asks again.
+        add_parts(
+            &mut s,
+            &parse_add("R9 resistor 220 U1.D5 Q\nLED9 led green Q 0").unwrap(),
+        )
+        .unwrap();
+        assert!(s.labels.is_empty(), "{}", ascii(&s));
+        assert_clear(&s);
+    }
+
+    #[test]
+    fn a_chain_leaves_an_ordinary_circuit_by_wire() {
+        let mut s = divider();
+        let labels = s.labels.len();
+        let text = "R9 resistor 1k VOUT X\nD9 led yellow X Y\nR8 resistor 100 Y 0";
+        let notes = add_parts(&mut s, &parse_add(text).unwrap()).unwrap();
+        println!("{notes:?}\n{}", ascii(&s));
+        assert_eq!(s.labels.len(), labels, "{}", ascii(&s));
+        assert_clear(&s);
+        assert_eq!(node_of(&s, "R9", 0), "VOUT");
+        assert_eq!(node_of(&s, "R9", 1), node_of(&s, "D9", 0));
+        assert_eq!(node_of(&s, "D9", 1), node_of(&s, "R8", 0));
+        assert_eq!(node_of(&s, "R8", 1), "0");
+    }
+
+    #[test]
+    fn resistors_for_a_new_display_are_wired_to_the_chip() {
+        let mut s = lone_chip();
+        let text = "R1 resistor 220 U1.D2 SA\nR2 resistor 220 U1.D5 SB\n\
+                    DS1 7seg-cathode red a=SA b=SB COM=0";
+        let notes = add_parts(&mut s, &parse_add(text).unwrap()).unwrap();
+        println!("{notes:?}\n{}", ascii(&s));
+        assert!(notes[0].contains("R1 drawn with wires"), "{notes:?}");
+        // Only the display's side of each net needs its name.
+        let mut names: Vec<&str> = s.labels.iter().map(|l| l.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["SA", "SA", "SB", "SB"]);
+        // (Its other segments are rightly reported as unconnected.)
+        assert_apart(&s);
+        assert_eq!(node_of(&s, "DS1", 0), "SA");
+        assert_eq!(node_of(&s, "R2", 1), "SB");
+    }
+
+    #[test]
+    fn nothing_may_ground_a_pin_that_was_not_meant_to_be() {
+        // No ground symbol yet: a wire from D3 onto one being added with the
+        // part must still be refused.
+        let s = lone_chip();
+        let before = build_netlist(&s);
+        let mut bad = s.clone();
+        let chip = bad.components[0].clone();
+        let (_, at) = chip.pin_positions().find(|(d, _)| d.name == "D3").unwrap();
+        let ground = bad.add_component(K::Ground, Point::new(at.x - 4, at.y));
+        let ground = bad.component(ground).unwrap().position;
+        bad.add_wire(at, ground);
+        let e = verify(&bad, &before, &[], &HashMap::new()).unwrap_err();
+        assert!(e.contains("joined"), "{e}");
+    }
+
+    #[test]
+    fn a_pin_of_another_new_part_stands_for_its_net() {
+        let mut s = Schematic::new();
+        // D13 is named only from the resistor's side, D2 from both sides, and
+        // the chip's D3 is given a net that the other resistor refers to.
+        let parts = parse_add(
+            "U1 atmega328p none D2=U1.D2 D3=SIG\nR1 resistor 220 U1.D13 0\n\
+             R2 resistor 220 u1.d2 0\nR3 resistor 220 U1.D3 0",
+        )
+        .unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        let chip = n.element("U1").unwrap();
+        for (resistor, pin) in [("R1", "D13"), ("R2", "D2"), ("R3", "D3")] {
+            let at = chip.kind.pins().iter().position(|p| p.name == pin);
+            let node = chip.nodes[at.unwrap()];
+            assert_eq!(n.element(resistor).unwrap().nodes[0], node, "{resistor}");
+        }
+        assert!(n.diagnostics.is_empty(), "{:?}", n.diagnostics);
+    }
+
+    #[test]
+    fn a_chip_can_only_run_a_program_the_circuit_has() {
+        let parts = parse_add("U1 atmega328p main.ino D13=a").unwrap();
+        let mut s = Schematic::new();
+        let e = add_parts(&mut s.clone(), &parts).unwrap_err();
+        assert!(e.contains("no program file called main.ino"), "{e}");
+        s.sources.insert(
+            "main.ino".into(),
+            dunbrec_core::SourceFile {
+                language: dunbrec_core::SourceLanguage::Cpp,
+                text: "void setup() {}\n".into(),
+            },
+        );
+        add_parts(&mut s, &parts).unwrap();
+        assert!(
+            s.components
+                .iter()
+                .any(|c| matches!(&c.kind, K::Mcu { firmware, .. } if firmware == "main.ino"))
+        );
     }
 
     #[test]

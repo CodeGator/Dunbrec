@@ -1,6 +1,6 @@
 //! The Project panel: the open project's circuits and other files as a tree,
-//! with each circuit's source files under it (and those no circuit uses
-//! under "Not used"), and the commands to make, rename and delete them. The
+//! with each circuit's source files under it (and those no chip runs greyed
+//! at the bottom), and the commands to make, rename and delete them. The
 //! panel only asks; the app does the work (see
 //! `DunbrecApp::run_project_command`).
 
@@ -10,6 +10,7 @@ use dunbrec_core::ComponentId;
 use egui::{Color32, RichText, Ui};
 
 use crate::dialog::{self, Dialog};
+use crate::fence;
 use crate::project::{
     CircuitCode, Entry, EntryKind, Project, Use, path_eq, relative_to, valid_name,
 };
@@ -72,7 +73,9 @@ pub enum Command {
         circuit: PathBuf,
         name: String,
     },
-    /// The user picked a source file no circuit uses; the app asks which
+    /// Open a program file no chip runs, to read or edit it.
+    OpenProgram(PathBuf),
+    /// Give a program file no chip runs to a chip; the app asks which
     /// microcontroller should run it.
     AskAssign(PathBuf),
     /// The user chose to add a circuit in a folder; the app asks for its name
@@ -96,6 +99,8 @@ pub enum Command {
         from: PathBuf,
         to: PathBuf,
     },
+    /// Show a file or folder in the system's file browser.
+    ShowInFolder(PathBuf),
     /// Take a file or folder out of the project, leaving it on the disk.
     RemoveFromProject(PathBuf),
     /// The user asked to delete a file or folder from the disk; the app
@@ -169,7 +174,7 @@ impl ProjectPanel {
                 project.file.display()
             ))
             .context_menu(|ui| {
-                if let Some(command) = root_menu(ui, &project.root) {
+                if let Some(command) = root_menu(ui, project) {
                     out = Some(command);
                 }
             });
@@ -188,7 +193,7 @@ impl ProjectPanel {
                 {
                     out = Some(Command::Refresh);
                 }
-                ui.menu_button("＋ Add", |ui| {
+                ui.menu_button("+ Add", |ui| {
                     if let Some(command) = add_menu(ui, &project.root) {
                         out = Some(command);
                     }
@@ -227,7 +232,7 @@ impl ProjectPanel {
             egui::Sense::click(),
         )
         .context_menu(|ui| {
-            if let Some(command) = root_menu(ui, &project.root) {
+            if let Some(command) = root_menu(ui, project) {
                 out = Some(command);
             }
         });
@@ -242,7 +247,7 @@ impl ProjectPanel {
                 if let Some(command) = self.tree(ui, project, &project.entries, view) {
                     out = Some(command);
                 }
-                if let Some(command) = self.not_used(ui, project, view) {
+                if let Some(command) = self.spare_rows(ui, project, view) {
                     out = Some(command);
                 }
             });
@@ -250,7 +255,8 @@ impl ProjectPanel {
     }
 
     /// The folders, circuits and other files. Source files are not shown
-    /// here: each is under the circuit that uses it, or under "Not used".
+    /// here: each is under the circuit that uses it, or at the bottom (see
+    /// [`spare_rows`](Self::spare_rows)).
     fn tree(
         &mut self,
         ui: &mut Ui,
@@ -272,7 +278,7 @@ impl ProjectPanel {
                     out = Some(command);
                 }
                 header.header_response.context_menu(|ui| {
-                    if let Some(command) = item_menu(ui, &e.path, None, true) {
+                    if let Some(command) = item_menu(ui, &project.root, &e.path, None, true) {
                         out = Some(command);
                     }
                 });
@@ -280,7 +286,7 @@ impl ProjectPanel {
             }
             let selected = view.current.is_some_and(|c| same(c, &e.path));
             if e.missing {
-                if let Some(command) = missing_row(ui, e, &e.name) {
+                if let Some(command) = missing_row(ui, &project.root, e, &e.name) {
                     out = Some(command);
                 }
                 continue;
@@ -303,7 +309,7 @@ impl ProjectPanel {
                 out = Some(command);
             }
             row.context_menu(|ui| {
-                if let Some(command) = item_menu(ui, &e.path, open.clone(), true) {
+                if let Some(command) = item_menu(ui, &project.root, &e.path, open.clone(), true) {
                     out = Some(command);
                 }
             });
@@ -313,7 +319,7 @@ impl ProjectPanel {
             {
                 ui.indent(("code", &e.path), |ui| {
                     for u in by_chip(&code.uses) {
-                        if let Some(command) = self.used_row(ui, code, u, view) {
+                        if let Some(command) = self.used_row(ui, &project.root, code, u, view) {
                             out = Some(command);
                         }
                     }
@@ -327,6 +333,7 @@ impl ProjectPanel {
     fn used_row(
         &mut self,
         ui: &mut Ui,
+        root: &Path,
         code: &CircuitCode,
         u: &Use,
         view: &View,
@@ -375,57 +382,78 @@ impl ProjectPanel {
             out = Some(open.clone());
         }
         row.context_menu(|ui| {
-            if let Some(command) = item_menu(ui, &u.path, Some(open.clone()), exists) {
+            if let Some(command) = item_menu(ui, root, &u.path, Some(open.clone()), exists) {
                 out = Some(command);
             }
         });
         out
     }
 
-    /// The source files of the project that no circuit's chip runs.
-    fn not_used(&mut self, ui: &mut Ui, project: &Project, view: &View) -> Option<Command> {
-        let unused: Vec<&Entry> = sources(&project.entries)
+    /// The source files of the project that no circuit's chip runs: greyed,
+    /// below everything else.
+    fn spare_rows(&mut self, ui: &mut Ui, project: &Project, view: &View) -> Option<Command> {
+        let spare: Vec<&Entry> = sources(&project.entries)
             .into_iter()
             .filter(|e| view.code.iter().all(|c| c.use_of(&e.path).is_none()))
             .collect();
-        if unused.is_empty() {
-            return None;
-        }
         let mut out = None;
-        ui.add_space(4.0);
-        egui::CollapsingHeader::new("Not used")
-            .id_salt("not used")
-            .default_open(true)
-            .show(ui, |ui| {
-                for e in unused {
-                    let name = relative_to(&project.root, &e.path);
-                    if e.missing {
-                        if let Some(command) = missing_row(ui, e, &name) {
-                            out = Some(command);
-                        }
-                        continue;
-                    }
-                    let assign = Command::AskAssign(e.path.clone());
-                    let row = ui
-                        .selectable_label(false, format!("{} {name}", icon(e.kind)))
-                        .on_hover_text("Double-click to choose a microcontroller to run it");
-                    if row.double_clicked() {
-                        out = Some(assign.clone());
-                    }
-                    row.context_menu(|ui| {
-                        if let Some(command) = item_menu(ui, &e.path, Some(assign.clone()), true) {
-                            out = Some(command);
-                        }
-                    });
+        if !spare.is_empty() {
+            ui.add_space(8.0);
+        }
+        // Dimmer than the files in use, but still easy to read.
+        let grey = ui
+            .visuals()
+            .widgets
+            .inactive
+            .text_color()
+            .gamma_multiply(0.7);
+        for e in spare {
+            let name = relative_to(&project.root, &e.path);
+            if e.missing {
+                if let Some(command) = missing_row(ui, &project.root, e, &name) {
+                    out = Some(command);
+                }
+                continue;
+            }
+            let open = Command::OpenProgram(e.path.clone());
+            let label = RichText::new(format!("{} {name}", icon(e.kind))).color(grey);
+            let selected = view.current.is_some_and(|c| same(c, &e.path));
+            let row = ui
+                .selectable_label(selected, label)
+                .on_hover_text("No chip runs this program. Double-click to open it.");
+            if row.double_clicked() {
+                out = Some(open.clone());
+            }
+            row.context_menu(|ui| {
+                let menu = item_menu(ui, &project.root, &e.path, Some(open.clone()), true);
+                if let Some(command) = menu {
+                    out = Some(command);
+                }
+                ui.separator();
+                if ui
+                    .button("Give to a chip…")
+                    .on_hover_text("Choose a microcontroller to run it")
+                    .clicked()
+                {
+                    out = Some(Command::AskAssign(e.path.clone()));
+                    ui.close();
                 }
             });
+        }
         out
     }
 }
 
-/// The menu of a circuit, file or folder: the same four for each, with those
-/// that cannot be done greyed. `there` is false for one the disk has lost.
-fn item_menu(ui: &mut Ui, path: &Path, open: Option<Command>, there: bool) -> Option<Command> {
+/// The menu of a circuit, file or folder: the same for each, with what
+/// cannot be done greyed. `there` is false for one the disk has lost.
+/// Nothing outside the project's folder, `root`, is deleted.
+fn item_menu(
+    ui: &mut Ui,
+    root: &Path,
+    path: &Path,
+    open: Option<Command>,
+    there: bool,
+) -> Option<Command> {
     let mut out = None;
     if ui
         .add_enabled(there && open.is_some(), egui::Button::new("Open"))
@@ -433,6 +461,9 @@ fn item_menu(ui: &mut Ui, path: &Path, open: Option<Command>, there: bool) -> Op
     {
         out = open;
         ui.close();
+    }
+    if let Some(command) = location_item(ui, root, path, there) {
+        out = Some(command);
     }
     ui.separator();
     if ui
@@ -451,8 +482,12 @@ fn item_menu(ui: &mut Ui, path: &Path, open: Option<Command>, there: bool) -> Op
         ui.close();
     }
     if ui
-        .add_enabled(there, egui::Button::new("Delete from disk…"))
+        .add_enabled(
+            there && fence::inside(root, path),
+            egui::Button::new("Delete from disk…"),
+        )
         .on_hover_text("To the Recycle Bin, after asking")
+        .on_disabled_hover_text("Only what is in the project folder can be deleted")
         .clicked()
     {
         out = Some(Command::AskDelete(path.to_path_buf()));
@@ -481,10 +516,28 @@ fn add_menu(ui: &mut Ui, dir: &Path) -> Option<Command> {
     out
 }
 
+/// "Open file location", for what is at `path`. A path to another computer
+/// or a device is followed only inside the project's folder, `root`.
+fn location_item(ui: &mut Ui, root: &Path, path: &Path, there: bool) -> Option<Command> {
+    let may = !fence::is_remote(&path.to_string_lossy()) || fence::inside(root, path);
+    let clicked = ui
+        .add_enabled(there && may, egui::Button::new("Open file location"))
+        .on_hover_text("Show it in its folder")
+        .clicked();
+    if !clicked {
+        return None;
+    }
+    ui.close();
+    Some(Command::ShowInFolder(path.to_path_buf()))
+}
+
 /// The menu of the project's name and of empty space.
-fn root_menu(ui: &mut Ui, root: &Path) -> Option<Command> {
-    let mut out = add_menu(ui, root);
+fn root_menu(ui: &mut Ui, project: &Project) -> Option<Command> {
+    let mut out = add_menu(ui, &project.root);
     ui.separator();
+    if let Some(command) = location_item(ui, &project.root, &project.file, true) {
+        out = Some(command);
+    }
     if ui.button("Close project").clicked() {
         out = Some(Command::CloseProject);
         ui.close();
@@ -508,13 +561,13 @@ const SHARED: Color32 = Color32::from_rgb(220, 150, 30);
 
 /// A listed file that is not on the disk: all that can be done is to take it
 /// out of the project.
-fn missing_row(ui: &mut Ui, e: &Entry, name: &str) -> Option<Command> {
+fn missing_row(ui: &mut Ui, root: &Path, e: &Entry, name: &str) -> Option<Command> {
     let mut out = None;
     let row = ui
         .selectable_label(false, RichText::new(format!("⚠ {name}")).color(MISSING))
         .on_hover_text("This file is in the project but not on the disk");
     row.context_menu(|ui| {
-        if let Some(command) = item_menu(ui, &e.path, None, false) {
+        if let Some(command) = item_menu(ui, root, &e.path, None, false) {
             out = Some(command);
         }
     });
@@ -968,7 +1021,7 @@ mod tests {
                 "⚠ U1: shared.asm",
                 // Chips with no source file add nothing to see.
                 "⚡ Plain",
-                "Not used",
+                // What no chip runs comes last, with no heading.
                 "📝 old.asm",
             ],
             "{shown:?}"

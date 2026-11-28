@@ -62,6 +62,11 @@ impl Sexp {
     }
 }
 
+/// The most lists inside one another. KiCad needs only a handful, and a tree
+/// far deeper would overflow the stack of whatever walks it, dropping it
+/// included.
+const MAX_DEPTH: usize = 100;
+
 pub fn parse(text: &str) -> Result<Sexp, SexpError> {
     let bytes = text.as_bytes();
     let mut pos = 0;
@@ -81,6 +86,12 @@ pub fn parse(text: &str) -> Result<Sexp, SexpError> {
         }
         match bytes[pos] {
             b'(' => {
+                if stack.len() == MAX_DEPTH {
+                    return Err(SexpError {
+                        offset: pos,
+                        message: "lists nested too deeply".into(),
+                    });
+                }
                 stack.push(Vec::new());
                 pos += 1;
             }
@@ -111,12 +122,16 @@ pub fn parse(text: &str) -> Result<Sexp, SexpError> {
                     match c {
                         b'"' => break,
                         b'\\' => {
-                            let e = bytes.get(pos).copied().unwrap_or(b'\\');
-                            pos += 1;
+                            // The whole character, however many bytes it is.
+                            // With none left, the string is unterminated.
+                            let Some(e) = text[pos..].chars().next() else {
+                                continue;
+                            };
+                            pos += e.len_utf8();
                             s.push(match e {
-                                b'n' => '\n',
-                                b't' => '\t',
-                                other => other as char,
+                                'n' => '\n',
+                                't' => '\t',
+                                other => other,
                             });
                         }
                         _ => {
@@ -192,5 +207,23 @@ mod tests {
         assert!(parse("(a (b)").is_err());
         assert!(parse("(a \"unterminated)").is_err());
         assert!(parse(")").is_err());
+        assert!(parse("(a \"ends in \\").is_err());
+    }
+
+    #[test]
+    fn a_backslash_takes_the_whole_character_after_it() {
+        // Two, three and four bytes.
+        let s = parse("(a \"\\é|\\€|\\🔌|\\n\")").unwrap();
+        assert_eq!(s.arg(0), Some("é|€|🔌|\n"));
+    }
+
+    #[test]
+    fn very_deep_nesting_is_refused() {
+        let nested = |depth: usize| "(".repeat(depth) + &")".repeat(depth);
+        assert!(parse(&nested(MAX_DEPTH)).is_ok());
+        assert!(parse(&nested(MAX_DEPTH + 1)).is_err());
+        // Far deeper than a stack could hold, closed or not.
+        assert!(parse(&nested(1_000_000)).is_err());
+        assert!(parse(&"(".repeat(1_000_000)).is_err());
     }
 }

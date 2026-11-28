@@ -12,7 +12,8 @@
 use std::fmt::Write;
 
 use dunbrec_core::{
-    ComponentKind as K, ModelKind, Netlist, NodeId, Schematic, Severity, Waveform, build_netlist,
+    ComponentKind as K, LedColour, ModelKind, Netlist, NodeId, Schematic, Severity, Waveform,
+    build_netlist,
 };
 use thiserror::Error;
 
@@ -235,6 +236,28 @@ fn write_netlist(
                 n[1],
                 sanitize(model)
             ),
+            K::Led { colour } => format!(
+                "{} {} {} {}",
+                element_name('D', d),
+                n[0],
+                n[1],
+                colour.model().name
+            ),
+            // A display is written as its LEDs, one diode each.
+            K::LedBar { colour } | K::SevenSegment { colour, .. } | K::FourDigit { colour, .. } => {
+                let name = element_name('D', d);
+                let model = colour.model().name;
+                let segments = e.kind.led_segments().map_or(&[][..], |s| s.1);
+                let lines: Vec<String> = segments
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(a, k))| {
+                        let segment = e.kind.segment_name(i);
+                        format!("{name}_{segment} {} {} {model}", n[a], n[k])
+                    })
+                    .collect();
+                lines.join("\n")
+            }
             K::Bjt { model, .. } => {
                 format!(
                     "{} {} {} {} {}",
@@ -371,7 +394,17 @@ fn write_netlist(
         out.push_str(text);
     }
 
-    for m in schematic.models.iter() {
+    // LEDs carry their own models: each colour in use is written once.
+    let leds = LedColour::ALL
+        .into_iter()
+        .filter(|&c| {
+            netlist.elements.iter().any(|e| {
+                e.kind == K::Led { colour: c } || e.kind.led_segments().is_some_and(|s| s.0 == c)
+            })
+        })
+        .map(LedColour::model);
+    let leds: Vec<_> = leds.collect();
+    for m in schematic.models.iter().chain(&leds) {
         let params: Vec<String> = m
             .params
             .iter()
@@ -400,6 +433,67 @@ mod tests {
     use super::*;
     use crate::spice::import;
     use dunbrec_core::Point;
+
+    #[test]
+    fn leds_are_diodes_with_a_model_for_each_colour_used() {
+        let mut s = lone_part(
+            K::Led {
+                colour: LedColour::Red,
+            },
+            &["a", "k"],
+        );
+        for (x, colour) in [(10, LedColour::Red), (30, LedColour::Blue)] {
+            let at = Point::new(x, 0);
+            s.add_component(K::Led { colour }, at);
+            s.add_label("a", at + Point::new(-2, 0));
+            s.add_label("k", at + Point::new(2, 0));
+        }
+        let text = export(&s, "leds", &[]).unwrap();
+        assert!(text.contains("DLED1 0 k DUNBREC_LED_RED"), "{text}");
+        assert_eq!(text.matches(".model DUNBREC_LED_RED D(").count(), 1);
+        assert_eq!(text.matches(".model DUNBREC_LED_BLUE D(").count(), 1);
+        assert!(!text.contains("DUNBREC_LED_GREEN"));
+        // What is written can be read back, as diodes.
+        let back = import(&text).unwrap();
+        let diodes = back
+            .parts
+            .iter()
+            .filter(|part| matches!(part.kind, K::Diode { .. }))
+            .count();
+        assert_eq!(diodes, 3);
+    }
+
+    #[test]
+    fn a_bar_display_is_written_as_its_ten_leds() {
+        let names: Vec<String> = (1..=10)
+            .map(|n| format!("a{n}"))
+            .chain((1..=10).map(|n| format!("k{n}")))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let colour = LedColour::Yellow;
+        let text = export(&lone_part(K::LedBar { colour }, &names), "bar", &[]).unwrap();
+        assert!(text.contains("DS1_1 0 k1 DUNBREC_LED_YELLOW"), "{text}");
+        assert!(text.contains("DS1_10 a10 k10 DUNBREC_LED_YELLOW"), "{text}");
+        assert_eq!(text.matches(".model DUNBREC_LED_YELLOW D(").count(), 1);
+        assert_eq!(import(&text).unwrap().parts.len(), 10);
+    }
+
+    #[test]
+    fn a_digit_is_written_with_its_common_pin_on_the_right_side_of_each_led() {
+        use dunbrec_core::CommonPin;
+        let names = ["a", "b", "c", "d", "e", "f", "g", "dp", "com"];
+        let colour = LedColour::Red;
+        let written = |common| {
+            let kind = K::SevenSegment { colour, common };
+            export(&lone_part(kind, &names), "digit", &[]).unwrap()
+        };
+        let text = written(CommonPin::Cathode);
+        assert!(text.contains("DS1_b b com DUNBREC_LED_RED"), "{text}");
+        assert!(text.contains("DS1_dp dp com DUNBREC_LED_RED"), "{text}");
+        assert_eq!(import(&text).unwrap().parts.len(), 8);
+        let text = written(CommonPin::Anode);
+        assert!(text.contains("DS1_b com b DUNBREC_LED_RED"), "{text}");
+    }
 
     /// A part with every pin on its own labelled net, plus a ground.
     fn lone_part(kind: K, names: &[&str]) -> Schematic {

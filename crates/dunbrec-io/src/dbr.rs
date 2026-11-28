@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::Path;
 
-use dunbrec_core::Schematic;
+use dunbrec_core::{Component, ComponentKind, SOURCE_PREFIX, Schematic, source_language_of};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -85,17 +85,56 @@ pub fn from_str(text: &str) -> Result<Schematic, DbrError> {
     let doc: DbrIn = options
         .from_str(&text)
         .map_err(|e| DbrError::Parse(e.to_string()))?;
-    Ok(doc.schematic)
+    let mut schematic = doc.schematic;
+    unfile(&mut schematic);
+    Ok(schematic)
+}
+
+/// A source named like a file lives in that file, never in here: one found
+/// here is not taken, as saving it would write wherever its name points. The
+/// exception is a program a chip runs as `source:<name>`: before there were
+/// projects a source kept in the circuit could be given any name. It stays in
+/// the circuit, under a name that is no file's.
+fn unfile(s: &mut Schematic) {
+    let filed: Vec<String> = s
+        .sources
+        .keys()
+        .filter(|name| source_language_of(name).is_some())
+        .cloned()
+        .collect();
+    for name in filed {
+        let Some(file) = s.sources.remove(&name) else {
+            continue;
+        };
+        let reference = format!("{SOURCE_PREFIX}{name}");
+        let runs_it = |c: &Component| match &c.kind {
+            ComponentKind::Mcu { firmware, .. } => firmware.trim() == reference,
+            _ => false,
+        };
+        if !s.components.iter().any(runs_it) {
+            continue;
+        }
+        let plain = name.trim().replace('.', "_");
+        let mut new = plain.clone();
+        let mut n = 2;
+        while s.sources.contains_key(&new) {
+            new = format!("{plain}{n}");
+            n += 1;
+        }
+        for c in &mut s.components {
+            if runs_it(c)
+                && let ComponentKind::Mcu { firmware, .. } = &mut c.kind
+            {
+                *firmware = format!("{SOURCE_PREFIX}{new}");
+            }
+        }
+        s.sources.insert(new, file);
+    }
 }
 
 pub fn save(schematic: &Schematic, path: impl AsRef<Path>) -> Result<(), DbrError> {
     let text = to_string(schematic)?;
-    // Write to a temporary file then rename, so a crash never leaves a
-    // half-written schematic behind.
-    let path = path.as_ref();
-    let tmp = path.with_extension("dbr.tmp");
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path)?;
+    crate::safe::write(path, text)?;
     Ok(())
 }
 
@@ -217,6 +256,57 @@ mod tests {
             );
         assert!(!old.contains("sources"));
         assert_eq!(from_str(&old).unwrap(), sample());
+    }
+
+    #[test]
+    fn sources_named_like_files_are_not_taken_from_a_circuit_file() {
+        use dunbrec_core::{SourceFile, SourceLanguage};
+        let mut s = sample();
+        for name in [
+            "main.asm",
+            "../up/x.ino",
+            r"C:\x.cpp",
+            r"\\host\share\x.s",
+            "A.INO ",
+        ] {
+            s.sources.insert(
+                name.into(),
+                SourceFile {
+                    language: SourceLanguage::Cpp,
+                    text: "planted".into(),
+                },
+            );
+        }
+        let loaded = from_str(&to_string(&s).unwrap()).unwrap();
+        assert!(loaded.sources.is_empty(), "{:?}", loaded.sources);
+        assert_eq!(loaded.components, s.components);
+    }
+
+    #[test]
+    fn an_old_embedded_source_named_like_a_file_stays_in_the_circuit() {
+        use dunbrec_core::{SourceFile, SourceLanguage};
+        let mut s = sample();
+        let chip = |firmware: &str| ComponentKind::Mcu {
+            firmware: firmware.into(),
+            clock: 16e6,
+        };
+        let id = s.add_component(chip("source:../main.asm"), Point::new(40, 0));
+        for (name, text) in [("../main.asm", "nop"), ("___/main_asm", "other")] {
+            s.sources.insert(
+                name.into(),
+                SourceFile {
+                    language: SourceLanguage::Asm,
+                    text: text.into(),
+                },
+            );
+        }
+        let loaded = from_str(&to_string(&s).unwrap()).unwrap();
+        let ComponentKind::Mcu { firmware, .. } = &loaded.component(id).unwrap().kind else {
+            panic!("the chip went");
+        };
+        let name = firmware.strip_prefix("source:").unwrap();
+        assert!(source_language_of(name).is_none(), "{name}");
+        assert_eq!(loaded.sources[name].text, "nop");
     }
 
     #[test]

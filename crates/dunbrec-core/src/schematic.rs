@@ -9,7 +9,7 @@ use std::ops::{Add, Sub};
 
 use serde::{Deserialize, Serialize};
 
-use crate::models::ModelLibrary;
+use crate::models::{DeviceModel, ModelKind, ModelLibrary};
 
 /// A point on the schematic grid.
 #[derive(
@@ -211,6 +211,127 @@ const MCU: &[PinDef] = &[
     dio("A5", 6, 9),
 ];
 const LOGIC_LED: &[PinDef] = &[din("A", -3, 0)];
+
+/// LED bar pins: the anodes down the left side and the cathodes down the
+/// right, segment 1 at the top.
+const LED_BAR: &[PinDef] = &[
+    pin("A1", -4, -9),
+    pin("A2", -4, -7),
+    pin("A3", -4, -5),
+    pin("A4", -4, -3),
+    pin("A5", -4, -1),
+    pin("A6", -4, 1),
+    pin("A7", -4, 3),
+    pin("A8", -4, 5),
+    pin("A9", -4, 7),
+    pin("A10", -4, 9),
+    pin("K1", 4, -9),
+    pin("K2", 4, -7),
+    pin("K3", 4, -5),
+    pin("K4", 4, -3),
+    pin("K5", 4, -1),
+    pin("K6", 4, 1),
+    pin("K7", 4, 3),
+    pin("K8", 4, 5),
+    pin("K9", 4, 7),
+    pin("K10", 4, 9),
+];
+
+/// 7-segment pins: a pin for each segment down the left side and the common
+/// pin on the right.
+const SEVEN_SEGMENT: &[PinDef] = &[
+    pin("a", -6, -7),
+    pin("b", -6, -5),
+    pin("c", -6, -3),
+    pin("d", -6, -1),
+    pin("e", -6, 1),
+    pin("f", -6, 3),
+    pin("g", -6, 5),
+    pin("dp", -6, 7),
+    pin("COM", 6, 0),
+];
+
+/// The anode and cathode pin of each LED of a 7-segment display with a
+/// common cathode (pin 8)...
+const SEVEN_SEGMENT_CATHODE: &[(usize, usize)] = &[
+    (0, 8),
+    (1, 8),
+    (2, 8),
+    (3, 8),
+    (4, 8),
+    (5, 8),
+    (6, 8),
+    (7, 8),
+];
+/// ...and with a common anode.
+const SEVEN_SEGMENT_ANODE: &[(usize, usize)] = &[
+    (8, 0),
+    (8, 1),
+    (8, 2),
+    (8, 3),
+    (8, 4),
+    (8, 5),
+    (8, 6),
+    (8, 7),
+];
+
+/// Four-digit display pins: the shared segment pins down the left side and
+/// each digit's common pin below it.
+const FOUR_DIGIT: &[PinDef] = &[
+    pin("a", -17, -7),
+    pin("b", -17, -5),
+    pin("c", -17, -3),
+    pin("d", -17, -1),
+    pin("e", -17, 1),
+    pin("f", -17, 3),
+    pin("g", -17, 5),
+    pin("dp", -17, 7),
+    pin("D1", -11, 10),
+    pin("D2", -4, 10),
+    pin("D3", 3, 10),
+    pin("D4", 10, 10),
+];
+
+/// The anode and cathode pin of each LED of a four-digit display with common
+/// cathodes (pins 8 to 11), the first digit's eight first...
+#[rustfmt::skip]
+const FOUR_DIGIT_CATHODE: &[(usize, usize)] = &[
+    (0, 8), (1, 8), (2, 8), (3, 8), (4, 8), (5, 8), (6, 8), (7, 8),
+    (0, 9), (1, 9), (2, 9), (3, 9), (4, 9), (5, 9), (6, 9), (7, 9),
+    (0, 10), (1, 10), (2, 10), (3, 10), (4, 10), (5, 10), (6, 10), (7, 10),
+    (0, 11), (1, 11), (2, 11), (3, 11), (4, 11), (5, 11), (6, 11), (7, 11),
+];
+/// ...and with common anodes.
+#[rustfmt::skip]
+const FOUR_DIGIT_ANODE: &[(usize, usize)] = &[
+    (8, 0), (8, 1), (8, 2), (8, 3), (8, 4), (8, 5), (8, 6), (8, 7),
+    (9, 0), (9, 1), (9, 2), (9, 3), (9, 4), (9, 5), (9, 6), (9, 7),
+    (10, 0), (10, 1), (10, 2), (10, 3), (10, 4), (10, 5), (10, 6), (10, 7),
+    (11, 0), (11, 1), (11, 2), (11, 3), (11, 4), (11, 5), (11, 6), (11, 7),
+];
+
+/// What each LED of a four-digit display is called: its digit and segment.
+#[rustfmt::skip]
+const FOUR_DIGIT_NAMES: &[&str] = &[
+    "1a", "1b", "1c", "1d", "1e", "1f", "1g", "1dp",
+    "2a", "2b", "2c", "2d", "2e", "2f", "2g", "2dp",
+    "3a", "3b", "3c", "3d", "3e", "3f", "3g", "3dp",
+    "4a", "4b", "4c", "4d", "4e", "4f", "4g", "4dp",
+];
+
+/// The anode and cathode pin of each LED of a bar display.
+const LED_BAR_SEGMENTS: &[(usize, usize)] = &[
+    (0, 10),
+    (1, 11),
+    (2, 12),
+    (3, 13),
+    (4, 14),
+    (5, 15),
+    (6, 16),
+    (7, 17),
+    (8, 18),
+    (9, 19),
+];
 
 /// Op-amp pins in SPICE subcircuit order (in+, in-, V+, V-, out). The
 /// inverting input is on top, as in most textbook drawings.
@@ -430,6 +551,97 @@ impl Waveform {
     }
 }
 
+/// The colour of an LED, which also decides how much voltage it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedColour {
+    Red,
+    Yellow,
+    Green,
+    Blue,
+    White,
+}
+
+impl LedColour {
+    pub const ALL: [LedColour; 5] = [
+        LedColour::Red,
+        LedColour::Yellow,
+        LedColour::Green,
+        LedColour::Blue,
+        LedColour::White,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            LedColour::Red => "red",
+            LedColour::Yellow => "yellow",
+            LedColour::Green => "green",
+            LedColour::Blue => "blue",
+            LedColour::White => "white",
+        }
+    }
+
+    /// The voltage across a typical LED of this colour at 10 mA.
+    pub fn forward_voltage(self) -> f64 {
+        match self {
+            LedColour::Red => 1.9,
+            LedColour::Yellow => 2.0,
+            LedColour::Green => 2.1,
+            LedColour::Blue => 3.0,
+            LedColour::White => 3.1,
+        }
+    }
+
+    /// A usual series resistor from 5 V, for about 15 mA.
+    pub fn resistor_from_5v(self) -> f64 {
+        match self {
+            LedColour::Red | LedColour::Yellow | LedColour::Green => 220.0,
+            LedColour::Blue | LedColour::White => 150.0,
+        }
+    }
+
+    /// The diode model that behaves like this LED.
+    pub fn model(self) -> DeviceModel {
+        // Ideality and series resistance; the saturation current follows from
+        // the voltage wanted at 10 mA (at 27 °C).
+        let (n, rs) = match self {
+            LedColour::Red | LedColour::Yellow => (2.0, 5.0),
+            LedColour::Green => (2.0, 8.0),
+            LedColour::Blue | LedColour::White => (3.5, 10.0),
+        };
+        const CURRENT: f64 = 0.010;
+        const THERMAL: f64 = 0.025_865;
+        let junction = self.forward_voltage() - CURRENT * rs;
+        let is = CURRENT / ((junction / (n * THERMAL)).exp() - 1.0);
+        let name = format!("DUNBREC_LED_{}", self.name().to_ascii_uppercase());
+        DeviceModel::new(name, ModelKind::Diode)
+            .with("IS", is)
+            .with("N", n)
+            .with("RS", rs)
+    }
+}
+
+/// Which end of its LEDs a display joins together on its common pin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CommonPin {
+    /// The cathodes: the common pin goes to ground, and a segment lights
+    /// when its pin is driven high.
+    Cathode,
+    /// The anodes: the common pin goes to the supply, and a segment lights
+    /// when its pin is pulled low.
+    Anode,
+}
+
+impl CommonPin {
+    pub const ALL: [CommonPin; 2] = [CommonPin::Cathode, CommonPin::Anode];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            CommonPin::Cathode => "common cathode",
+            CommonPin::Anode => "common anode",
+        }
+    }
+}
+
 /// What a component is, plus its electrical parameters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ComponentKind {
@@ -565,6 +777,32 @@ pub enum ComponentKind {
     /// Lights up when its input is high.
     LogicLed,
 
+    // ---- Lights ----
+    /// A light-emitting diode: a real one, which needs a resistor in series
+    /// and shines according to its current.
+    Led {
+        colour: LedColour,
+    },
+    /// A bar display of ten LEDs in one package, all one colour, each with
+    /// its own anode and cathode pins.
+    LedBar {
+        colour: LedColour,
+    },
+    /// Four digits like [`SevenSegment`](Self::SevenSegment) in one package.
+    /// Each segment pin serves all four, and each digit has its own common
+    /// pin, so a circuit lights one digit at a time, quickly enough that all
+    /// of them seem lit.
+    FourDigit {
+        colour: LedColour,
+        common: CommonPin,
+    },
+    /// A one-digit display of seven bar-shaped LEDs, `a` to `g`, and a
+    /// decimal point, `dp`, all one colour and sharing one common pin.
+    SevenSegment {
+        colour: LedColour,
+        common: CommonPin,
+    },
+
     // ---- Microcontrollers ----
     /// ATmega328P (Arduino Uno/Nano) running firmware from `firmware`: the
     /// path of an Intel HEX file (relative to the schematic's folder, or
@@ -682,7 +920,7 @@ impl ComponentKind {
             | ComponentKind::Switch { .. } => TWO_TERMINAL,
             ComponentKind::VoltageSource { .. } => VOLTAGE_SOURCE,
             ComponentKind::CurrentSource { .. } => CURRENT_SOURCE,
-            ComponentKind::Diode { .. } => DIODE,
+            ComponentKind::Diode { .. } | ComponentKind::Led { .. } => DIODE,
             ComponentKind::Bjt { .. } => BJT,
             ComponentKind::Mosfet { .. } => MOSFET,
             ComponentKind::MultiSwitch { form, .. } => match form {
@@ -701,6 +939,9 @@ impl ComponentKind {
             ComponentKind::Counter4 { .. } => COUNTER4,
             ComponentKind::Clock { .. } | ComponentKind::LogicSwitch { .. } => LOGIC_SOURCE,
             ComponentKind::LogicLed => LOGIC_LED,
+            ComponentKind::LedBar { .. } => LED_BAR,
+            ComponentKind::SevenSegment { .. } => SEVEN_SEGMENT,
+            ComponentKind::FourDigit { .. } => FOUR_DIGIT,
             ComponentKind::Mcu { .. } => MCU,
             ComponentKind::OpAmp { .. } => OPAMP,
             ComponentKind::Timer555 => TIMER555,
@@ -736,7 +977,67 @@ impl ComponentKind {
             | ComponentKind::Cd4066 { .. } => "U",
             ComponentKind::Clock { .. } => "CLK",
             ComponentKind::LogicSwitch { .. } => "SW",
-            ComponentKind::LogicLed => "LED",
+            ComponentKind::LogicLed | ComponentKind::Led { .. } => "LED",
+            ComponentKind::LedBar { .. }
+            | ComponentKind::SevenSegment { .. }
+            | ComponentKind::FourDigit { .. } => "DS",
+        }
+    }
+
+    /// For a display made of several real LEDs: their colour, and the anode
+    /// and cathode pin of each, in order. Such a part has no single current
+    /// through it; each of its LEDs has its own.
+    pub fn led_segments(&self) -> Option<(LedColour, &'static [(usize, usize)])> {
+        match self {
+            ComponentKind::LedBar { colour } => Some((*colour, LED_BAR_SEGMENTS)),
+            ComponentKind::SevenSegment { colour, common } => Some((
+                *colour,
+                match common {
+                    CommonPin::Cathode => SEVEN_SEGMENT_CATHODE,
+                    CommonPin::Anode => SEVEN_SEGMENT_ANODE,
+                },
+            )),
+            ComponentKind::FourDigit { colour, common } => Some((
+                *colour,
+                match common {
+                    CommonPin::Cathode => FOUR_DIGIT_CATHODE,
+                    CommonPin::Anode => FOUR_DIGIT_ANODE,
+                },
+            )),
+            _ => None,
+        }
+    }
+
+    /// How many digits of seven segments and a point a display has: none for
+    /// anything else. Its LEDs are numbered eight to a digit, `a` first.
+    pub fn digit_count(&self) -> usize {
+        match self {
+            ComponentKind::SevenSegment { .. } => 1,
+            ComponentKind::FourDigit { .. } => 4,
+            _ => 0,
+        }
+    }
+
+    /// What LED `segment` (from 0) of a display is called: "1" to "10" on a
+    /// bar, "a" to "g" and "dp" on a digit, and the digit before that ("2a")
+    /// where there are four.
+    pub fn segment_name(&self, segment: usize) -> &'static str {
+        const NUMBERS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+        const LETTERS: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "dp"];
+        let names: &[&str] = match self {
+            ComponentKind::SevenSegment { .. } => &LETTERS,
+            ComponentKind::FourDigit { .. } => FOUR_DIGIT_NAMES,
+            _ => &NUMBERS,
+        };
+        names.get(segment).copied().unwrap_or("?")
+    }
+
+    /// Pins of a display that are commonly left unconnected, so that nothing
+    /// is said when they are: a digit's decimal point.
+    pub fn optional_pins(&self) -> &'static [usize] {
+        match self {
+            ComponentKind::SevenSegment { .. } | ComponentKind::FourDigit { .. } => &[7],
+            _ => &[],
         }
     }
 

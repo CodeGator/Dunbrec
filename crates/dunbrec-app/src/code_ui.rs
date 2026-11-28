@@ -13,13 +13,11 @@
 //! the whole stretch of typing at once.
 
 use std::collections::BTreeMap;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
 use dunbrec_core::{SourceFile, SourceLanguage};
-use dunbrec_mcu::arduino::{self, BuildError, BuildOutput};
+use dunbrec_mcu::arduino::{self, BuildError, BuildOutput, hash_of};
 use dunbrec_mcu::asm_text::{self, AsmError, Assembled, FLASH_WORDS};
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui::{Align, Color32, FontId, Id, RichText, Stroke, Ui};
@@ -81,7 +79,7 @@ pub fn unused_file_name(
 
 /// The name Arduino's tool should give the sketch built from the source
 /// called `name`: the file's own name without its extension.
-fn sketch_name(name: &str) -> String {
+fn build_name(name: &str) -> String {
     std::path::Path::new(name)
         .file_stem()
         .map_or_else(|| name.to_string(), |s| s.to_string_lossy().into_owned())
@@ -417,12 +415,6 @@ pub struct CodeEditor {
     jump: Option<(String, usize, usize)>,
 }
 
-fn hash_of(text: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    text.hash(&mut h);
-    h.finish()
-}
-
 impl CodeEditor {
     /// Collect a finished sketch build. Called every frame, whether or not
     /// the sketch is in view, so that it can be run as soon as it is built.
@@ -468,7 +460,7 @@ impl CodeEditor {
         let (tx, rx) = std::sync::mpsc::channel();
         let (sketch, source, ctx) = (name.to_string(), text.to_string(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(arduino::build(&cli, &sketch_name(&sketch), &source));
+            let _ = tx.send(arduino::build(&cli, &build_name(&sketch), &source));
             ctx.request_repaint();
         });
         self.building = Some(Building {
@@ -653,8 +645,8 @@ impl CodeEditor {
         if ui
             .add_enabled(!building, egui::Button::new("Build"))
             .on_hover_text(
-                "Save the circuit, then compile this sketch with arduino-cli to check \
-                 it. Run also does this if the sketch has changed.",
+                "Save, then compile this sketch with arduino-cli to check it. Run also \
+                 does this if the sketch has changed.",
             )
             .clicked()
         {
@@ -822,7 +814,7 @@ impl CodeEditor {
                 doc.checkpoint();
                 self.typing = Some(name.to_string());
             }
-            if let Some(f) = doc.schematic_mut().sources.get_mut(name) {
+            if let Some(f) = doc.continue_edit().sources.get_mut(name) {
                 f.text = text;
             }
         }
@@ -856,7 +848,7 @@ fn location_note(ui: &mut Ui, doc: &Document, name: &str) {
             ui.colored_label(
                 WARNING_AMBER,
                 format!(
-                    "Not on disk yet: it will be written to {} when you save the circuit.",
+                    "Not on disk yet: it will be written to {} when you save.",
                     path.display()
                 ),
             );
@@ -946,7 +938,7 @@ mod tests {
         assert_eq!(unused_file_name(&sources, "main", "asm"), "main2.asm");
         sources.insert("main2.asm".to_string(), file);
         assert_eq!(unused_file_name(&sources, "main", "asm"), "main3.asm");
-        assert_eq!(sketch_name("fw/blink.ino"), "blink");
+        assert_eq!(build_name("fw/blink.ino"), "blink");
     }
 
     #[test]

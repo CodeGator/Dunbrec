@@ -1,5 +1,5 @@
 //! The Settings dialog: appearance, and which language model the Assistant
-//! talks to (Ollama or Claude).
+//! talks to (Ollama, Claude or Claude Code).
 //!
 //! Choices apply as they are made and are saved with the other settings. The
 //! Claude API key is the exception: it goes to the Windows Credential
@@ -12,7 +12,25 @@ use egui::{Color32, ComboBox, Context, RichText, TextEdit, Ui};
 use crate::ai::{self, AiSettings, Provider};
 use crate::settings::{BarSize, Settings, TextSize, Theme};
 
-type ModelList = Result<Vec<String>, String>;
+/// What a successful test found.
+struct Found {
+    /// The models to choose from, if the provider lists them.
+    models: Vec<String>,
+    said: String,
+}
+
+impl Found {
+    fn models(models: Vec<String>) -> Found {
+        let said = format!(
+            "Connected: {} model{} available.",
+            models.len(),
+            if models.len() == 1 { "" } else { "s" }
+        );
+        Found { models, said }
+    }
+}
+
+type Tested = Result<Found, String>;
 
 /// The pages of the dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -42,7 +60,7 @@ pub struct SettingsDialog {
     /// Models the last successful test found.
     models: Vec<String>,
     /// A test in progress.
-    testing: Option<Receiver<ModelList>>,
+    testing: Option<Receiver<Tested>>,
     /// Outcome of the last key change or test: (worked, text).
     status: Option<(bool, String)>,
     /// Fetch the model list on the next frame.
@@ -66,7 +84,7 @@ impl SettingsDialog {
         if self.refresh && self.testing.is_none() {
             self.refresh = false;
             let ai = &settings.ai;
-            if ai.provider == Provider::Ollama || self.key_saved {
+            if self.can_test(ai.provider) {
                 self.test(ai, ctx);
             }
         }
@@ -153,15 +171,15 @@ impl SettingsDialog {
         ui.label(
             RichText::new(
                 "The language model that answers in the Assistant panel. \
-                 Ollama runs on your own computer; Claude is Anthropic's service, \
-                 and the open circuit and firmware are sent to it.",
+                 Ollama runs on your own computer. Claude and Claude Code use \
+                 Anthropic's service, and the open circuit and firmware are sent to it.",
             )
             .weak(),
         );
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.label("Provider");
-            for provider in [Provider::Ollama, Provider::Claude] {
+            for provider in Provider::ALL {
                 if ui
                     .radio_value(&mut ai.provider, provider, provider.name())
                     .clicked()
@@ -182,6 +200,16 @@ impl SettingsDialog {
                     ui.label("Server address");
                     ui.add(TextEdit::singleline(&mut ai.ollama_url).desired_width(300.0));
                     ui.end_row();
+                    if ai::unencrypted_elsewhere(&ai.ollama_url) {
+                        ui.label("");
+                        // Wrapped by hand: a grid cell does not wrap.
+                        ui.colored_label(
+                            egui::Color32::from_rgb(220, 150, 30),
+                            "⚠ Not encrypted: others on the network could\n\
+                             read your circuit, programs and questions.",
+                        );
+                        ui.end_row();
+                    }
                     ui.label("Model");
                     model_row(ui, "ollama_model", &mut ai.ollama_model, &self.models);
                     ui.end_row();
@@ -235,12 +263,18 @@ impl SettingsDialog {
                     model_row(ui, "claude_model", &mut ai.claude_model, &self.models);
                     ui.end_row();
                 }
+                Provider::ClaudeCode => {
+                    ui.label("Model");
+                    let offered = ai::claude_code::MODELS.map(String::from);
+                    model_row(ui, "claude_code_model", &mut ai.claude_code_model, &offered);
+                    ui.end_row();
+                }
             });
 
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let busy = self.testing.is_some();
-            let can = !busy && (ai.provider == Provider::Ollama || self.key_saved);
+            let can = !busy && self.can_test(ai.provider);
             if ui
                 .add_enabled(can, egui::Button::new("Test connection"))
                 .clicked()
@@ -262,7 +296,9 @@ impl SettingsDialog {
         if ai.provider == Provider::Ollama {
             ui.label(
                 RichText::new(
-                    "Context size is how much text the model reads at once. The circuit \n                     and firmware need several thousand tokens; larger values use more \n                     video memory and run slower.",
+                    "Context size is how much text the model reads at once. The circuit \
+                     and firmware need several thousand tokens; larger values use more \
+                     video memory and run slower.",
                 )
                 .weak(),
             );
@@ -270,6 +306,19 @@ impl SettingsDialog {
         if ai.provider == Provider::Claude {
             ui.label(RichText::new("The key is kept in the Windows Credential Manager.").weak());
         }
+        if ai.provider == Provider::ClaudeCode {
+            ui.label(
+                "Uses the Claude Code installed on this computer, and the account it is \
+                 signed in to; Dunbrec never sees the sign-in. Besides the circuit and \
+                 firmware, Claude Code sends details of its own, such as your account's \
+                 email address and your Windows version.",
+            );
+        }
+    }
+
+    /// Whether there is enough to try the provider with.
+    fn can_test(&self, provider: Provider) -> bool {
+        provider != Provider::Claude || self.key_saved
     }
 
     fn save_key(&mut self) {
@@ -295,7 +344,7 @@ impl SettingsDialog {
     }
 
     /// Ask the provider for its models: proves the address or key works and
-    /// fills the model list.
+    /// fills the model list. Claude Code is asked whether it is signed in.
     fn test(&mut self, ai: &AiSettings, ctx: &Context) {
         let (tx, rx) = channel();
         let ctx = ctx.clone();
@@ -303,8 +352,12 @@ impl SettingsDialog {
         let url = ai.ollama_url.clone();
         std::thread::spawn(move || {
             let result = match provider {
-                Provider::Ollama => ai::ollama_models(&url),
-                Provider::Claude => ai::claude_models(),
+                Provider::Ollama => ai::ollama_models(&url).map(Found::models),
+                Provider::Claude => ai::claude_models().map(Found::models),
+                Provider::ClaudeCode => ai::claude_code::status().map(|said| Found {
+                    models: Vec::new(),
+                    said,
+                }),
             };
             let _ = tx.send(result);
             ctx.request_repaint();
@@ -318,15 +371,8 @@ impl SettingsDialog {
         let Ok(result) = rx.try_recv() else { return };
         self.testing = None;
         match result {
-            Ok(models) => {
-                self.status = Some((
-                    true,
-                    format!(
-                        "Connected: {} model{} available.",
-                        models.len(),
-                        if models.len() == 1 { "" } else { "s" }
-                    ),
-                ));
+            Ok(Found { models, said }) => {
+                self.status = Some((true, said));
                 if ai.provider == Provider::Ollama
                     && ai.ollama_model.trim().is_empty()
                     && let Some(first) = models.first()

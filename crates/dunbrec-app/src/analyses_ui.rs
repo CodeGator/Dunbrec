@@ -987,7 +987,7 @@ impl FunctionGen {
             };
             // One undo step per drag, not one per frame.
             if dragging {
-                apply(doc.schematic_mut());
+                apply(doc.continue_edit());
             } else {
                 doc.edit(apply);
             }

@@ -12,6 +12,7 @@ use egui::{
 };
 
 use crate::document::Document;
+use crate::leds::{self, Lights};
 use crate::library::ensure_model;
 use crate::symbols::{self, Prim};
 
@@ -238,7 +239,7 @@ pub fn node_tag_positions(s: &Schematic, netlist: &Netlist) -> Vec<TagPlace> {
             },
         ));
     }
-    let unused = netlist.unused_io_nets();
+    let unused = netlist.unused_nets();
     let mut out: Vec<TagPlace> = best
         .into_values()
         .map(|(_, place)| place)
@@ -951,6 +952,11 @@ pub fn value_text(kind: &ComponentKind) -> String {
         | ComponentKind::LogicLed => String::new(),
         ComponentKind::Clock { frequency, .. } => format_value(*frequency, "Hz"),
         ComponentKind::LogicSwitch { high } => (if *high { "high" } else { "low" }).into(),
+        ComponentKind::Led { colour } | ComponentKind::LedBar { colour } => colour.name().into(),
+        ComponentKind::SevenSegment { colour, common }
+        | ComponentKind::FourDigit { colour, common } => {
+            format!("{}, {}", colour.name(), common.name())
+        }
         ComponentKind::Mcu { firmware, .. } => firmware_label(firmware),
         ComponentKind::OpAmp { part } => part.clone(),
         ComponentKind::Timer555 => "NE555".into(),
@@ -985,6 +991,67 @@ impl Painter<'_> {
 
     fn stroke_width(&self) -> f32 {
         (self.camera.scale * 0.12).clamp(1.0, 3.0)
+    }
+
+    /// The outline of a display's LED `segment` on screen.
+    fn segment_outline(&self, c: &dunbrec_core::Component, segment: usize, grow: f32) -> Vec<Pos2> {
+        symbols::segment_area(&c.kind, segment, grow, c.mirrored)
+            .into_iter()
+            .map(|p| self.screen(symbols::to_schematic(c, p)))
+            .collect()
+    }
+
+    /// A display's colours, drawn behind its symbol: each segment pale when
+    /// off, and filled with a glow around it as bright as its current.
+    fn display_light(&self, c: &dunbrec_core::Component, light: Color32, currents: &[f64]) {
+        let block = |segment: usize, grow: f32, colour: Color32| {
+            let corners = self.segment_outline(c, segment, grow);
+            self.painter
+                .add(Shape::convex_polygon(corners, colour, Stroke::NONE));
+        };
+        let segments = c.kind.led_segments().map_or(0, |s| s.1.len());
+        // A bar's LEDs are painted as boldly as single ones; a digit's
+        // segments are large enough without.
+        let bar = matches!(c.kind, ComponentKind::LedBar { .. });
+        let brightness: Vec<f32> = (0..segments)
+            .map(|k| leds::brightness(currents.get(k).copied().unwrap_or(0.0)))
+            .map(|b| if bar { leds::bold(b) } else { b })
+            .collect();
+        let glow = if bar { 0.5 } else { 0.35 };
+        // Every glow first, so that none lies over a neighbouring segment.
+        for (k, &b) in brightness.iter().enumerate() {
+            if b > 0.0 {
+                block(k, 0.35, light.gamma_multiply(glow * b));
+            }
+        }
+        for (k, &b) in brightness.iter().enumerate() {
+            block(k, 0.0, light.gamma_multiply(0.22 + 0.78 * b));
+        }
+    }
+
+    /// An LED's colour, drawn behind its symbol: a pale filling when it is
+    /// off, and a bright centre with a glow around it, as strong as
+    /// `brightness` makes them (see [`leds::bold`]).
+    fn led_light(&self, c: &dunbrec_core::Component, light: Color32, brightness: f32) {
+        let at = |x: f32, y: f32| self.screen(symbols::to_schematic(c, pos2(x, y)));
+        let brightness = leds::bold(brightness);
+        if brightness > 0.0 {
+            let centre = at(0.0, 0.0);
+            for (radius, strength) in [(2.2, 0.3), (1.6, 0.5), (0.9, 1.0)] {
+                self.painter.circle_filled(
+                    centre,
+                    self.camera.scale * radius,
+                    light.gamma_multiply(strength * brightness),
+                );
+            }
+        }
+        let body: Vec<Pos2> = symbols::LED_BODY[..3]
+            .iter()
+            .map(|&(x, y)| at(x, y))
+            .collect();
+        let fill = light.gamma_multiply(0.22 + 0.78 * brightness);
+        self.painter
+            .add(Shape::convex_polygon(body, fill, Stroke::NONE));
     }
 
     fn component(
@@ -1030,6 +1097,14 @@ impl Painter<'_> {
                         color,
                     );
                 }
+            }
+        }
+        // A digit's segments are outlined here, not in its symbol, so that
+        // mirroring the part does not mirror the digit.
+        if c.kind.digit_count() > 0 {
+            for segment in 0..c.kind.led_segments().map_or(0, |s| s.1.len()) {
+                let outline = self.segment_outline(c, segment, 0.0);
+                self.painter.add(Shape::closed_line(outline, stroke));
             }
         }
         if let Some(text_color) = text_color
@@ -1094,6 +1169,17 @@ fn label_cursor(painter: &egui::Painter, at: Pos2, fill: Color32, ink: Color32) 
     painter.circle_filled(tip + vec2(half * 0.65, 0.0), 2.5, ink);
     let corner = pos2(left + 3.0, tip.y - text.size().y / 2.0);
     painter.galley(corner, text, ink);
+}
+
+/// The warning over an LED carrying more than it should, ending above `at`.
+/// `which` says which LED of a display it is.
+fn too_much_current(painter: &egui::Painter, at: Pos2, which: &str, current: f64) {
+    let text = format!("⚠ {which}{} - too much", format_value(current, "A"));
+    let text = painter.layout_no_wrap(text, FontId::proportional(14.0), Color32::WHITE);
+    let corner = at - vec2(text.size().x / 2.0, text.size().y + 3.0);
+    let behind = Rect::from_min_size(corner, text.size()).expand(3.0);
+    painter.rect_filled(behind, 3.0, Color32::from_rgb(190, 20, 20));
+    painter.galley(corner, text, Color32::WHITE);
 }
 
 // ------------------------------------------------------- interaction ---
@@ -1288,7 +1374,7 @@ impl Canvas {
         netlist: &Netlist,
         annotations: &[Annotation],
         markers: &[Marker],
-        lit: &std::collections::HashSet<ComponentId>,
+        lights: &Lights,
     ) {
         // The drawing, with a scroll bar to its right and one below.
         let (area, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
@@ -1507,6 +1593,14 @@ impl Canvas {
             } else {
                 colors.symbol
             };
+            let currents = lights.leds.get(&c.id).map_or(&[][..], Vec::as_slice);
+            if let ComponentKind::Led { colour } = c.kind {
+                let current = currents.first().copied().unwrap_or(0.0);
+                p.led_light(c, leds::light(colour), leds::brightness(current));
+            }
+            if let Some((colour, _)) = c.kind.led_segments() {
+                p.display_light(c, leds::light(colour), currents);
+            }
             p.component(
                 c,
                 &s.models,
@@ -1517,7 +1611,7 @@ impl Canvas {
                     colors.text
                 }),
             );
-            if matches!(c.kind, ComponentKind::LogicLed) && lit.contains(&c.id) {
+            if matches!(c.kind, ComponentKind::LogicLed) && lights.logic.contains(&c.id) {
                 let centre = p.screen(symbols::to_schematic(c, pos2(0.0, 0.0)));
                 painter.circle_filled(
                     centre,
@@ -1586,6 +1680,35 @@ impl Canvas {
             let box_rect = Rect::from_min_size(at, galley.size()).expand(3.0);
             painter.rect_filled(box_rect, 3.0, colors.annotation_bg);
             painter.galley(at, galley, colors.annotation_fg);
+        }
+
+        // Over everything else drawn: the LEDs with too much current. A
+        // display is warned about once, for its worst LED.
+        for c in &s.components {
+            let currents = lights.leds.get(&c.id).into_iter().flatten().copied();
+            let worst = currents.enumerate().max_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((segment, current)) = worst
+                && current > leds::MOST_CURRENT
+            {
+                let display = c.kind.led_segments().is_some();
+                let centre = p.screen(symbols::to_schematic(c, pos2(0.0, 0.0)));
+                // Clear of the part, however it is turned.
+                let rise = if display {
+                    c.position.y as f32 - symbols::bounds(c).top() + 0.3
+                } else {
+                    2.6
+                };
+                let above = centre - vec2(0.0, self.camera.scale * rise);
+                let name = c.kind.segment_name(segment);
+                let which = match c.kind.digit_count() {
+                    1 => format!("segment {name}: "),
+                    // The name starts with the digit's number.
+                    4 => format!("digit {}, segment {}: ", &name[..1], &name[1..]),
+                    _ if display => format!("LED {name}: "),
+                    _ => String::new(),
+                };
+                too_much_current(&painter, above, &which, current);
+            }
         }
 
         // ---- tool previews ----
@@ -1844,7 +1967,7 @@ impl Canvas {
                     doc.checkpoint();
                     joined_to(doc.schematic(), &self.selection)
                 });
-                move_items(doc.schematic_mut(), &self.selection, joined, d);
+                move_items(doc.continue_edit(), &self.selection, joined, d);
                 *last = now;
             }
         }
@@ -1856,7 +1979,7 @@ impl Canvas {
                 doc.checkpoint();
                 joined_at(doc.schematic(), *at)
             });
-            move_vertex(doc.schematic_mut(), joined, now);
+            move_vertex(doc.continue_edit(), joined, now);
             *at = now;
         }
         if response.drag_stopped() {
@@ -2076,6 +2199,7 @@ mod tests {
         time: f64,
         /// What the last frame drew.
         drawn: Vec<egui::epaint::ClippedShape>,
+        lights: Lights,
     }
 
     impl Rig {
@@ -2090,6 +2214,7 @@ mod tests {
                 netlist,
                 time: 0.0,
                 drawn: Vec::new(),
+                lights: Lights::default(),
             };
             rig.settle();
             rig
@@ -2105,11 +2230,12 @@ mod tests {
                 ..Default::default()
             };
             let (canvas, doc, netlist) = (&mut self.canvas, &mut self.doc, &self.netlist);
+            let lights = &self.lights;
             let out = self.ctx.run(input, |ctx| {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show(ctx, |ui| {
-                        canvas.show(ui, doc, netlist, &[], &[], &Default::default());
+                        canvas.show(ui, doc, netlist, &[], &[], lights);
                     });
             });
             self.drawn = out.shapes;
@@ -2635,6 +2761,30 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_carried_on_past_a_save_is_unsaved() {
+        let mut s = Schematic::new();
+        let id = s.add_component(
+            ComponentKind::Resistor { resistance: 1e3 },
+            Point::new(10, 10),
+        );
+        let mut rig = Rig::new(s);
+        let (from, half, to) = (rig.at(10, 10), rig.at(14, 12), rig.at(18, 14));
+        rig.frame(NO_KEY, vec![egui::Event::PointerMoved(from)]);
+        rig.press(NO_KEY, from, PointerButton::Primary, true);
+        rig.frame(NO_KEY, vec![egui::Event::PointerMoved(half)]);
+        rig.frame(NO_KEY, vec![egui::Event::PointerMoved(half)]);
+        assert!(rig.doc.is_dirty(), "the drag has begun");
+        // Saved with the button still down, as Ctrl+S would, and dragged on.
+        rig.doc.mark_saved("a.dbr".into());
+        rig.frame(NO_KEY, vec![egui::Event::PointerMoved(to)]);
+        rig.press(NO_KEY, to, PointerButton::Primary, false);
+        rig.settle();
+        let moved = rig.doc.schematic().component(id).unwrap().position;
+        assert_eq!(moved, Point::new(18, 14));
+        assert!(rig.doc.is_dirty(), "moved since it was saved");
+    }
+
+    #[test]
     fn a_borrowed_wire_tool_stays_a_wire_tool() {
         let mut s = Schematic::new();
         s.add_component(
@@ -2783,6 +2933,187 @@ mod tests {
         );
         rig.settle();
         assert_eq!(rig.canvas.camera.offset, start);
+    }
+
+    #[test]
+    fn an_led_glows_with_its_current_and_warns_of_too_much() {
+        let mut s = Schematic::new();
+        let id = s.add_component(
+            ComponentKind::Led {
+                colour: dunbrec_core::LedColour::Green,
+            },
+            Point::new(10, 10),
+        );
+        let mut rig = Rig::new(s);
+        let green = leds::light(dunbrec_core::LedColour::Green);
+        // How solidly its triangle is filled, how many glows surround it, and
+        // the warning if there is one.
+        let seen = |rig: &mut Rig, current: Option<f64>| {
+            rig.lights.leds = current.into_iter().map(|i| (id, vec![i])).collect();
+            rig.hold(NO_KEY);
+            let greenish = |c: Color32| c.a() > 0 && c.g() > c.r() && c.g() > c.b();
+            let mut fill = None;
+            let mut glows = 0;
+            let mut warning = None;
+            for shape in &rig.drawn {
+                match &shape.shape {
+                    egui::Shape::Path(p) if p.points.len() == 3 && greenish(p.fill) => {
+                        fill = Some(p.fill.a());
+                    }
+                    egui::Shape::Circle(c) if greenish(c.fill) && c.fill.a() < green.a() => {
+                        glows += usize::from(c.radius > rig.canvas.camera.scale);
+                    }
+                    egui::Shape::Text(t) if t.galley.text().contains("too much") => {
+                        warning = Some(t.galley.text().to_string());
+                    }
+                    _ => {}
+                }
+            }
+            (fill.expect("the triangle is filled"), glows, warning)
+        };
+        let (off, glows, warning) = seen(&mut rig, None);
+        assert_eq!((glows, warning), (0, None));
+        let (faint, glows, _) = seen(&mut rig, Some(0.001));
+        assert_eq!(glows, 2);
+        let (full, glows, warning) = seen(&mut rig, Some(0.020));
+        assert_eq!((glows, warning), (2, None));
+        assert!(off < faint && faint < full, "{off} {faint} {full}");
+        let (.., warning) = seen(&mut rig, Some(0.045));
+        assert_eq!(warning.as_deref(), Some("⚠ 45 mA - too much"));
+    }
+
+    #[test]
+    fn a_bar_display_lights_each_bar_by_itself_and_names_the_worst() {
+        let mut s = Schematic::new();
+        let colour = dunbrec_core::LedColour::Green;
+        let id = s.add_component(ComponentKind::LedBar { colour }, Point::new(10, 10));
+        let mut rig = Rig::new(s);
+        let green = leds::light(colour);
+        // How solidly each bar is filled, top first, how many glows there
+        // are, and the warning if there is one.
+        let seen = |rig: &mut Rig, currents: Vec<f64>| {
+            rig.lights.leds = [(id, currents)].into_iter().collect();
+            rig.hold(NO_KEY);
+            let greenish = |c: Color32| c.a() > 0 && c.g() > c.r() && c.g() > c.b();
+            let mut blocks = Vec::new();
+            let mut warning = None;
+            for shape in &rig.drawn {
+                match &shape.shape {
+                    egui::Shape::Path(p) if p.points.len() == 4 && greenish(p.fill) => {
+                        blocks.push(p.fill.a());
+                    }
+                    egui::Shape::Text(t) if t.galley.text().contains("too much") => {
+                        warning = Some(t.galley.text().to_string());
+                    }
+                    _ => {}
+                }
+            }
+            // The glows are drawn first, then the ten bars.
+            let glows = blocks.len() - 10;
+            (blocks.split_off(glows), glows, warning)
+        };
+        let (off, glows, warning) = seen(&mut rig, Vec::new());
+        assert_eq!((glows, warning), (0, None));
+        assert!(off.iter().all(|&a| a < green.a() / 2), "{off:?}");
+
+        let mut currents = vec![0.0; 10];
+        (currents[1], currents[6]) = (0.002, 0.020);
+        let (bars, glows, warning) = seen(&mut rig, currents.clone());
+        assert_eq!((glows, warning), (2, None));
+        assert!(off[0] == bars[0] && bars[0] < bars[1] && bars[1] < bars[6]);
+
+        (currents[2], currents[8]) = (0.035, 0.050);
+        let (.., warning) = seen(&mut rig, currents);
+        assert_eq!(warning.as_deref(), Some("⚠ LED 9: 50 mA - too much"));
+    }
+
+    #[test]
+    fn a_digit_lights_by_segment_and_reads_the_same_when_mirrored() {
+        use dunbrec_core::{CommonPin, LedColour};
+        let mut s = Schematic::new();
+        let (colour, common) = (LedColour::Green, CommonPin::Cathode);
+        let kind = ComponentKind::SevenSegment { colour, common };
+        let id = s.add_component(kind, Point::new(10, 10));
+        let mut rig = Rig::new(s);
+        let green = leds::light(colour);
+        // Where the brightly lit shapes are, and the warning if there is one.
+        let seen = |rig: &mut Rig, currents: Vec<f64>| {
+            rig.lights.leds = [(id, currents)].into_iter().collect();
+            rig.hold(NO_KEY);
+            let mut lit = Vec::new();
+            let mut warning = None;
+            for shape in &rig.drawn {
+                match &shape.shape {
+                    egui::Shape::Path(p) if p.fill == green => {
+                        lit.push(p.visual_bounding_rect().center());
+                    }
+                    egui::Shape::Text(t) if t.galley.text().contains("too much") => {
+                        warning = Some(t.galley.text().to_string());
+                    }
+                    _ => {}
+                }
+            }
+            (lit, warning)
+        };
+        assert_eq!(seen(&mut rig, Vec::new()), (Vec::new(), None));
+        // Segment b, upper right, and the decimal point, low and further right.
+        let mut currents = vec![0.0; 8];
+        (currents[1], currents[7]) = (0.020, 0.020);
+        let (lit, warning) = seen(&mut rig, currents.clone());
+        assert_eq!(warning, None);
+        let [b, dp] = lit[..] else {
+            panic!("{lit:?}");
+        };
+        assert!(b.x < dp.x && b.y < dp.y, "{b} {dp}");
+
+        rig.doc
+            .edit(|s| s.component_mut(id).unwrap().mirrored = true);
+        let (mirrored, _) = seen(&mut rig, currents.clone());
+        assert!((mirrored[0] - b).length() < 0.5 && (mirrored[1] - dp).length() < 0.5);
+
+        currents[6] = 0.045;
+        let (_, warning) = seen(&mut rig, currents);
+        assert_eq!(warning.as_deref(), Some("⚠ segment g: 45 mA - too much"));
+    }
+
+    #[test]
+    fn four_digits_stand_in_a_row_and_the_warning_says_which() {
+        use dunbrec_core::{CommonPin, LedColour};
+        let mut s = Schematic::new();
+        let (colour, common) = (LedColour::Green, CommonPin::Anode);
+        let kind = ComponentKind::FourDigit { colour, common };
+        let id = s.add_component(kind, Point::new(20, 12));
+        let mut rig = Rig::new(s);
+        let green = leds::light(colour);
+        // Segment a of each digit, fully lit, and too much through one.
+        let mut currents = vec![0.0; 32];
+        for digit in 0..4 {
+            currents[digit * 8] = 0.020;
+        }
+        currents[2 * 8 + 6] = 0.045;
+        rig.lights.leds = [(id, currents)].into_iter().collect();
+        rig.hold(NO_KEY);
+        let (mut lit, mut warning) = (Vec::new(), None);
+        for shape in &rig.drawn {
+            match &shape.shape {
+                egui::Shape::Path(p) if p.fill == green => {
+                    lit.push(p.visual_bounding_rect().center());
+                }
+                egui::Shape::Text(t) if t.galley.text().contains("too much") => {
+                    warning = Some(t.galley.text().to_string());
+                }
+                _ => {}
+            }
+        }
+        // Four top segments from left to right, then digit 3's middle one.
+        assert_eq!(lit.len(), 5, "{lit:?}");
+        let tops = [lit[0], lit[1], lit[2], lit[4]];
+        assert!(tops.windows(2).all(|w| w[0].x < w[1].x && w[0].y == w[1].y));
+        assert!(lit[3].y > tops[2].y && (lit[3].x - tops[2].x).abs() < 0.5);
+        assert_eq!(
+            warning.as_deref(),
+            Some("⚠ digit 3, segment g: 45 mA - too much")
+        );
     }
 
     #[test]

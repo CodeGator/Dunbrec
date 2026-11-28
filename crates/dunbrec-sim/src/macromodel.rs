@@ -42,6 +42,9 @@ pub struct MacroModel {
     pub ports: &'static [&'static str],
     pub elements: Vec<MacroElement>,
     pub models: ModelLibrary,
+    /// How many of the elements, from the first, are the LEDs of a display,
+    /// whose currents are reported one by one.
+    pub lamps: usize,
 }
 
 impl MacroModel {
@@ -227,6 +230,7 @@ pub fn ua741() -> MacroModel {
         ports: &["in+", "in-", "V+", "V-", "out"],
         elements: e.0,
         models,
+        lamps: 0,
     }
 }
 
@@ -258,6 +262,7 @@ pub fn timer555() -> MacroModel {
         ports: TIMER555_PORTS,
         elements: e.0,
         models: ModelLibrary::new(),
+        lamps: 0,
     }
 }
 
@@ -282,8 +287,49 @@ pub fn cd4066() -> MacroModel {
         ports: CD4066_PORTS,
         elements: e.0,
         models: ModelLibrary::new(),
+        lamps: 0,
     }
 }
+
+/// A display of several LEDs: one for each of the part's segments, between
+/// its two pins.
+pub fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
+    let (colour, segments) = kind.led_segments()?;
+    let pins = kind.pins();
+    let ports = match kind {
+        ComponentKind::SevenSegment { .. } => SEVEN_SEGMENT_PORTS,
+        ComponentKind::FourDigit { .. } => FOUR_DIGIT_PORTS,
+        _ => LED_BAR_PORTS,
+    };
+    let mut e = Elements(Vec::new());
+    for (segment, &(a, k)) in segments.iter().enumerate() {
+        e.add(
+            kind.segment_name(segment),
+            ComponentKind::Led { colour },
+            &[pins[a].name, pins[k].name],
+        );
+    }
+    Some(MacroModel {
+        ports,
+        elements: e.0,
+        models: ModelLibrary::new(),
+        lamps: segments.len(),
+    })
+}
+
+/// Pin names of the 7-segment display, in pin order.
+const SEVEN_SEGMENT_PORTS: &[&str] = &["a", "b", "c", "d", "e", "f", "g", "dp", "COM"];
+
+/// Pin names of the four-digit display, in pin order.
+const FOUR_DIGIT_PORTS: &[&str] = &[
+    "a", "b", "c", "d", "e", "f", "g", "dp", "D1", "D2", "D3", "D4",
+];
+
+/// Pin names of the LED bar display, in pin order.
+const LED_BAR_PORTS: &[&str] = &[
+    "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "K1", "K2", "K3", "K4", "K5",
+    "K6", "K7", "K8", "K9", "K10",
+];
 
 /// Pin names of the CD4066B, in package order.
 pub const CD4066_PORTS: &[&str] = &[
@@ -443,6 +489,12 @@ impl Device for Composite {
     /// A chip has no single current "through" it; reported as zero.
     fn current(&self, _sol: &SolutionView) -> f64 {
         0.0
+    }
+    fn lamp_currents(&self, sol: &SolutionView) -> Vec<f64> {
+        self.parts[..self.model.lamps]
+            .iter()
+            .map(|d| d.current(sol))
+            .collect()
     }
     fn begin_transient(&mut self, sol: &SolutionView, time: f64) {
         self.parts

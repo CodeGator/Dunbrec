@@ -12,7 +12,7 @@
 //! * labels with the same name are connected;
 //! * every ground symbol pin is node 0.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +76,14 @@ pub enum Diagnostic {
         expected: ModelKind,
         found: ModelKind,
     },
+    /// A microcontroller is set to a program that may not be used: one on
+    /// another computer or a device (`remote`), or a source file outside the
+    /// project. The application finds these, not the netlister.
+    FirmwareRefused {
+        component: ComponentId,
+        firmware: String,
+        remote: bool,
+    },
     /// Two components share a designator.
     DuplicateDesignator {
         designator: String,
@@ -88,7 +96,8 @@ impl Diagnostic {
         match self {
             Diagnostic::NoGround
             | Diagnostic::MissingModel { .. }
-            | Diagnostic::WrongModelKind { .. } => Severity::Error,
+            | Diagnostic::WrongModelKind { .. }
+            | Diagnostic::FirmwareRefused { .. } => Severity::Error,
             Diagnostic::UnconnectedPin { .. }
             | Diagnostic::ConflictingLabels { .. }
             | Diagnostic::DuplicateDesignator { .. } => Severity::Warning,
@@ -115,23 +124,40 @@ impl Netlist {
             .any(|d| d.severity() == Severity::Error)
     }
 
-    /// Nets made of nothing but one unused microcontroller I/O pin (no
-    /// other pin, no label): not worth showing voltages for.
-    pub fn unused_io_nets(&self) -> std::collections::HashSet<NodeId> {
-        let mut pins: HashMap<NodeId, (usize, bool)> = HashMap::new();
+    /// Nets nothing was meant to be joined to, so not worth showing voltages
+    /// for or remarking on (no other pin, no label): an unused
+    /// microcontroller I/O pin, and the pins that only unused LEDs of a
+    /// display are on. An LED is unused if neither of its pins is joined, or
+    /// if one that is often left open (a decimal point) is not.
+    pub fn unused_nets(&self) -> HashSet<NodeId> {
+        let mut pins: HashMap<NodeId, usize> = HashMap::new();
+        for &n in self.elements.iter().flat_map(|e| &e.nodes) {
+            *pins.entry(n).or_default() += 1;
+        }
+        let alone = |n: NodeId| !n.is_ground() && pins[&n] == 1 && !self.nodes[n.0].labelled;
+        let mut unused = HashSet::new();
         for e in &self.elements {
             for (pin, &n) in e.kind.pins().iter().zip(&e.nodes) {
-                let entry = pins.entry(n).or_default();
-                entry.0 += 1;
-                entry.1 |= pin.domain == crate::schematic::PinDomain::DigitalIo;
+                if pin.domain == crate::schematic::PinDomain::DigitalIo && alone(n) {
+                    unused.insert(n);
+                }
+            }
+            let segments = e.kind.led_segments().map_or(&[][..], |s| s.1);
+            let optional = e.kind.optional_pins();
+            let spare = |&(a, k): &(usize, usize)| {
+                let open = |p: usize| alone(e.nodes[p]);
+                (open(a) && open(k)) || [a, k].iter().any(|&p| optional.contains(&p) && open(p))
+            };
+            // A pin shared with a used LED is expected to be joined.
+            let (idle, used): (Vec<_>, Vec<_>) = segments.iter().copied().partition(|s| spare(s));
+            for pin in idle.into_iter().flat_map(|(a, k)| [a, k]) {
+                let node = e.nodes[pin];
+                if alone(node) && !used.iter().any(|&(a, k)| a == pin || k == pin) {
+                    unused.insert(node);
+                }
             }
         }
-        pins.into_iter()
-            .filter(|(n, (count, io))| {
-                *count == 1 && *io && !n.is_ground() && !self.nodes[n.0].labelled
-            })
-            .map(|(n, _)| n)
-            .collect()
+        unused
     }
 
     pub fn node_by_name(&self, name: &str) -> Option<NodeId> {
@@ -391,15 +417,23 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
         }
     }
 
+    let mut netlist = Netlist {
+        nodes,
+        elements,
+        diagnostics: Vec::new(),
+        sources: schematic.sources.clone(),
+    };
+
     // Unconnected pins: a non-ground node touched by only one pin and not
-    // labelled (a labelled stub is intentional, e.g. a probe point).
-    // Microcontroller I/O pins are often left unused, like on a real board.
-    for e in &elements {
+    // labelled (a labelled stub is intentional, e.g. a probe point). Pins
+    // that are often left unused, as on a real board, are not remarked on.
+    let unused = netlist.unused_nets();
+    for e in &netlist.elements {
         for (pin, node) in e.kind.pins().iter().zip(&e.nodes) {
-            if pin.domain != crate::schematic::PinDomain::DigitalIo
+            if !unused.contains(node)
                 && !node.is_ground()
                 && pin_count_by_node[node] == 1
-                && !nodes[node.0].labelled
+                && !netlist.nodes[node.0].labelled
             {
                 diagnostics.push(Diagnostic::UnconnectedPin {
                     component: e.component,
@@ -410,7 +444,7 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
     }
 
     // Model references.
-    for e in &elements {
+    for e in &netlist.elements {
         let Some(model_name) = e.kind.model_name() else {
             continue;
         };
@@ -451,7 +485,7 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
 
     // Duplicate designators.
     let mut by_designator: BTreeMap<&str, Vec<ComponentId>> = BTreeMap::new();
-    for e in &elements {
+    for e in &netlist.elements {
         if !e.designator.is_empty() {
             by_designator
                 .entry(&e.designator)
@@ -468,12 +502,8 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
         }
     }
 
-    Netlist {
-        nodes,
-        elements,
-        diagnostics,
-        sources: schematic.sources.clone(),
-    }
+    netlist.diagnostics = diagnostics;
+    netlist
 }
 
 #[cfg(test)]
@@ -508,6 +538,97 @@ mod tests {
         s.add_wire(Point::new(10, -2), Point::new(10, 2));
         s.add_wire(Point::new(0, 2), Point::new(10, 2)); // ground at (5,2) is a T-junction
         s
+    }
+
+    #[test]
+    fn only_a_half_connected_led_of_a_display_is_remarked_on() {
+        let mut s = Schematic::new();
+        let colour = crate::schematic::LedColour::Red;
+        let id = s.add_component(ComponentKind::LedBar { colour }, Point::new(0, 0));
+        // On its own: nothing to say about any of its twenty pins.
+        let n = build_netlist(&s);
+        let unconnected = |n: &Netlist| -> Vec<String> {
+            n.diagnostics
+                .iter()
+                .filter_map(|d| match d {
+                    Diagnostic::UnconnectedPin { component, pin } if *component == id => {
+                        Some(pin.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(unconnected(&n).is_empty(), "{:?}", n.diagnostics);
+        assert_eq!(n.unused_nets().len(), 20);
+
+        // LED 1's cathode grounded and its anode forgotten.
+        s.add_component(ComponentKind::Ground, Point::new(4, -9));
+        let n = build_netlist(&s);
+        assert_eq!(unconnected(&n), ["A1"]);
+        assert_eq!(n.unused_nets().len(), 18);
+    }
+
+    #[test]
+    fn a_digits_decimal_point_may_be_left_open_but_not_its_other_pins() {
+        use crate::schematic::{CommonPin, LedColour};
+        for common in CommonPin::ALL {
+            let mut s = Schematic::new();
+            let colour = LedColour::Red;
+            let kind = ComponentKind::SevenSegment { colour, common };
+            let id = s.add_component(kind.clone(), Point::new(0, 0));
+            let open = |s: &Schematic| -> Vec<String> {
+                build_netlist(s)
+                    .diagnostics
+                    .into_iter()
+                    .filter_map(|d| match d {
+                        Diagnostic::UnconnectedPin { component, pin } if component == id => {
+                            Some(pin)
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            };
+            // On its own, nothing to say.
+            assert!(open(&s).is_empty(), "{:?}", open(&s));
+            // Segments a to g labelled: only the common pin is missing.
+            for (pin, at) in kind.pins().iter().zip(0..).take(7) {
+                s.add_label(format!("S{at}"), pin.offset);
+            }
+            assert_eq!(open(&s), ["COM"]);
+            s.add_component(ComponentKind::Ground, Point::new(6, 0));
+            assert!(open(&s).is_empty(), "{:?}", open(&s));
+            // The decimal point alone needs the common pin too, and a missing
+            // letter segment is remarked on.
+            s.labels.pop();
+            assert_eq!(open(&s), ["g"]);
+        }
+    }
+
+    #[test]
+    fn a_four_digit_display_wants_every_digit_pin_but_not_the_point() {
+        use crate::schematic::{CommonPin, LedColour};
+        for common in CommonPin::ALL {
+            let mut s = Schematic::new();
+            let colour = LedColour::Red;
+            let kind = ComponentKind::FourDigit { colour, common };
+            s.add_component(kind.clone(), Point::new(0, 0));
+            assert!(build_netlist(&s).diagnostics.len() <= 1);
+            // Segments a to g and the first two digits are joined.
+            for (n, pin) in kind.pins().iter().enumerate() {
+                if n < 7 || n == 8 || n == 9 {
+                    s.add_label(format!("N{n}"), pin.offset);
+                }
+            }
+            let open: Vec<String> = build_netlist(&s)
+                .diagnostics
+                .into_iter()
+                .filter_map(|d| match d {
+                    Diagnostic::UnconnectedPin { pin, .. } => Some(pin),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(open, ["D3", "D4"], "{common:?}");
+        }
     }
 
     #[test]

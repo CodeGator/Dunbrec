@@ -5,7 +5,7 @@ use dunbrec_core::{
     ComponentKind as K, ModelLibrary, Netlist, NetlistBuilder, Polarity, Waveform, parts,
 };
 
-use crate::{DcSweeper, ac_analysis};
+use crate::{Circuit, DcSweeper, Transient, TransientOptions, ac_analysis, operating_point};
 
 fn library() -> ModelLibrary {
     let mut lib = ModelLibrary::new();
@@ -332,4 +332,303 @@ fn reverse_recovery_time(model: &str) -> f64 {
         .find(|p| p.1 > -1e-3)
         .expect("the reverse current never recovered");
     back.0 - edge
+}
+
+/// A bar display whose LED 3 is fed from 5 V through 220 ohms and LED 8
+/// through 1 kilohm, cathodes grounded; the other eight are not connected.
+fn two_lit_bars() -> Netlist {
+    let mut b = NetlistBuilder::new()
+        .element("V1", K::VoltageSource { waveform: dc(5.0) }, &["s", "0"])
+        .element("R1", K::Resistor { resistance: 220.0 }, &["s", "a3"])
+        .element("R2", K::Resistor { resistance: 1e3 }, &["s", "a8"]);
+    let nets: Vec<String> = (1..=10)
+        .map(|n| match n {
+            3 | 8 => format!("a{n}"),
+            _ => format!("unused_a{n}"),
+        })
+        .chain((1..=10).map(|n| match n {
+            3 | 8 => "0".to_string(),
+            _ => format!("unused_k{n}"),
+        }))
+        .collect();
+    let nets: Vec<&str> = nets.iter().map(String::as_str).collect();
+    let colour = dunbrec_core::LedColour::Red;
+    b.push("DS1", K::LedBar { colour }, &nets);
+    let mut netlist = b.build();
+    // Nets a drawing leaves unconnected carry no label.
+    for node in &mut netlist.nodes {
+        node.labelled = !node.name.starts_with("unused");
+    }
+    netlist
+}
+
+#[test]
+fn each_led_of_a_bar_display_carries_its_own_current() {
+    let netlist = two_lit_bars();
+    let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+    let op = operating_point(&circuit).unwrap();
+    // Nothing is said about the LEDs left unconnected.
+    assert!(op.warnings.is_empty(), "{:?}", op.warnings);
+    let lit = |name: &str| op.current(name).unwrap();
+    assert!((0.012..0.016).contains(&lit("DS1.3")), "{}", lit("DS1.3"));
+    assert!((0.0025..0.0035).contains(&lit("DS1.8")), "{}", lit("DS1.8"));
+    for n in [1, 2, 4, 5, 6, 7, 9, 10] {
+        assert!(lit(&format!("DS1.{n}")).abs() < 1e-6, "LED {n}");
+    }
+    assert_eq!(op.current("DS1"), None);
+
+    // A running circuit reports the same, by segment.
+    let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+    let mut sim = Transient::new(circuit, TransientOptions::new(1e-3)).unwrap();
+    sim.step().unwrap();
+    let sample = sim.sample();
+    let (element, currents) = &sample.lamps[0];
+    assert_eq!(netlist.elements[*element].designator, "DS1");
+    assert_eq!(currents.len(), 10);
+    assert!((currents[2] - lit("DS1.3")).abs() < 1e-5);
+    assert!((currents[7] - lit("DS1.8")).abs() < 1e-5);
+}
+
+#[test]
+fn a_digit_lights_the_segments_its_common_pin_allows() {
+    use dunbrec_core::{CommonPin, LedColour};
+    for common in CommonPin::ALL {
+        // Segments b and c, and the point, each through 220 ohms to the far
+        // side of the supply from the common pin; segment a to the same side.
+        let (own, shared) = match common {
+            CommonPin::Cathode => ("s", "0"),
+            CommonPin::Anode => ("0", "s"),
+        };
+        let mut b = NetlistBuilder::new()
+            .element("V1", K::VoltageSource { waveform: dc(5.0) }, &["s", "0"])
+            .element("Ra", K::Resistor { resistance: 220.0 }, &[shared, "a"])
+            .element("Rb", K::Resistor { resistance: 220.0 }, &[own, "b"])
+            .element("Rc", K::Resistor { resistance: 220.0 }, &[own, "c"])
+            .element("Rp", K::Resistor { resistance: 1e3 }, &[own, "p"]);
+        let colour = LedColour::Red;
+        b.push(
+            "DS1",
+            K::SevenSegment { colour, common },
+            &["a", "b", "c", "d", "e", "f", "g", "p", shared],
+        );
+        let netlist = b.build();
+        let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+        let op = operating_point(&circuit).unwrap();
+        let lit = |name: &str| op.current(&format!("DS1.{name}")).unwrap();
+        for name in ["b", "c"] {
+            assert!(
+                (0.012..0.016).contains(&lit(name)),
+                "{common:?} {name}: {}",
+                lit(name)
+            );
+        }
+        assert!(
+            (0.0025..0.0035).contains(&lit("dp")),
+            "{common:?}: {}",
+            lit("dp")
+        );
+        for name in ["a", "d", "e", "f", "g"] {
+            assert!(lit(name).abs() < 1e-6, "{common:?} {name}: {}", lit(name));
+        }
+    }
+}
+
+#[test]
+fn only_the_digit_whose_common_pin_is_selected_lights() {
+    use dunbrec_core::{CommonPin, LedColour};
+    for common in CommonPin::ALL {
+        // Segment b driven, digit 3 selected and the other digits held off.
+        let (own, shared) = match common {
+            CommonPin::Cathode => ("s", "0"),
+            CommonPin::Anode => ("0", "s"),
+        };
+        let mut b = NetlistBuilder::new()
+            .element("V1", K::VoltageSource { waveform: dc(5.0) }, &["s", "0"])
+            .element("Rb", K::Resistor { resistance: 220.0 }, &[own, "b"]);
+        let colour = LedColour::Red;
+        b.push(
+            "DS1",
+            K::FourDigit { colour, common },
+            &[
+                "a", "b", "c", "d", "e", "f", "g", "p", own, own, shared, own,
+            ],
+        );
+        let netlist = b.build();
+        let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+        let op = operating_point(&circuit).unwrap();
+        assert_eq!(
+            op.currents().filter(|(n, _)| n.starts_with("DS1.")).count(),
+            32
+        );
+        for (name, i) in op.currents().filter(|(n, _)| n.starts_with("DS1.")) {
+            if name == "DS1.3b" {
+                assert!((0.012..0.016).contains(&i), "{common:?} {name}: {i}");
+            } else {
+                assert!(i.abs() < 1e-6, "{common:?} {name}: {i}");
+            }
+        }
+    }
+}
+
+/// An LED solves for its series resistance itself. A diode with the same
+/// model, which has an internal node for it, must agree in every circuit.
+#[test]
+fn an_led_matches_the_same_diode_with_an_internal_node() {
+    use dunbrec_core::LedColour;
+    // The currents through two in series, fed from `source` through `ohms`.
+    let currents = |part: K, model: &ModelLibrary, source: K, ohms: f64| {
+        let netlist = NetlistBuilder::new()
+            .element("S1", source, &["s", "0"])
+            .element("R1", K::Resistor { resistance: ohms }, &["s", "a"])
+            .element("D1", part.clone(), &["a", "b"])
+            .element("D2", part, &["b", "0"])
+            .build();
+        let circuit = Circuit::from_netlist(&netlist, model).unwrap();
+        let op = operating_point(&circuit).unwrap();
+        (
+            op.current("D1").unwrap(),
+            op.voltage_by_name("a").unwrap(),
+            circuit.node_count(),
+        )
+    };
+    for colour in LedColour::ALL {
+        let mut lib = ModelLibrary::new();
+        lib.insert(colour.model());
+        let diode = K::Diode {
+            model: colour.model().name,
+        };
+        let voltage = |v: f64| K::VoltageSource { waveform: dc(v) };
+        // Current out of the source's first pin, into the LEDs.
+        let current = |i: f64| K::CurrentSource { waveform: dc(-i) };
+        let mut cases = Vec::new();
+        for v in [-20.0, -5.0, -0.1, 0.0, 0.5, 3.0, 4.0, 5.0, 9.0, 100.0] {
+            cases.extend([1e-3, 220.0, 1e5].map(|ohms| (voltage(v), ohms)));
+        }
+        cases.extend([1e-9, 1e-6, 0.01, 0.5, 5.0].map(|i| (current(i), 10.0)));
+        for (source, ohms) in cases {
+            let led = currents(K::Led { colour }, &lib, source.clone(), ohms);
+            let plain = currents(diode.clone(), &lib, source.clone(), ohms);
+            let close = |a: f64, b: f64, floor: f64| (a - b).abs() <= 1e-5 * b.abs() + floor;
+            assert!(
+                close(led.0, plain.0, 1e-10) && close(led.1, plain.1, 1e-4),
+                "{colour:?} {source:?} {ohms}: {led:?} against {plain:?}"
+            );
+            // Two nodes fewer, one for each of the pair.
+            assert_eq!(led.2 + 2, plain.2);
+        }
+    }
+}
+
+/// Through a whole alternating cycle, the same agreement while running.
+#[test]
+fn a_running_led_follows_an_alternating_supply() {
+    use dunbrec_core::LedColour;
+    let colour = LedColour::Blue;
+    let mut lib = ModelLibrary::new();
+    lib.insert(colour.model());
+    let run = |part: K| {
+        let waveform = Waveform::Sine {
+            offset: 0.0,
+            amplitude: 6.0,
+            frequency: 1e3,
+            delay: 0.0,
+            damping: 0.0,
+            phase: 0.0,
+        };
+        let netlist = NetlistBuilder::new()
+            .element("V1", K::VoltageSource { waveform }, &["s", "0"])
+            .element("R1", K::Resistor { resistance: 150.0 }, &["s", "a"])
+            .element("D1", part, &["a", "0"])
+            .build();
+        let circuit = Circuit::from_netlist(&netlist, &lib).unwrap();
+        let mut options = TransientOptions::new(1e-3);
+        options.max_step = Some(5e-6);
+        let mut sim = Transient::new(circuit, options).unwrap();
+        // The current at the first step past each twentieth of the cycle,
+        // and the supply then.
+        let mut seen = Vec::new();
+        while let Some(step) = sim.step().unwrap() {
+            let sample = step.sample;
+            if sample.time >= seen.len() as f64 * 5e-5 {
+                let supply = 6.0 * (std::f64::consts::TAU * 1e3 * sample.time).sin();
+                seen.push((supply, sample.currents[2]));
+            }
+        }
+        seen
+    };
+    let led = run(K::Led { colour });
+    assert!(led.iter().any(|&(_, i)| i > 0.01) && led.iter().any(|&(_, i)| i.abs() < 1e-9));
+    // Each current is what the diode with an internal node passes from the
+    // same supply held steady.
+    for (supply, i) in led {
+        let netlist = NetlistBuilder::new()
+            .element(
+                "V1",
+                K::VoltageSource {
+                    waveform: dc(supply),
+                },
+                &["s", "0"],
+            )
+            .element("R1", K::Resistor { resistance: 150.0 }, &["s", "a"])
+            .element(
+                "D1",
+                K::Diode {
+                    model: colour.model().name,
+                },
+                &["a", "0"],
+            )
+            .build();
+        let circuit = Circuit::from_netlist(&netlist, &lib).unwrap();
+        let steady = operating_point(&circuit).unwrap().current("D1").unwrap();
+        assert!(
+            (i - steady).abs() <= 1e-4 * steady.abs() + 1e-9,
+            "{supply} V: {i} against {steady}"
+        );
+    }
+}
+
+#[test]
+fn each_colour_of_led_drops_its_own_voltage() {
+    use dunbrec_core::LedColour;
+    for colour in LedColour::ALL {
+        let led = K::Led { colour };
+        // Driven with 10 mA: the voltage the colour is described by.
+        let fed = NetlistBuilder::new()
+            .element(
+                "I1",
+                K::CurrentSource {
+                    waveform: dc(0.010),
+                },
+                &["0", "a"],
+            )
+            .element("LED1", led.clone(), &["a", "0"])
+            .build();
+        let mut sweep = DcSweeper::new(&fed, &ModelLibrary::new()).unwrap();
+        let v = sweep.solve().unwrap().voltage_by_name("a").unwrap();
+        assert!(
+            (v - colour.forward_voltage()).abs() < 0.02,
+            "{colour:?}: {v}"
+        );
+
+        // From 5 V through its usual resistor, a comfortable current; with
+        // the supply reversed, none.
+        let driven = NetlistBuilder::new()
+            .element("V1", K::VoltageSource { waveform: dc(0.0) }, &["s", "0"])
+            .element(
+                "R1",
+                K::Resistor {
+                    resistance: colour.resistor_from_5v(),
+                },
+                &["s", "a"],
+            )
+            .element("LED1", led, &["a", "0"])
+            .build();
+        let mut sweep = DcSweeper::new(&driven, &ModelLibrary::new()).unwrap();
+        sweep.set_source("V1", 5.0).unwrap();
+        let on = sweep.solve().unwrap().current("LED1").unwrap();
+        assert!((0.010..0.018).contains(&on), "{colour:?}: {on}");
+        sweep.set_source("V1", -5.0).unwrap();
+        let off = sweep.solve().unwrap().current("LED1").unwrap();
+        assert!(off.abs() < 1e-6, "{colour:?}: {off}");
+    }
 }
