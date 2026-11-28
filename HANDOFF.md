@@ -13,11 +13,12 @@ quotes; git has those.
   assistant adds every part, works through Claude Code too and formats its answers; Ctrl+S works
   while typing; source files stay inside the project folder; saving does not write over other
   programs' changes; program files no chip runs open in tabs of their own; a failed save cannot
-  leave a file half-written; "Open file location" in the project's menus.
+  leave a file half-written; "Open file location" in the project's menus; faulty KiCad files
+  no longer crash the app.
 - **Not yet tried by the user:** formatted assistant answers, the new conversation on changing
   model, the bar display's bolder look, and several chains on neighbouring chip pins.
 - Releasing 0.6.0 has not been asked for.
-- 608 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 610 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
