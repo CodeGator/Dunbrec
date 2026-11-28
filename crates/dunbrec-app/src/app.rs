@@ -475,7 +475,18 @@ impl DunbrecApp {
         }
     }
 
-    /// The open circuits that have unsaved changes.
+    /// Whether a program file open by itself is the tab in front, so that
+    /// there is no circuit for the circuit's commands to act on.
+    fn program_in_front(&self) -> bool {
+        self.circuit_open && self.active().is_program()
+    }
+
+    /// Whether a circuit is the tab in front.
+    fn circuit_in_front(&self) -> bool {
+        self.circuit_open && !self.active().is_program()
+    }
+
+    /// The open circuits (and program files) that have unsaved changes.
     fn dirty_circuits(&self) -> Vec<usize> {
         (0..self.open_ids().len())
             .filter(|&i| self.circuits[i].doc.is_dirty())
@@ -743,7 +754,8 @@ impl DunbrecApp {
             .filter_map(|name| {
                 let full = dir.join(name);
                 (0..open)
-                    .filter(|&i| Some(i) != except)
+                    // A file open by itself is handed over, not shared.
+                    .filter(|&i| Some(i) != except && !self.circuits[i].is_program())
                     .find(|&i| self.circuits[i].source_at(&full).is_some())
                     .map(|i| (name.clone(), self.circuits[i].name()))
             })
@@ -907,7 +919,7 @@ impl DunbrecApp {
             self.message = Some(Message::info(
                 "No microcontroller to run it",
                 "None of the project's circuits has a microcontroller. Add one from the \
-                 palette, then choose this file again under Not used.",
+                 palette, then give this file to it from the Project panel.",
             ));
             return;
         }
@@ -941,10 +953,15 @@ impl DunbrecApp {
         // A circuit that no longer uses the file may still have it open, with
         // text not yet saved: the file moves from there.
         let mut held = None;
+        // A tab that was the file by itself closes once the file has moved.
+        let mut emptied = Vec::new();
         for (i, other) in self.circuits.iter_mut().enumerate() {
             if i != index
                 && let Some(known) = other.source_at(file)
             {
+                if other.is_program() {
+                    emptied.push(other.id);
+                }
                 let seen = other.give_up_file(file);
                 held = other
                     .doc
@@ -982,6 +999,79 @@ impl DunbrecApp {
             }
         });
         circuit_now.show_source(&name);
+        for id in emptied {
+            if let Some(index) = self.index_of(id) {
+                self.close_circuit_at(index);
+            }
+        }
+    }
+
+    /// Show the program file at `path`: in the tab that has it, be that a
+    /// circuit's or its own, and otherwise in a new tab of its own.
+    fn open_program(&mut self, path: &std::path::Path) {
+        let held =
+            (0..self.open_ids().len()).find_map(|i| Some((i, self.circuits[i].source_at(path)?)));
+        if let Some((index, name)) = held {
+            self.switch_to(index);
+            self.circuits[index].show_source(&name);
+            return;
+        }
+        match OpenCircuit::program(&self.project_root(), path) {
+            Ok(program) => self.add_circuit(program),
+            Err(e) => self.message = Some(Message::error("Could not open the file", e)),
+        }
+    }
+
+    /// A circuit may come to hold a file that is open by itself (undo, or the
+    /// file's name typed for a chip). It then moves into the circuit, with any
+    /// unsaved text, so that it is never open twice.
+    fn gather_programs(&mut self) {
+        let open = self.open_ids().len();
+        let moved = (0..open)
+            .filter(|&i| self.circuits[i].is_program())
+            .find_map(|from| {
+                let path = self.circuits[from].doc.path()?.to_path_buf();
+                let (into, name) = (0..open)
+                    .filter(|&i| !self.circuits[i].is_program())
+                    .find_map(|i| Some((i, self.circuits[i].source_at(&path)?)))?;
+                Some((from, into, path, name))
+            });
+        let Some((from, into, path, name)) = moved else {
+            return;
+        };
+        let program = &mut self.circuits[from];
+        if program.doc.is_dirty() {
+            let own = program.program_name().unwrap_or_default();
+            let text = program
+                .doc
+                .schematic()
+                .sources
+                .get(own)
+                .map(|f| f.text.clone());
+            let seen = program.give_up_file(&path);
+            let circuit = &mut self.circuits[into];
+            if let Some(text) = text
+                && circuit
+                    .doc
+                    .schematic()
+                    .sources
+                    .get(&name)
+                    .is_some_and(|f| f.text != text)
+            {
+                circuit.doc.edit(|s| {
+                    if let Some(f) = s.sources.get_mut(&name) {
+                        f.text = text;
+                    }
+                });
+            }
+            if let Some(seen) = seen {
+                circuit.take_over_file(&path, seen);
+            }
+        }
+        if from == self.active {
+            self.switch_to(into);
+        }
+        self.close_circuit_at(from);
     }
 
     /// List `files` in the project, if it lists the circuit they belong to.
@@ -1221,6 +1311,8 @@ impl DunbrecApp {
     }
 
     fn save_circuit(&mut self, index: usize, ask: bool) -> bool {
+        // A program file is saved where it is; renaming it is the project's.
+        let ask = ask && !self.circuits[index].is_program();
         let path = match (ask, self.circuits[index].doc.path()) {
             (false, Some(p)) => Some(p.to_path_buf()),
             _ => {
@@ -1313,6 +1405,15 @@ impl DunbrecApp {
                     return false;
                 }
             }
+        }
+        // A program file by itself is now saved: there is no circuit to write.
+        if self.circuits[index].is_program() {
+            self.circuits[index].doc.mark_saved(path);
+            self.circuits[index].sources_written();
+            if let Some(p) = &mut self.project {
+                p.refresh();
+            }
+            return true;
         }
         match dunbrec_io::dbr::save(
             &project::for_saving(self.circuits[index].doc.schematic()),
@@ -1531,6 +1632,7 @@ impl DunbrecApp {
             C::CloseProject => self.request(Pending::CloseProject),
             C::OpenSchematic(path) => self.request(Pending::OpenPath(path)),
             C::OpenCircuitSource { circuit, name } => self.open_circuit_source(circuit, &name),
+            C::OpenProgram(file) => self.open_program(&file),
             C::AskAssign(file) => self.ask_assign(file),
             C::CreateForChip {
                 circuit,
@@ -1698,6 +1800,23 @@ impl DunbrecApp {
         let open: Vec<PathBuf> = (0..self.open_ids().len())
             .filter_map(|i| self.circuits[i].doc.path().map(|p| p.to_path_buf()))
             .collect();
+        // A program open by itself cannot hold unsaved text under a name that
+        // is no program's: it would never be written.
+        let unsaved = self
+            .circuits_in(from)
+            .into_iter()
+            .find(|&i| self.circuits[i].is_program() && self.circuits[i].doc.is_dirty());
+        if let Some(index) = unsaved
+            && from.is_file()
+            && !project::is_file_source(&to.to_string_lossy())
+        {
+            let name = self.circuits[index].name();
+            self.message = Some(Message::info(
+                "Save it first",
+                format!("“{name}” has unsaved changes. Save it, then rename it."),
+            ));
+            return;
+        }
         let Some(project) = self.project.as_mut() else {
             return;
         };
@@ -1707,6 +1826,7 @@ impl DunbrecApp {
         }
         // The open circuits follow in memory: their own files may have moved,
         // and their references to the renamed file change.
+        let mut no_longer_programs = Vec::new();
         for index in 0..self.open_ids().len() {
             let Some(old) = self.circuits[index].doc.path().map(|p| p.to_path_buf()) else {
                 continue;
@@ -1719,6 +1839,17 @@ impl DunbrecApp {
                 None => old.clone(),
             };
             let new_dir = new.parent().unwrap_or(none).to_path_buf();
+            if self.circuits[index].is_program() {
+                if new == old {
+                    continue;
+                }
+                if project::is_file_source(&new.to_string_lossy()) {
+                    self.circuits[index].program_moved(&new);
+                } else {
+                    no_longer_programs.push(self.circuits[index].id);
+                }
+                continue;
+            }
             let doc = &mut self.circuits[index].doc;
             let mut probe = doc.schematic().clone();
             if project::rewrite_refs(&mut probe, &old_dir, &new_dir, from, to) > 0 {
@@ -1734,6 +1865,11 @@ impl DunbrecApp {
         }
         for circuit in &mut self.circuits {
             circuit.files_moved(from, to);
+        }
+        for id in no_longer_programs {
+            if let Some(index) = self.index_of(id) {
+                self.close_circuit_at(index);
+            }
         }
         self.refresh_project();
     }
@@ -2090,6 +2226,10 @@ impl DunbrecApp {
         }
         if pressed(cmd(Key::N)) {
             self.new_circuit();
+        }
+        // The rest act on a circuit.
+        if !self.circuit_in_front() {
+            return;
         }
         if pressed(cmd(Key::C)) {
             self.active_mut().copy();
@@ -2497,7 +2637,7 @@ impl DunbrecApp {
             ui.horizontal_wrapped(|ui| {
                 // Whole words and buttons move down; none is broken up.
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                if !self.circuit_open {
+                if !self.circuit_in_front() {
                     ui.disable();
                 }
                 match &self.live {
@@ -2768,7 +2908,15 @@ impl DunbrecApp {
         let open_files: Vec<PathBuf> = (0..self.open_ids().len())
             .filter_map(|i| self.circuits[i].doc.path().map(|p| p.to_path_buf()))
             .collect();
-        let circuit_open = self.circuit_open;
+        // Why the panels about a circuit have nothing to say, if they do not.
+        let no_circuit = if !self.circuit_open {
+            Some("No circuit open")
+        } else if self.program_in_front() {
+            Some("A program file is in front, not a circuit")
+        } else {
+            None
+        };
+        let program = self.active().program_name().map(str::to_string);
         let names: Vec<(u32, String, bool)> = self
             .circuits
             .iter()
@@ -2847,7 +2995,8 @@ impl DunbrecApp {
         let mut viewer = PaneViewer {
             project_code: &project_code,
             open_files: &open_files,
-            circuit_open,
+            no_circuit,
+            program: program.as_deref(),
             circuits: &names,
             active_id,
             tabs,
@@ -3084,7 +3233,7 @@ impl DunbrecApp {
                         }
                         if ui
                             .add_enabled(
-                                self.circuit_open,
+                                self.circuit_in_front(),
                                 egui::Button::new("Export SPICE netlist…"),
                             )
                             .clicked()
@@ -3093,12 +3242,14 @@ impl DunbrecApp {
                             ui.close();
                         }
                         ui.separator();
+                        let close = if self.program_in_front() {
+                            "Close file   Ctrl+W"
+                        } else {
+                            "Close circuit   Ctrl+W"
+                        };
                         if ui
-                            .add_enabled(
-                                self.circuit_open,
-                                egui::Button::new("Close circuit   Ctrl+W"),
-                            )
-                            .on_hover_text("Close the circuit; the project stays open")
+                            .add_enabled(self.circuit_open, egui::Button::new(close))
+                            .on_hover_text("Close the tab in front; the project stays open")
                             .clicked()
                         {
                             let id = self.active().id;
@@ -3114,7 +3265,7 @@ impl DunbrecApp {
                         }
                         if ui
                             .add_enabled(
-                                self.circuit_open,
+                                self.circuit_in_front(),
                                 egui::Button::new("Save as…   Ctrl+Shift+S"),
                             )
                             .clicked()
@@ -3190,7 +3341,7 @@ impl DunbrecApp {
                         }
                         if ui
                             .add_enabled(
-                                self.active().canvas.clipboard.is_some(),
+                                self.circuit_in_front() && self.active().canvas.clipboard.is_some(),
                                 egui::Button::new("Paste       Ctrl+V"),
                             )
                             .clicked()
@@ -3208,7 +3359,7 @@ impl DunbrecApp {
                         }
                     });
                     ui.menu_button("Simulate", |ui| {
-                        if !self.circuit_open {
+                        if !self.circuit_in_front() {
                             ui.disable();
                         }
                         ui.checkbox(&mut self.live_dc, "Live DC operating point");
@@ -3219,7 +3370,7 @@ impl DunbrecApp {
                         }
                     });
                     ui.menu_button("Instruments", |ui| {
-                        if !self.circuit_open {
+                        if !self.circuit_in_front() {
                             ui.disable();
                         }
                         ui.checkbox(&mut self.bench.show_scope, "📈 Oscilloscope");
@@ -3314,8 +3465,14 @@ impl DunbrecApp {
             self.request(Pending::CloseOthers(active));
             ui.close();
         }
+        // Program files by themselves are closed along with the circuits.
+        let all = if self.circuits.iter().any(OpenCircuit::is_program) {
+            "Close all"
+        } else {
+            "Close all circuits"
+        };
         if ui
-            .add_enabled(self.circuit_open, egui::Button::new("Close all circuits"))
+            .add_enabled(self.circuit_open, egui::Button::new(all))
             .clicked()
         {
             self.request(Pending::CloseAll);
@@ -3636,7 +3793,7 @@ impl DunbrecApp {
                 ui.horizontal(|ui| {
                     // As tall empty as full, so that nothing above it moves.
                     ui.set_min_height(ui.spacing().interact_size.y);
-                    if !self.circuit_open {
+                    if !self.circuit_in_front() {
                         return;
                     }
                     let canvas = &self.active().canvas;
@@ -4033,8 +4190,10 @@ struct PaneViewer<'a> {
     /// What each of the project's circuits runs.
     project_code: &'a [CircuitCode],
     open_files: &'a [PathBuf],
-    /// With no circuit open, the panels about one say nothing of it.
-    circuit_open: bool,
+    /// With no circuit in front, the panels about one only say why.
+    no_circuit: Option<&'static str>,
+    /// The program file in front by itself, in place of a circuit.
+    program: Option<&'a str>,
     /// Every open circuit's id, name and whether it has unsaved changes.
     circuits: &'a [(u32, String, bool)],
     /// The active circuit, whose parts follow.
@@ -4101,6 +4260,14 @@ impl TabViewer for PaneViewer<'_> {
             // Another circuit than the active one is in front only for the
             // frame in which the user picks it.
             Pane::Circuit(id) if id != self.active_id => {}
+            // A program file by itself has no row of tabs of its own.
+            Pane::Circuit(_) if self.program.is_some() => {
+                let name = self.program.unwrap_or_default();
+                egui::Frame::new().inner_margin(6).show(ui, |ui| {
+                    self.code
+                        .show_file(ui, self.doc, self.debugger, self.live, name);
+                });
+            }
             Pane::Circuit(id) => {
                 let mut style = egui_dock::Style::from_egui(ui.style());
                 style.main_surface_border_stroke = egui::Stroke::NONE;
@@ -4125,9 +4292,19 @@ impl TabViewer for PaneViewer<'_> {
                     .show_leaf_collapse_buttons(false)
                     .show_inside(ui, &mut documents);
             }
-            Pane::Palette => palette_ui(ui, self.canvas, self.palette_search),
-            Pane::Properties | Pane::Checks | Pane::Values if !self.circuit_open => {
-                ui.label(RichText::new("No circuit open").weak());
+            Pane::Palette => {
+                if self.program.is_some() {
+                    ui.disable();
+                }
+                palette_ui(ui, self.canvas, self.palette_search);
+            }
+            Pane::Properties | Pane::Checks | Pane::Values if self.no_circuit.is_some() => {
+                let why = self.no_circuit.unwrap_or_default();
+                ui.label(RichText::new(why).weak());
+            }
+            Pane::Assistant if self.program.is_some() => {
+                let why = self.no_circuit.unwrap_or_default();
+                ui.label(RichText::new(why).weak());
             }
             Pane::Properties => {
                 let selection: Vec<Item> = self.canvas.selection.iter().copied().collect();
@@ -4436,9 +4613,10 @@ impl eframe::App for DunbrecApp {
         // A chip given a new source file gets its tab, the file is listed in
         // the project, and one another circuit uses is asked about.
         self.check_new_code();
+        self.gather_programs();
         self.circuits.iter_mut().for_each(OpenCircuit::note_files);
         self.list_used_files();
-        let live_dc = self.live_dc;
+        let live_dc = self.live_dc && !self.program_in_front();
         self.active_mut().refresh_netlist(live_dc);
         self.continue_run(ctx);
         self.refresh_signals();
@@ -4492,7 +4670,10 @@ impl eframe::App for DunbrecApp {
                 self.bench.connect(at, part, on_net).err()
             };
         }
-        self.instrument_windows(ctx);
+        // The instruments measure a circuit; they come back with one.
+        if !self.program_in_front() {
+            self.instrument_windows(ctx);
+        }
         self.sync_speed();
 
         // Drop selections of items that no longer exist (after undo etc.).
@@ -5249,17 +5430,17 @@ mod tests {
         f.give_the_chip_a_file();
         // Under its circuit at once, before anything is saved.
         assert!(shows(&f, "📝 U1: blink.asm"));
-        assert!(!shows(&f, "Not used"));
+        assert!(!shows(&f, "📝 blink.asm"));
         // Without its chip, the file is no circuit's.
         let chip = f.chip();
         f.rig.app.active_mut().canvas.selection = [Item::Component(chip)].into_iter().collect();
         f.rig.app.active_mut().delete_selection();
         f.rig.settle();
-        assert!(shows(&f, "Not used") && shows(&f, "📝 blink.asm"));
+        assert!(shows(&f, "📝 blink.asm"), "at the bottom");
         assert!(!shows(&f, "📝 U1: blink.asm"));
         f.rig.app.active_mut().doc.undo();
         f.rig.settle();
-        assert!(shows(&f, "📝 U1: blink.asm") && !shows(&f, "Not used"));
+        assert!(shows(&f, "📝 U1: blink.asm") && !shows(&f, "📝 blink.asm"));
         // A chip pointed at a file nothing lists: listed, and given a tab.
         std::fs::write(f.root.join("typed.asm"), "nop\n").unwrap();
         set_firmware(&mut f, "typed.asm");
@@ -5275,7 +5456,7 @@ mod tests {
                 .contains_key("typed.asm")
         );
         assert!(shows(&f, "📝 U1: typed.asm"));
-        assert!(shows(&f, "📝 blink.asm"), "now under Not used");
+        assert!(shows(&f, "📝 blink.asm"), "at the bottom again");
         assert!(f.rig.app.shared_edit.is_none());
         // Double-clicking a file shows its tab, from another circuit too.
         f.open(&f.divider.clone());
@@ -5294,7 +5475,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unused_file_is_given_to_the_chip_the_user_picks() {
+    fn a_spare_file_is_given_to_the_chip_the_user_picks() {
         let mut f = fixture("assign");
         std::fs::write(f.root.join("spare.asm"), "nop\n").unwrap();
         let spare = f.root.join("spare.asm");
@@ -5307,11 +5488,13 @@ mod tests {
             .unwrap();
         f.rig.settle();
         // No circuit is open: choosing one opens it.
-        double_click(&mut f.rig, "📝 spare.asm");
+        menu_of(&mut f, "📝 spare.asm");
+        f.rig.click("Give to a chip…");
         assert!(f.rig.app.assign_ask.is_some());
         f.rig.click("Cancel");
         assert!(f.rig.app.assign_ask.is_none() && !f.rig.app.circuit_open);
-        double_click(&mut f.rig, "📝 spare.asm");
+        menu_of(&mut f, "📝 spare.asm");
+        f.rig.click("Give to a chip…");
         f.rig.click("Use it");
         assert_eq!(f.rig.open_names(), ["Blink"]);
         assert_eq!(firmware_of(&f), "spare.asm");
@@ -5322,7 +5505,7 @@ mod tests {
                 .active()
                 .is_in_front(&DocTab::Source("spare.asm".into()))
         );
-        assert!(shows(&f, "📝 U1: spare.asm") && !shows(&f, "Not used"));
+        assert!(shows(&f, "📝 U1: spare.asm") && !shows(&f, "📝 spare.asm"));
         assert!(f.rig.app.shared_edit.is_none());
     }
 
@@ -5497,7 +5680,7 @@ mod tests {
         f.rig.click("Remove");
         assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
         assert_eq!(firmware_of(&f), "");
-        assert!(!shows(&f, "⚠ U1: blink.asm") && !shows(&f, "Not used"));
+        assert!(!shows(&f, "⚠ U1: blink.asm") && !shows(&f, "📝 blink.asm"));
         assert!(
             !f.rig
                 .app
@@ -5640,7 +5823,7 @@ mod tests {
         assert!(f.blink.is_file() && source.is_file());
         let project = f.rig.app.project.as_ref().unwrap();
         assert!(!project.contains(&f.blink) && !project.contains(&source));
-        assert!(!shows(&f, "Not used"));
+        assert!(!shows(&f, "📝 blink.asm"));
     }
 
     #[test]
@@ -5684,7 +5867,8 @@ mod tests {
         menu_of(&mut f, "📝 U1: sketch.ino");
         f.rig.click("Remove from project");
         f.rig.click("Remove");
-        assert!(!shows(&f, "📝 U1: sketch.ino") && !under_blink(&f) || shows(&f, "Not used"));
+        assert!(!under_blink(&f), "{:?}", f.rig.seen);
+        assert!(shows(&f, "📝 main.asm") && !shows(&f, "📝 sketch.ino"));
         assert_eq!(firmware_of(&f), "");
         assert!(f.root.join("sketch.ino").is_file());
         // A circuit with no file yet keeps the new one until it is saved.
@@ -6588,6 +6772,200 @@ mod tests {
         // A Save dialog here would hang the test.
         assert!(f.rig.app.save_before_build());
         assert!(f.rig.app.active().doc.path().is_none());
+    }
+
+    // --------------------------------- program files by themselves ---
+
+    /// A project listing "spare.asm", which no chip runs.
+    fn with_a_spare_file(tag: &str) -> Fixture {
+        let mut f = fixture(tag);
+        let spare = f.root.join("spare.asm");
+        std::fs::write(&spare, "nop\n").unwrap();
+        f.rig
+            .app
+            .project
+            .as_mut()
+            .unwrap()
+            .add_file(&spare)
+            .unwrap();
+        f.rig.settle();
+        f
+    }
+
+    fn spare_on_disk(f: &Fixture) -> String {
+        std::fs::read_to_string(f.root.join("spare.asm")).unwrap()
+    }
+
+    /// The text of the source `name` in the tab in front.
+    fn text_of(f: &Fixture, name: &str) -> String {
+        f.rig.app.active().doc.schematic().sources[name]
+            .text
+            .clone()
+    }
+
+    /// The spare file open in its own tab, with "; mine" typed into it.
+    fn typing_in_a_spare_file(tag: &str) -> Fixture {
+        let mut f = with_a_spare_file(tag);
+        double_click(&mut f.rig, "📝 spare.asm");
+        type_in_the_file(&mut f, "; mine");
+        f
+    }
+
+    #[test]
+    fn a_spare_file_opens_in_a_tab_of_its_own_and_is_saved() {
+        let mut f = with_a_spare_file("spare-open");
+        double_click(&mut f.rig, "📝 spare.asm");
+        assert_eq!(f.rig.open_names(), ["spare.asm"]);
+        assert!(f.rig.app.assign_ask.is_none() && f.rig.app.message.is_none());
+        assert_eq!(f.rig.app.title, "spare.asm — Dunbrec");
+        assert!(shows(&f, "A program file is in front, not a circuit"));
+        // Opening it again goes to the same tab.
+        double_click(&mut f.rig, "📝 spare.asm");
+        assert_eq!(f.rig.open_names(), ["spare.asm"]);
+        type_in_the_file(&mut f, "; mine");
+        assert_eq!(f.rig.app.title, "spare.asm • — Dunbrec");
+        assert_eq!(spare_on_disk(&f), "nop\n");
+        ctrl_s(&mut f.rig);
+        assert!(!f.rig.app.active().doc.is_dirty());
+        assert_eq!(f.rig.app.title, "spare.asm — Dunbrec");
+        // The file holds the text, not a circuit, and is not a recent one.
+        assert_eq!(spare_on_disk(&f), text_of(&f, "spare.asm"));
+        assert!(spare_on_disk(&f).contains("; mine"));
+        let spare = f.root.join("spare.asm");
+        assert!(!f.rig.app.settings.recent.contains(&spare));
+        assert!(shows(&f, "📝 spare.asm"), "still spare");
+    }
+
+    #[test]
+    fn a_circuits_commands_leave_a_program_file_alone() {
+        let mut f = with_a_spare_file("spare-commands");
+        double_click(&mut f.rig, "📝 spare.asm");
+        f.rig.click("▶ Run");
+        assert!(f.rig.app.live.is_none() && f.rig.app.run_after_build.is_none());
+        // "Save as" saves it where it is: a dialog here would hang.
+        type_in_the_file(&mut f, "; mine");
+        let index = f.rig.app.active;
+        assert!(f.rig.app.save_circuit(index, true));
+        assert!(spare_on_disk(&f).contains("; mine"));
+    }
+
+    #[test]
+    fn closing_a_changed_program_file_asks() {
+        let mut f = typing_in_a_spare_file("spare-close");
+        let id = f.rig.app.active().id;
+        f.rig.app.request(Pending::CloseCircuit(id));
+        f.rig.settle();
+        assert!(f.rig.app.pending.is_some());
+        f.rig.click("Save");
+        assert!(f.rig.open_names().is_empty());
+        assert!(spare_on_disk(&f).contains("; mine"));
+
+        let mut f = typing_in_a_spare_file("spare-discard");
+        let id = f.rig.app.active().id;
+        f.rig.app.request(Pending::CloseCircuit(id));
+        f.rig.settle();
+        f.rig.click("Discard changes");
+        assert!(f.rig.open_names().is_empty());
+        assert_eq!(spare_on_disk(&f), "nop\n");
+    }
+
+    #[test]
+    fn a_program_file_changed_both_ways_is_asked_about() {
+        let mut f = typing_in_a_spare_file("spare-both");
+        std::fs::write(f.root.join("spare.asm"), "; theirs\n").unwrap();
+        f.rig.app.refresh_project();
+        ctrl_s(&mut f.rig);
+        assert!(f.rig.app.overwrite_ask.is_some());
+        f.rig.click("Use the other");
+        assert_eq!(text_of(&f, "spare.asm"), "; theirs\n");
+        assert!(f.rig.app.active_mut().doc.undo());
+        assert!(text_of(&f, "spare.asm").contains("; mine"));
+    }
+
+    #[test]
+    fn giving_a_program_file_to_a_chip_moves_it_with_unsaved_text() {
+        let mut f = typing_in_a_spare_file("spare-give");
+        menu_of(&mut f, "📝 spare.asm");
+        f.rig.click("Give to a chip…");
+        f.rig.click("Use it");
+        assert_eq!(f.rig.open_names(), ["Blink"]);
+        assert_eq!(firmware_of(&f), "spare.asm");
+        assert!(text_of(&f, "spare.asm").contains("; mine"));
+        assert!(f.rig.app.active().doc.is_dirty());
+        assert!(f.rig.app.active().changed_both_ways().is_empty());
+    }
+
+    #[test]
+    fn a_circuit_that_comes_to_use_an_open_program_file_takes_it() {
+        let mut f = typing_in_a_spare_file("spare-gather");
+        f.open(&f.blink.clone());
+        assert_eq!(f.rig.open_names(), ["spare.asm", "Blink"]);
+        // Its chip is set to the file by hand.
+        set_firmware(&mut f, "spare.asm");
+        assert_eq!(f.rig.open_names(), ["Blink"]);
+        assert!(text_of(&f, "spare.asm").contains("; mine"));
+        assert!(f.rig.app.shared_edit.is_none());
+        ctrl_s(&mut f.rig);
+        assert!(f.rig.app.overwrite_ask.is_none());
+        assert!(spare_on_disk(&f).contains("; mine"));
+    }
+
+    #[test]
+    fn a_spare_file_a_circuit_still_has_is_shown_there() {
+        let mut f = fixture("spare-held");
+        f.open(&f.blink.clone());
+        f.give_the_chip_a_file();
+        assert!(f.rig.app.save(false));
+        set_firmware(&mut f, "blink.hex");
+        f.open(&f.divider.clone());
+        double_click(&mut f.rig, "📝 blink.asm");
+        assert_eq!(f.rig.open_names(), ["Blink", "Divider"]);
+        assert_eq!(f.rig.active_name(), "Blink");
+        assert!(
+            f.rig
+                .app
+                .active()
+                .is_in_front(&DocTab::Source("blink.asm".into()))
+        );
+    }
+
+    #[test]
+    fn renaming_an_open_program_file_keeps_its_unsaved_text() {
+        let mut f = typing_in_a_spare_file("spare-rename");
+        let (spare, flash) = (f.root.join("spare.asm"), f.root.join("flash.ino"));
+        // Not to a name that is no program's, which could not be saved.
+        f.rig
+            .app
+            .rename_in_project(&spare, &f.root.join("notes.txt"));
+        assert!(f.rig.app.message.take().is_some());
+        assert!(spare.is_file());
+        f.rig.app.rename_in_project(&spare, &flash);
+        f.rig.settle();
+        assert_eq!(f.rig.open_names(), ["flash.ino"]);
+        let file = &f.rig.app.active().doc.schematic().sources["flash.ino"];
+        assert_eq!(file.language, SourceLanguage::Cpp);
+        assert!(file.text.contains("; mine"));
+        // Undo brings back the text, never the old name.
+        assert!(f.rig.app.active_mut().doc.undo());
+        assert!(f.rig.app.active_mut().doc.redo());
+        ctrl_s(&mut f.rig);
+        assert!(!spare.exists());
+        assert!(std::fs::read_to_string(&flash).unwrap().contains("; mine"));
+    }
+
+    #[test]
+    fn deleting_an_open_program_file_asks_and_closes_it() {
+        let mut f = typing_in_a_spare_file("spare-delete");
+        let spare = f.root.join("spare.asm");
+        f.rig
+            .app
+            .run_project_command(project_ui::Command::AskDelete(spare.clone()));
+        f.rig.settle();
+        f.rig.click("Discard changes");
+        f.rig.click("Delete");
+        assert!(!spare.exists());
+        assert!(f.rig.open_names().is_empty());
+        assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
     }
 
     #[test]

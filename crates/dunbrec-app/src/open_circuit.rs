@@ -123,6 +123,10 @@ pub struct OpenCircuit {
     pub id: u32,
     /// What to call it while it has no file (an example or an import).
     pub title: Option<String>,
+    /// For a program file open by itself, with no circuit: its name, the one
+    /// source `doc` holds in an otherwise empty schematic. The document's
+    /// path is the file's own, and no circuit file is ever written.
+    program: Option<String>,
     /// The schematic, its file and its undo history.
     pub doc: Document,
     /// View, selection, current tool and clipboard.
@@ -165,6 +169,7 @@ impl OpenCircuit {
             seen: BTreeMap::new(),
             noted: None,
             title: None,
+            program: None,
             node_map: (doc.generation(), node_map, tags),
             netlist: (doc.generation(), netlist),
             doc,
@@ -181,6 +186,46 @@ impl OpenCircuit {
         circuit.sync_tabs();
         circuit.checked = (circuit.doc.generation(), circuit.used_paths());
         circuit
+    }
+
+    /// Open the program file at `path` by itself, for the project in `root`.
+    pub fn program(root: &Path, path: &Path) -> Result<Self, String> {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(format!("{} is not a file", path.display()));
+        };
+        let name = name.to_string_lossy().into_owned();
+        let mut schematic = Schematic::new();
+        project::attach(&mut schematic, root, dir, &name)?;
+        let mut doc = Document::new(schematic, None);
+        doc.mark_saved(path.to_path_buf());
+        let mut opened = Self::new(doc);
+        opened.program = Some(name);
+        Ok(opened)
+    }
+
+    /// Whether this is a program file by itself rather than a circuit.
+    pub fn is_program(&self) -> bool {
+        self.program.is_some()
+    }
+
+    /// The name of the program file open by itself.
+    pub fn program_name(&self) -> Option<&str> {
+        self.program.as_deref()
+    }
+
+    /// The program file open by itself is now at `path`, under a program's
+    /// name still.
+    pub fn program_moved(&mut self, path: &Path) {
+        let (Some(old), Some(new)) = (self.program.clone(), path.file_name()) else {
+            return;
+        };
+        let new = new.to_string_lossy().into_owned();
+        if let Some(language) = dunbrec_core::source_language_of(&new) {
+            self.doc.rename_source(&old, &new, language);
+            self.doc.set_path(path.to_path_buf());
+            self.program = Some(new);
+            self.noted = None;
+        }
     }
 
     /// Say which project folder the circuit's source files must be in.
@@ -329,10 +374,11 @@ impl OpenCircuit {
     }
 
     /// What the circuit's microcontrollers run, as it is now; `None` while it
-    /// has no file.
+    /// has no file, and for a program file, which is no circuit.
     pub fn code(&self) -> Option<CircuitCode> {
         self.doc
             .path()
+            .filter(|_| !self.is_program())
             .map(|path| project::code_of(self.doc.schematic(), path, &self.root))
     }
 
@@ -372,8 +418,11 @@ impl OpenCircuit {
     }
 
     /// The circuit's name, as its tab shows it: its file's name, or for one
-    /// without a file what it came from.
+    /// without a file what it came from. A program file keeps its extension.
     pub fn name(&self) -> String {
+        if let Some(name) = &self.program {
+            return name.clone();
+        }
         self.doc
             .path()
             .and_then(|p| p.file_stem())

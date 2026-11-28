@@ -48,8 +48,11 @@ Agreed with the user:
    is worked out from the chips, with no second record in the project file.
 7. **"Edit code"** on a chip opens its file, and new source files are created from
    a chip.
-8. **Files no chip uses** are listed under "Not used". Deleting a chip leaves its
-   file on disk (it becomes unused); undo restores the link.
+8. **Files no chip uses** are listed greyed at the bottom of the project, and
+   open in a top-row tab of their own, to be edited like any program file
+   (changed on 2026-11-28; they were under a "Not used" heading, where opening
+   one asked for a chip). Deleting a chip leaves its file on disk (it becomes
+   unused); undo restores the link.
 9. **Existing circuits that already use the same file** both still open, and a
    message box offers to make a copy.
 10. **Nothing is reported about a circuit that has not been opened:** its missing
@@ -70,8 +73,8 @@ Agreed with the user:
 15. **Nothing is reopened:** not the last project at start, and not the last
     circuits when a project opens.
 
-Also agreed when stage 3 was built: double-clicking a "Not used" file asks which
-chip should use it; and a file another circuit uses brings an offer of a copy.
+Also agreed when stage 3 was built: a file another circuit uses brings an offer
+of a copy. An unused file is given to a chip from its menu ("Give to a chip…").
 
 Proposed, not yet confirmed:
 
@@ -268,7 +271,7 @@ another circuit stops a running simulation like a click does.
    and unsaved prompt, dirty dot, project close with a list, stop the simulation
    on switching. Replace `Pane::Schematic`.
 3. *Done.* **Code and chips**: "Edit code" and new files on the chip, the no-sharing
-   rule, the circuit/chip/file tree and "Not used" in the Project panel.
+   rule, the circuit/chip/file tree and the unused files in the Project panel.
 4. *Done, before stage 3 (agreed: names for circuits without names for files
    would only half answer the confusion).* **Second row**: source files as tabs, retire the single Code panel and its
    picker.

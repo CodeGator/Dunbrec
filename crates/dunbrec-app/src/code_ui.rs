@@ -653,8 +653,8 @@ impl CodeEditor {
         if ui
             .add_enabled(!building, egui::Button::new("Build"))
             .on_hover_text(
-                "Save the circuit, then compile this sketch with arduino-cli to check \
-                 it. Run also does this if the sketch has changed.",
+                "Save, then compile this sketch with arduino-cli to check it. Run also \
+                 does this if the sketch has changed.",
             )
             .clicked()
         {
@@ -856,7 +856,7 @@ fn location_note(ui: &mut Ui, doc: &Document, name: &str) {
             ui.colored_label(
                 WARNING_AMBER,
                 format!(
-                    "Not on disk yet: it will be written to {} when you save the circuit.",
+                    "Not on disk yet: it will be written to {} when you save.",
                     path.display()
                 ),
             );

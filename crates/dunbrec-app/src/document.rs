@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use dunbrec_core::Schematic;
+use dunbrec_core::{Schematic, SourceLanguage};
 
 /// Most snapshots kept for undo.
 const UNDO_LIMIT: usize = 200;
@@ -94,6 +94,22 @@ impl Document {
         if let Some(file) = self.schematic_mut().sources.get_mut(name) {
             file.text = text.to_string();
         }
+    }
+
+    /// The file of the source `old` was renamed: so is the source, here and in
+    /// every undo and redo state, so that undoing cannot bring the old name
+    /// back to be saved. Not an edit.
+    pub fn rename_source(&mut self, old: &str, new: &str, language: SourceLanguage) {
+        let rename = |s: &mut Schematic| {
+            if let Some(mut file) = s.sources.remove(old) {
+                file.language = language;
+                s.sources.insert(new.to_string(), file);
+            }
+        };
+        for (state, _) in self.undo.iter_mut().chain(&mut self.redo) {
+            rename(state);
+        }
+        rename(self.schematic_mut());
     }
 
     /// Record the current state for undo before a change.

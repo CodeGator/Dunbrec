@@ -1,6 +1,6 @@
 //! The Project panel: the open project's circuits and other files as a tree,
-//! with each circuit's source files under it (and those no circuit uses
-//! under "Not used"), and the commands to make, rename and delete them. The
+//! with each circuit's source files under it (and those no chip runs greyed
+//! at the bottom), and the commands to make, rename and delete them. The
 //! panel only asks; the app does the work (see
 //! `DunbrecApp::run_project_command`).
 
@@ -73,7 +73,9 @@ pub enum Command {
         circuit: PathBuf,
         name: String,
     },
-    /// The user picked a source file no circuit uses; the app asks which
+    /// Open a program file no chip runs, to read or edit it.
+    OpenProgram(PathBuf),
+    /// Give a program file no chip runs to a chip; the app asks which
     /// microcontroller should run it.
     AskAssign(PathBuf),
     /// The user chose to add a circuit in a folder; the app asks for its name
@@ -243,7 +245,7 @@ impl ProjectPanel {
                 if let Some(command) = self.tree(ui, project, &project.entries, view) {
                     out = Some(command);
                 }
-                if let Some(command) = self.not_used(ui, project, view) {
+                if let Some(command) = self.spare_rows(ui, project, view) {
                     out = Some(command);
                 }
             });
@@ -251,7 +253,8 @@ impl ProjectPanel {
     }
 
     /// The folders, circuits and other files. Source files are not shown
-    /// here: each is under the circuit that uses it, or under "Not used".
+    /// here: each is under the circuit that uses it, or at the bottom (see
+    /// [`spare_rows`](Self::spare_rows)).
     fn tree(
         &mut self,
         ui: &mut Ui,
@@ -384,45 +387,57 @@ impl ProjectPanel {
         out
     }
 
-    /// The source files of the project that no circuit's chip runs.
-    fn not_used(&mut self, ui: &mut Ui, project: &Project, view: &View) -> Option<Command> {
-        let unused: Vec<&Entry> = sources(&project.entries)
+    /// The source files of the project that no circuit's chip runs: greyed,
+    /// below everything else.
+    fn spare_rows(&mut self, ui: &mut Ui, project: &Project, view: &View) -> Option<Command> {
+        let spare: Vec<&Entry> = sources(&project.entries)
             .into_iter()
             .filter(|e| view.code.iter().all(|c| c.use_of(&e.path).is_none()))
             .collect();
-        if unused.is_empty() {
-            return None;
-        }
         let mut out = None;
-        ui.add_space(4.0);
-        egui::CollapsingHeader::new("Not used")
-            .id_salt("not used")
-            .default_open(true)
-            .show(ui, |ui| {
-                for e in unused {
-                    let name = relative_to(&project.root, &e.path);
-                    if e.missing {
-                        if let Some(command) = missing_row(ui, &project.root, e, &name) {
-                            out = Some(command);
-                        }
-                        continue;
-                    }
-                    let assign = Command::AskAssign(e.path.clone());
-                    let row = ui
-                        .selectable_label(false, format!("{} {name}", icon(e.kind)))
-                        .on_hover_text("Double-click to choose a microcontroller to run it");
-                    if row.double_clicked() {
-                        out = Some(assign.clone());
-                    }
-                    row.context_menu(|ui| {
-                        if let Some(command) =
-                            item_menu(ui, &project.root, &e.path, Some(assign.clone()), true)
-                        {
-                            out = Some(command);
-                        }
-                    });
+        if !spare.is_empty() {
+            ui.add_space(8.0);
+        }
+        // Dimmer than the files in use, but still easy to read.
+        let grey = ui
+            .visuals()
+            .widgets
+            .inactive
+            .text_color()
+            .gamma_multiply(0.7);
+        for e in spare {
+            let name = relative_to(&project.root, &e.path);
+            if e.missing {
+                if let Some(command) = missing_row(ui, &project.root, e, &name) {
+                    out = Some(command);
+                }
+                continue;
+            }
+            let open = Command::OpenProgram(e.path.clone());
+            let label = RichText::new(format!("{} {name}", icon(e.kind))).color(grey);
+            let selected = view.current.is_some_and(|c| same(c, &e.path));
+            let row = ui
+                .selectable_label(selected, label)
+                .on_hover_text("No chip runs this program. Double-click to open it.");
+            if row.double_clicked() {
+                out = Some(open.clone());
+            }
+            row.context_menu(|ui| {
+                let menu = item_menu(ui, &project.root, &e.path, Some(open.clone()), true);
+                if let Some(command) = menu {
+                    out = Some(command);
+                }
+                ui.separator();
+                if ui
+                    .button("Give to a chip…")
+                    .on_hover_text("Choose a microcontroller to run it")
+                    .clicked()
+                {
+                    out = Some(Command::AskAssign(e.path.clone()));
+                    ui.close();
                 }
             });
+        }
         out
     }
 }
@@ -983,7 +998,7 @@ mod tests {
                 "⚠ U1: shared.asm",
                 // Chips with no source file add nothing to see.
                 "⚡ Plain",
-                "Not used",
+                // What no chip runs comes last, with no heading.
                 "📝 old.asm",
             ],
             "{shown:?}"

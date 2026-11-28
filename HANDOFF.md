@@ -12,8 +12,9 @@ one up to date.
 program is now a visible source file, the assistant can add every part (drawing parts in series
 with wires), Claude Code is a third assistant provider, and the assistant's answers are formatted
 and easier to follow. Ctrl+S now works while typing, and source files stay inside the project
-folder. Saving no longer writes over what another program put in a source file.
-Version 0.5.0 is released and published. Start at "0.6.0" below.*
+folder. Saving no longer writes over what another program put in a source file. Program files no
+chip runs are greyed at the bottom of the project and open in tabs of their own (the user has not
+reported trying this). Version 0.5.0 is released and published. Start at "0.6.0" below.*
 
 ## Status
 
@@ -48,7 +49,7 @@ the draft is a separate step, done when the user asks (`gh release edit v<versio
 | 0.5.0 | Projects screen (nothing else shown without a project); assistant draws new circuits with real wires and can add sine sources; no circuit open until one is opened; a central area that never collapses; closable schematic tab. See "0.5.0" below |
 | 0.6.0 (in progress) | LED, LED bar and 7-segment parts; a chip's program is always a source file; new circuits join the project when saved; the assistant adds every part, works through Claude Code too, and formats its answers. See "0.6.0" below |
 
-Health at handoff: `cargo test --workspace` 591 passed, 0 failed (2
+Health at handoff: `cargo test --workspace` 600 passed, 0 failed (2
 ignored: a real Recycle Bin check and an emulator speed benchmark); `cargo clippy --workspace --all-targets -- -D warnings`
 and `cargo fmt --check` clean. Toolchain: Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
@@ -267,10 +268,6 @@ Key mechanisms worth knowing before changing the engine:
      (now it is a parts list, so the model has to trace the nets itself). A larger local model
      was the other option.
 
-10. **Project view, "Not used"** (the user, 2026-11-28): go over the whole "Not used" idea in
-   the project view (where files no chip uses are listed). What is wrong or wanted has not been
-   said yet: ask, and agree changes before building any.
-
 ## 0.4.0
 
 New modules in `crates/dunbrec-app/src`:
@@ -421,7 +418,7 @@ the demos look dead: blink changed every 12 s). `sync_speed` tells a running sim
 - *Project panel (stage 3):* `project::code_of` says what a circuit's chips run (`CircuitCode`);
   `Project::refresh` reads it from every listed circuit file, and `DunbrecApp::project_code`
   overrides the open ones with their live state. The panel shows each circuit's files under it and
-  unused ones under "Not used". Each frame `check_new_code` notices files a chip has come to use
+  unused ones greyed at the bottom (see "Program files no chip runs" under "0.6.0"). Each frame `check_new_code` notices files a chip has come to use
   (opens them; asks if another circuit uses them) and `list_used_files` adds them to the project.
   `ask_assign` / `assign` give an unused file to a chip, moving any unsaved text with it.
 - *No close-all buttons* on the outer dock's tab bars (the user found them confusing: they closed
@@ -464,8 +461,8 @@ the demos look dead: blink changed every 12 s). `sync_speed` tells a running sim
 ## 0.6.0 (in progress)
 
 **Where things stand (end of 2026-11-28).** The commits on `0.6.0` after `9803e2b` (saving
-while typing, source files inside the project folder, saving beside other programs) are not
-pushed.
+while typing, source files inside the project folder, saving beside other programs, program
+files no chip runs) are not pushed.
 
 - *Tried by the user, who is happy with them:* the single LED, the source-file changes below, the
   bar display, the one- and four-digit 7-segment displays and the faster LED calculation. The LED
@@ -476,13 +473,35 @@ pushed.
   ("works good"); and saving beside other programs ("looks good"; see its section about the
   first try).
 - *Committed without the user reporting on them:* the clearer wording, arrows and formatting of
-  answers, and the new conversation on changing model. The bar display's bolder look has not been
-  looked at either.
+  answers, the new conversation on changing model, and program files no chip runs. The bar
+  display's bolder look has not been looked at either.
 
-**Start here next time:** nothing is waiting on a test. If offered, hear how the formatted
-answers and the change of model went. Also not yet tried: several chains on neighbouring pins
+**Start here next time:** if offered, hear how "Program files no chip runs" went (the steps:
+give a chip a new sketch, save, close the circuit; open the greyed old one, edit, save, close
+with unsaved typing; then give it to a chip with unsaved typing), and how the formatted answers
+and the change of model went. Also not yet tried: several chains on neighbouring pins
 (for instance D8 to D10). A seconds counter project made for the user is in their Dunbrec
 folder (`Display speed test`). Releasing 0.6.0 has not been asked for.
+
+**Program files no chip runs** (2026-11-28; asked for by the user, who found the "Not used"
+heading pointless; committed before the user reported trying it).
+
+- Agreed: no heading; such files greyed (but readable) at the bottom of the project; they stay
+  editable without a chip; double-click opens one in a top-row tab of its own; "Give to a chip…"
+  is in its menu.
+- Such a tab is an `OpenCircuit` with `program` set (`OpenCircuit::program`): an otherwise empty
+  schematic holding the one source, the document's path being the file itself. So tabs, undo, the
+  unsaved question and the outside-change protection are the circuits' own. `code()` is `None` for
+  it. **`save_to` returns before writing a circuit file**: keep that branch ahead of
+  `dbr::save`, or the program file would be overwritten with a circuit.
+- With one in front, the circuit's menus, toolbar, panels, instruments and shortcuts are off
+  (`program_in_front` / `circuit_in_front`).
+- Never open twice: double-clicking goes to a circuit's tab that has the file; a circuit that
+  comes to hold it takes it over with unsaved text (`assign`, `gather_programs`).
+- Not renamed to a name that is no program's while it has unsaved changes.
+- Not fixed, seen while building: source text boxes get their egui id from the file name alone
+  (`CodeEditor::editor`), so two open files of the same name in different folders probably share
+  a cursor and the box's own undo. Not tried.
 
 **Offered, not agreed** (ask before building any):
 
