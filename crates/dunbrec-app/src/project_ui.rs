@@ -10,6 +10,7 @@ use dunbrec_core::ComponentId;
 use egui::{Color32, RichText, Ui};
 
 use crate::dialog::{self, Dialog};
+use crate::fence;
 use crate::project::{
     CircuitCode, Entry, EntryKind, Project, Use, path_eq, relative_to, valid_name,
 };
@@ -272,7 +273,7 @@ impl ProjectPanel {
                     out = Some(command);
                 }
                 header.header_response.context_menu(|ui| {
-                    if let Some(command) = item_menu(ui, &e.path, None, true) {
+                    if let Some(command) = item_menu(ui, &project.root, &e.path, None, true) {
                         out = Some(command);
                     }
                 });
@@ -280,7 +281,7 @@ impl ProjectPanel {
             }
             let selected = view.current.is_some_and(|c| same(c, &e.path));
             if e.missing {
-                if let Some(command) = missing_row(ui, e, &e.name) {
+                if let Some(command) = missing_row(ui, &project.root, e, &e.name) {
                     out = Some(command);
                 }
                 continue;
@@ -303,7 +304,7 @@ impl ProjectPanel {
                 out = Some(command);
             }
             row.context_menu(|ui| {
-                if let Some(command) = item_menu(ui, &e.path, open.clone(), true) {
+                if let Some(command) = item_menu(ui, &project.root, &e.path, open.clone(), true) {
                     out = Some(command);
                 }
             });
@@ -313,7 +314,7 @@ impl ProjectPanel {
             {
                 ui.indent(("code", &e.path), |ui| {
                     for u in by_chip(&code.uses) {
-                        if let Some(command) = self.used_row(ui, code, u, view) {
+                        if let Some(command) = self.used_row(ui, &project.root, code, u, view) {
                             out = Some(command);
                         }
                     }
@@ -327,6 +328,7 @@ impl ProjectPanel {
     fn used_row(
         &mut self,
         ui: &mut Ui,
+        root: &Path,
         code: &CircuitCode,
         u: &Use,
         view: &View,
@@ -375,7 +377,7 @@ impl ProjectPanel {
             out = Some(open.clone());
         }
         row.context_menu(|ui| {
-            if let Some(command) = item_menu(ui, &u.path, Some(open.clone()), exists) {
+            if let Some(command) = item_menu(ui, root, &u.path, Some(open.clone()), exists) {
                 out = Some(command);
             }
         });
@@ -400,7 +402,7 @@ impl ProjectPanel {
                 for e in unused {
                     let name = relative_to(&project.root, &e.path);
                     if e.missing {
-                        if let Some(command) = missing_row(ui, e, &name) {
+                        if let Some(command) = missing_row(ui, &project.root, e, &name) {
                             out = Some(command);
                         }
                         continue;
@@ -413,7 +415,9 @@ impl ProjectPanel {
                         out = Some(assign.clone());
                     }
                     row.context_menu(|ui| {
-                        if let Some(command) = item_menu(ui, &e.path, Some(assign.clone()), true) {
+                        if let Some(command) =
+                            item_menu(ui, &project.root, &e.path, Some(assign.clone()), true)
+                        {
                             out = Some(command);
                         }
                     });
@@ -425,7 +429,14 @@ impl ProjectPanel {
 
 /// The menu of a circuit, file or folder: the same four for each, with those
 /// that cannot be done greyed. `there` is false for one the disk has lost.
-fn item_menu(ui: &mut Ui, path: &Path, open: Option<Command>, there: bool) -> Option<Command> {
+/// Nothing outside the project's folder, `root`, is deleted.
+fn item_menu(
+    ui: &mut Ui,
+    root: &Path,
+    path: &Path,
+    open: Option<Command>,
+    there: bool,
+) -> Option<Command> {
     let mut out = None;
     if ui
         .add_enabled(there && open.is_some(), egui::Button::new("Open"))
@@ -451,8 +462,12 @@ fn item_menu(ui: &mut Ui, path: &Path, open: Option<Command>, there: bool) -> Op
         ui.close();
     }
     if ui
-        .add_enabled(there, egui::Button::new("Delete from disk…"))
+        .add_enabled(
+            there && fence::inside(root, path),
+            egui::Button::new("Delete from disk…"),
+        )
         .on_hover_text("To the Recycle Bin, after asking")
+        .on_disabled_hover_text("Only what is in the project folder can be deleted")
         .clicked()
     {
         out = Some(Command::AskDelete(path.to_path_buf()));
@@ -508,13 +523,13 @@ const SHARED: Color32 = Color32::from_rgb(220, 150, 30);
 
 /// A listed file that is not on the disk: all that can be done is to take it
 /// out of the project.
-fn missing_row(ui: &mut Ui, e: &Entry, name: &str) -> Option<Command> {
+fn missing_row(ui: &mut Ui, root: &Path, e: &Entry, name: &str) -> Option<Command> {
     let mut out = None;
     let row = ui
         .selectable_label(false, RichText::new(format!("⚠ {name}")).color(MISSING))
         .on_hover_text("This file is in the project but not on the disk");
     row.context_menu(|ui| {
-        if let Some(command) = item_menu(ui, &e.path, None, false) {
+        if let Some(command) = item_menu(ui, root, &e.path, None, false) {
             out = Some(command);
         }
     });

@@ -76,6 +76,14 @@ pub enum Diagnostic {
         expected: ModelKind,
         found: ModelKind,
     },
+    /// A microcontroller is set to a program that may not be used: one on
+    /// another computer or a device (`remote`), or a source file outside the
+    /// project. The application finds these, not the netlister.
+    FirmwareRefused {
+        component: ComponentId,
+        firmware: String,
+        remote: bool,
+    },
     /// Two components share a designator.
     DuplicateDesignator {
         designator: String,
@@ -88,7 +96,8 @@ impl Diagnostic {
         match self {
             Diagnostic::NoGround
             | Diagnostic::MissingModel { .. }
-            | Diagnostic::WrongModelKind { .. } => Severity::Error,
+            | Diagnostic::WrongModelKind { .. }
+            | Diagnostic::FirmwareRefused { .. } => Severity::Error,
             Diagnostic::UnconnectedPin { .. }
             | Diagnostic::ConflictingLabels { .. }
             | Diagnostic::DuplicateDesignator { .. } => Severity::Warning,

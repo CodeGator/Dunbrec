@@ -28,6 +28,8 @@ use dunbrec_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::fence;
+
 /// Extension of a project file.
 pub const EXTENSION: &str = "dbrproj";
 
@@ -113,6 +115,9 @@ pub struct Project {
     /// What each listed circuit's microcontrollers run, as its file on the
     /// disk says (read again by [`refresh`](Self::refresh)).
     pub code: Vec<CircuitCode>,
+    /// Entries of the project file that are not used: other computers and
+    /// devices, folders outside the project's own, and anything holding it.
+    pub refused: Vec<String>,
 }
 
 /// True if `path` is `base` or inside it, by reading the paths.
@@ -124,10 +129,16 @@ impl Project {
     fn from_data(file: &Path, data: ProjectData) -> Self {
         let mut p = Self {
             file: file.to_path_buf(),
-            root: file.parent().unwrap_or(Path::new("")).to_path_buf(),
+            // Written in full, so that what is inside it can be told.
+            root: std::path::absolute(file)
+                .unwrap_or_else(|_| file.to_path_buf())
+                .parent()
+                .unwrap_or(Path::new(""))
+                .to_path_buf(),
             data,
             entries: Vec::new(),
             code: Vec::new(),
+            refused: Vec::new(),
         };
         p.tidy();
         p.refresh();
@@ -269,9 +280,32 @@ impl Project {
         relative_to(&self.root, path)
     }
 
-    /// Every listed file, as a path.
+    /// Every listed file that is used, as a path.
     pub fn files(&self) -> Vec<PathBuf> {
-        self.data.files.iter().map(|f| self.absolute(f)).collect()
+        self.data
+            .files
+            .iter()
+            .filter(|f| self.allows_file(f))
+            .map(|f| self.absolute(f))
+            .collect()
+    }
+
+    /// Whether the project may list this file. One inside its folder must be
+    /// there by a plain route. One elsewhere on this computer may be listed;
+    /// one on another computer or a device may not, nor anything that holds
+    /// the project's folder.
+    fn allows_file(&self, listed: &str) -> bool {
+        let path = self.absolute(listed);
+        if starts_with_ci(&path, &self.root) {
+            fence::inside(&self.root, &path)
+        } else {
+            !fence::is_remote(&path.to_string_lossy()) && !starts_with_ci(&self.root, &path)
+        }
+    }
+
+    /// Whether the project may show this folder: only one inside its own.
+    fn allows_folder(&self, listed: &str) -> bool {
+        fence::inside(&self.root, &self.root.join(listed))
     }
 
     /// The listed `.dbr` schematics.
@@ -287,6 +321,13 @@ impl Project {
     /// List the files (those not listed yet). Returns how many were new.
     pub fn add_files(&mut self, paths: &[PathBuf]) -> Result<usize, String> {
         let mut added = 0;
+        if let Some(path) = paths.iter().find(|p| !self.allows_file(&self.listed(p))) {
+            return Err(format!(
+                "{} cannot be part of the project: it is on another computer or a device, \
+                 or it holds the project’s own folder.",
+                path.display()
+            ));
+        }
         for path in paths {
             let listed = self.listed(path);
             if !self
@@ -364,14 +405,22 @@ impl Project {
     /// Rebuild the tree from the list (and look again at what is on disk).
     pub fn refresh(&mut self) {
         let mut entries = Vec::new();
-        for folder in &self.data.folders {
+        let (folders, bad_folders): (Vec<_>, Vec<_>) = self
+            .data
+            .folders
+            .iter()
+            .partition(|f| self.allows_folder(f));
+        let (files, bad_files): (Vec<_>, Vec<_>) =
+            self.data.files.iter().partition(|f| self.allows_file(f));
+        let refused: Vec<String> = bad_folders.into_iter().chain(bad_files).cloned().collect();
+        for folder in folders {
             let parts: Vec<&str> = folder
                 .split('/')
                 .filter(|p| !p.is_empty() && *p != ".")
                 .collect();
             insert(&mut entries, &self.root, &parts, false);
         }
-        for file in &self.data.files {
+        for file in files {
             let parts: Vec<&str> = file
                 .split('/')
                 .filter(|p| !p.is_empty() && *p != ".")
@@ -396,12 +445,13 @@ impl Project {
         }
         sort_entries(&mut entries);
         self.entries = entries;
+        self.refused = refused;
         self.code = self
             .schematics()
             .into_iter()
             .filter_map(|path| {
                 let s = dunbrec_io::dbr::load(&path).ok()?;
-                Some(code_of(&s, &path))
+                Some(code_of(&s, &path, &self.root))
             })
             .collect();
     }
@@ -641,9 +691,10 @@ impl CircuitCode {
     }
 }
 
-/// What the circuit `s`, whose file is `circuit`, runs. The chips' firmware
-/// settings are the one link between a circuit and a source file.
-pub fn code_of(s: &Schematic, circuit: &Path) -> CircuitCode {
+/// What the circuit `s`, whose file is `circuit`, runs, for the project in
+/// `root`: a source file outside it is not one of the circuit's. The chips'
+/// firmware settings are the one link between a circuit and a source file.
+pub fn code_of(s: &Schematic, circuit: &Path, root: &Path) -> CircuitCode {
     let dir = circuit.parent().unwrap_or(Path::new(""));
     let chips: Vec<Chip> = s
         .components
@@ -659,8 +710,9 @@ pub fn code_of(s: &Schematic, circuit: &Path) -> CircuitCode {
         .collect();
     let uses = referenced_files(s)
         .into_iter()
-        .map(|name| Use {
-            path: normalize(&dir.join(&name)),
+        .filter_map(|name| Some((fence::source_path(root, dir, &name).ok()?, name)))
+        .map(|(path, name)| Use {
+            path,
             chips: chips
                 .iter()
                 .filter(|c| c.firmware == name)
@@ -681,19 +733,20 @@ pub fn code_of(s: &Schematic, circuit: &Path) -> CircuitCode {
 /// chips that ran the old one run the copy. Returns the new files.
 pub fn copy_sources(
     s: &mut Schematic,
+    root: &Path,
     dir: &Path,
     names: &[String],
 ) -> Result<Vec<PathBuf>, String> {
     let mut made = Vec::new();
     for name in names {
-        attach(s, dir, name)?;
+        attach(s, root, dir, name)?;
         let (Some(file), Some((base, extension))) =
             (s.sources.get(name).cloned(), name.rsplit_once('.'))
         else {
             continue;
         };
         let taken = |n: &str| s.sources.keys().any(|k| k.eq_ignore_ascii_case(n));
-        let copy = new_source_copy(dir, base, extension, &file.text, taken)?;
+        let copy = new_source_copy(root, dir, base, extension, &file.text, taken)?;
         for firmware in firmware_refs(s) {
             if firmware.trim() == name {
                 firmware.clone_from(&copy);
@@ -859,7 +912,7 @@ pub fn new_schematic(dir: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// Create a source file `name` (its extension added unless it has one that
 /// says it is a source) in `dir`.
-pub fn new_source(dir: &Path, name: &str, kind: NewSource) -> Result<PathBuf, String> {
+pub fn new_source(root: &Path, dir: &Path, name: &str, kind: NewSource) -> Result<PathBuf, String> {
     if !valid_name(name) {
         return Err(format!("“{}” cannot be used as a file name", name.trim()));
     }
@@ -869,6 +922,7 @@ pub fn new_source(dir: &Path, name: &str, kind: NewSource) -> Result<PathBuf, St
         None => with_extension(name, kind.extension()),
     };
     let path = dir.join(&name);
+    fence::source_path(root, dir, &name)?;
     ensure_free(&path)?;
     let first = !has_source(dir);
     std::fs::write(&path, kind.starter(&name, first))
@@ -880,6 +934,7 @@ pub fn new_source(dir: &Path, name: &str, kind: NewSource) -> Result<PathBuf, St
 /// `base2.extension` and so on: never over a file that exists, nor under a
 /// name that is `taken`. Returns the file's name.
 pub fn new_source_copy(
+    root: &Path,
     dir: &Path,
     base: &str,
     extension: &str,
@@ -894,6 +949,7 @@ pub fn new_source_copy(
             continue;
         }
         let path = dir.join(&name);
+        fence::source_path(root, dir, &name)?;
         let failed = |e| format!("cannot write {}: {e}", path.display());
         match std::fs::File::create_new(&path) {
             Ok(mut file) => {
@@ -942,10 +998,10 @@ pub fn referenced_files(s: &Schematic) -> BTreeSet<String> {
         .collect()
 }
 
-fn read_source(dir: &Path, name: &str) -> Result<SourceFile, String> {
+fn read_source(root: &Path, dir: &Path, name: &str) -> Result<SourceFile, String> {
     let language =
         source_language_of(name).ok_or_else(|| format!("{name} is not a source file"))?;
-    let path = dir.join(name);
+    let path = fence::source_path(root, dir, name)?;
     let text = std::fs::read_to_string(&path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     Ok(SourceFile { language, text })
@@ -953,13 +1009,13 @@ fn read_source(dir: &Path, name: &str) -> Result<SourceFile, String> {
 
 /// Open the source files `s` refers to: read each one from beside the
 /// schematic (`dir`) into `s.sources`. Returns what could not be read.
-pub fn hydrate(s: &mut Schematic, dir: &Path) -> Vec<String> {
+pub fn hydrate(s: &mut Schematic, root: &Path, dir: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     for name in referenced_files(s) {
         if s.sources.contains_key(&name) {
             continue;
         }
-        match read_source(dir, &name) {
+        match read_source(root, dir, &name) {
             Ok(file) => {
                 s.sources.insert(name, file);
             }
@@ -971,11 +1027,11 @@ pub fn hydrate(s: &mut Schematic, dir: &Path) -> Vec<String> {
 
 /// Open the source file `name` (relative to `dir`) in `s`, if it is not
 /// open already.
-pub fn attach(s: &mut Schematic, dir: &Path, name: &str) -> Result<(), String> {
+pub fn attach(s: &mut Schematic, root: &Path, dir: &Path, name: &str) -> Result<(), String> {
     if s.sources.contains_key(name) {
         return Ok(());
     }
-    let file = read_source(dir, name)?;
+    let file = read_source(root, dir, name)?;
     s.sources.insert(name.to_string(), file);
     Ok(())
 }
@@ -990,14 +1046,16 @@ pub fn for_saving(s: &Schematic) -> Schematic {
 
 /// Write the open source files to their files beside the schematic (`dir`),
 /// leaving alone those that already hold the same text. Returns the names
-/// written.
-pub fn write_sources(s: &Schematic, dir: &Path) -> Result<Vec<String>, String> {
-    let mut written = Vec::new();
+/// written. If any of them is outside the project in `root`, none is written.
+pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
     for (name, file) in &s.sources {
-        if !is_file_source(name) {
-            continue;
+        if is_file_source(name) {
+            files.push((fence::source_path(root, dir, name)?, name, file));
         }
-        let path = dir.join(name);
+    }
+    let mut written = Vec::new();
+    for (path, name, file) in files {
         if std::fs::read_to_string(&path).is_ok_and(|disk| disk == file.text) {
             continue;
         }
@@ -1015,13 +1073,14 @@ pub fn write_sources(s: &Schematic, dir: &Path) -> Result<Vec<String>, String> {
 /// Take up changes made to the source files elsewhere: reread each open
 /// file and keep its text from disk if that differs. Returns the names
 /// that changed.
-pub fn sync_from_disk(s: &mut Schematic, dir: &Path) -> Vec<String> {
+pub fn sync_from_disk(s: &mut Schematic, root: &Path, dir: &Path) -> Vec<String> {
     let mut changed = Vec::new();
     for (name, file) in &mut s.sources {
         if !is_file_source(name) {
             continue;
         }
-        if let Ok(disk) = std::fs::read_to_string(dir.join(name))
+        if let Ok(path) = fence::source_path(root, dir, name)
+            && let Ok(disk) = std::fs::read_to_string(path)
             && disk != file.text
         {
             file.text = disk;
@@ -1140,6 +1199,13 @@ pub fn rename(
 /// by moving it to the Recycle Bin, and take it out of the project. The
 /// circuits that used it are the caller's to change (see [`forget_sources`]).
 pub fn delete(project: &mut Project, path: &Path) -> Result<(), String> {
+    if !fence::inside(&project.root, path) {
+        return Err(format!(
+            "{} is outside the project folder, so Dunbrec will not delete it. Use Remove \
+             from project.",
+            path.display()
+        ));
+    }
     if path.exists() {
         discard(path)?;
     }
@@ -1171,7 +1237,11 @@ fn discard(path: &Path) -> Result<(), String> {
 /// added if a different file has that name already), the microcontrollers
 /// are pointed at it, and the embedded text is dropped. Returns
 /// `(old name, file name)` pairs.
-pub fn extract_embedded(s: &mut Schematic, dir: &Path) -> Result<Vec<(String, String)>, String> {
+pub fn extract_embedded(
+    s: &mut Schematic,
+    root: &Path,
+    dir: &Path,
+) -> Result<Vec<(String, String)>, String> {
     let embedded: Vec<String> = s
         .sources
         .keys()
@@ -1188,6 +1258,8 @@ pub fn extract_embedded(s: &mut Schematic, dir: &Path) -> Result<Vec<(String, St
         let mut candidate = format!("{name}.{ext}");
         let mut n = 2;
         loop {
+            // The name comes from the circuit file: it may point anywhere.
+            fence::source_path(root, dir, &candidate)?;
             let taken = s.sources.contains_key(&candidate)
                 || std::fs::read_to_string(dir.join(&candidate)).is_ok_and(|t| t != file.text);
             if !taken {
@@ -1335,23 +1407,23 @@ mod tests {
     #[test]
     fn new_files_get_the_right_extension_and_starter() {
         let root = scratch("create");
-        let a = new_source(&root, "blink", NewSource::Assembly).unwrap();
+        let a = new_source(&root, &root, "blink", NewSource::Assembly).unwrap();
         assert_eq!(a, root.join("blink.asm"));
         assert_eq!(
             std::fs::read_to_string(&a).unwrap(),
             crate::code_ui::STARTER
         );
         // The second assembly file starts empty.
-        let b = new_source(&root, "second.asm", NewSource::Assembly).unwrap();
+        let b = new_source(&root, &root, "second.asm", NewSource::Assembly).unwrap();
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "; second.asm\n");
-        let c = new_source(&root, "fade", NewSource::Sketch).unwrap();
+        let c = new_source(&root, &root, "fade", NewSource::Sketch).unwrap();
         assert_eq!(c, root.join("fade.ino"));
         assert!(
-            new_source(&root, "blink", NewSource::Assembly)
+            new_source(&root, &root, "blink", NewSource::Assembly)
                 .unwrap_err()
                 .contains("already exists")
         );
-        assert!(new_source(&root, "a/b", NewSource::Assembly).is_err());
+        assert!(new_source(&root, &root, "a/b", NewSource::Assembly).is_err());
         let d = new_schematic(&root, "amp").unwrap();
         assert_eq!(d, root.join("amp.dbr"));
         assert!(new_schematic(&root, "amp.dbr").is_err());
@@ -1365,12 +1437,12 @@ mod tests {
         std::fs::write(root.join("fw").join("main.asm"), "nop\n").unwrap();
         let mut s = schematic_with("fw/main.asm");
         // Opening reads the file the microcontroller refers to.
-        assert!(hydrate(&mut s, &root).is_empty());
+        assert!(hydrate(&mut s, &root, &root).is_empty());
         assert_eq!(s.sources["fw/main.asm"].text, "nop\n");
         assert_eq!(s.sources["fw/main.asm"].language, SourceLanguage::Asm);
         // A file that is not there is reported, not fatal.
         let mut missing = schematic_with("gone.asm");
-        let problems = hydrate(&mut missing, &root);
+        let problems = hydrate(&mut missing, &root, &root);
         assert_eq!(problems.len(), 1);
         assert!(problems[0].contains("cannot read"));
         // An old-style source stays inside the schematic.
@@ -1386,12 +1458,12 @@ mod tests {
         assert!(saved.sources.contains_key("old"));
         // Editing and saving writes the file, and only when it changed.
         s.sources.get_mut("fw/main.asm").unwrap().text = "nop\nnop\n".into();
-        assert_eq!(write_sources(&s, &root).unwrap(), ["fw/main.asm"]);
+        assert_eq!(write_sources(&s, &root, &root).unwrap(), ["fw/main.asm"]);
         assert_eq!(
             std::fs::read_to_string(root.join("fw").join("main.asm")).unwrap(),
             "nop\nnop\n"
         );
-        assert!(write_sources(&s, &root).unwrap().is_empty());
+        assert!(write_sources(&s, &root, &root).unwrap().is_empty());
         // A new file in a new folder gets the folder.
         s.sources.insert(
             "deep/er/x.ino".into(),
@@ -1400,12 +1472,12 @@ mod tests {
                 text: "void setup(){}".into(),
             },
         );
-        assert_eq!(write_sources(&s, &root).unwrap(), ["deep/er/x.ino"]);
+        assert_eq!(write_sources(&s, &root, &root).unwrap(), ["deep/er/x.ino"]);
         // Changes made elsewhere are picked up.
         std::fs::write(root.join("fw").join("main.asm"), "ldi r16, 1\n").unwrap();
-        assert_eq!(sync_from_disk(&mut s, &root), ["fw/main.asm"]);
+        assert_eq!(sync_from_disk(&mut s, &root, &root), ["fw/main.asm"]);
         assert_eq!(s.sources["fw/main.asm"].text, "ldi r16, 1\n");
-        assert!(sync_from_disk(&mut s, &root).is_empty());
+        assert!(sync_from_disk(&mut s, &root, &root).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1421,7 +1493,7 @@ loop: rjmp loop
         // The .dbr holds only the name; opening brings the file in.
         let mut loaded = dunbrec_io::dbr::load(&path).unwrap();
         assert!(loaded.sources.is_empty());
-        assert!(hydrate(&mut loaded, &root).is_empty());
+        assert!(hydrate(&mut loaded, &root, &root).is_empty());
         let netlist = dunbrec_core::build_netlist(&loaded);
         let image = dunbrec_sim::load_firmware("main.asm", Some(&root), &netlist.sources).unwrap();
         assert_eq!(image, dunbrec_mcu::asm_text::assemble(text).unwrap().image);
@@ -1458,7 +1530,7 @@ loop: rjmp loop
         // A different file is in the way of the first name.
         std::fs::write(root.join("main.asm"), "something else\n").unwrap();
         assert_eq!(embedded_count(&s), 2);
-        let moved = extract_embedded(&mut s, &root).unwrap();
+        let moved = extract_embedded(&mut s, &root, &root).unwrap();
         assert_eq!(
             moved,
             [
@@ -1510,6 +1582,88 @@ loop: rjmp loop
             project.add_file(&path).unwrap();
         }
         project
+    }
+
+    #[test]
+    fn a_project_file_cannot_reach_where_it_should_not() {
+        let root = scratch("reach");
+        let inner = root.join("inner");
+        std::fs::create_dir_all(inner.join("sub")).unwrap();
+        std::fs::write(root.join("elsewhere.txt"), "").unwrap();
+        let file = inner.join("p.dbrproj");
+        std::fs::write(
+            &file,
+            r#"{"version":1,
+                "folders":["..","../..","sub","//dunbrec.invalid/share"],
+                "files":["..","../elsewhere.txt","//dunbrec.invalid/share/c.dbr",
+                         "\\\\.\\pipe\\x.dbr"]}"#,
+        )
+        .unwrap();
+        let mut project = Project::open(&file).unwrap();
+        let mut shown: Vec<&str> = project.entries.iter().map(|e| e.name.as_str()).collect();
+        shown.sort();
+        // A file elsewhere on this computer may be listed.
+        assert_eq!(shown, ["elsewhere.txt", "sub"]);
+        assert_eq!(project.files(), [root.join("elsewhere.txt")]);
+        assert_eq!(project.refused.len(), 6, "{:?}", project.refused);
+        // It is not deleted, nor anything above the project.
+        for path in [root.join("elsewhere.txt"), root.clone(), inner.clone()] {
+            let e = delete(&mut project, &path).unwrap_err();
+            assert!(e.contains("outside the project folder"), "{e}");
+        }
+        assert!(root.join("elsewhere.txt").is_file() && file.is_file());
+        assert!(
+            project
+                .add_files(&[PathBuf::from(r"\\dunbrec.invalid\share\d.dbr")])
+                .is_err()
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_circuit_reads_and_writes_no_source_outside_the_project() {
+        let root = scratch("outside");
+        let inner = root.join("inner");
+        std::fs::create_dir_all(inner.join("sub")).unwrap();
+        std::fs::write(root.join("secret.cpp"), "secret").unwrap();
+        std::fs::write(inner.join("shared.asm"), "nop\n").unwrap();
+        // From a folder in the project, one shared file inside it and one out.
+        let mut s = schematic_with("../shared.asm");
+        s.add_component(mcu("../../secret.cpp"), Default::default());
+        let dir = inner.join("sub");
+        let problems = hydrate(&mut s, &inner, &dir);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(s.sources.keys().collect::<Vec<_>>(), ["../shared.asm"]);
+        assert_eq!(code_of(&s, &dir.join("a.dbr"), &inner).uses.len(), 1);
+        // Nothing is written if any of it would go outside.
+        s.sources.get_mut("../shared.asm").unwrap().text = "changed".into();
+        s.sources.insert(
+            "../../secret.cpp".into(),
+            SourceFile {
+                language: SourceLanguage::Cpp,
+                text: "planted".into(),
+            },
+        );
+        assert!(write_sources(&s, &inner, &dir).is_err());
+        assert!(sync_from_disk(&mut s, &inner, &dir).contains(&"../shared.asm".to_string()));
+        assert_eq!(s.sources["../../secret.cpp"].text, "planted");
+        // Nor may text kept inside a circuit be moved out to a file there.
+        let mut old = Schematic::new();
+        old.sources.insert(
+            "../../planted".into(),
+            SourceFile {
+                language: SourceLanguage::Cpp,
+                text: "planted".into(),
+            },
+        );
+        assert!(extract_embedded(&mut old, &inner, &dir).is_err());
+        assert!(new_source(&inner, &root, "x", NewSource::Sketch).is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.join("secret.cpp")).unwrap(),
+            "secret"
+        );
+        assert!(!root.join("planted.ino").exists() && !root.join("x.ino").exists());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1931,7 +2085,7 @@ loop: rjmp loop
             s.sources.insert(name.into(), file);
         }
         let ran = |s: &Schematic| -> Vec<String> {
-            code_of(s, Path::new("proj/x.dbr"))
+            code_of(s, Path::new("proj/x.dbr"), Path::new(""))
                 .chips
                 .into_iter()
                 .map(|c| c.firmware)
@@ -1964,7 +2118,7 @@ loop: rjmp loop
             s.add_component(chip(firmware), Default::default());
         }
         let circuit = root.join("a.dbr");
-        let code = code_of(&s, &circuit);
+        let code = code_of(&s, &circuit, &root);
         assert_eq!(code.name(), "a");
         assert_eq!(code.chips.len(), 5);
         let uses: Vec<(&str, Vec<&str>)> = code
@@ -1998,11 +2152,11 @@ loop: rjmp loop
         // A copy of its own for a shared file, without writing over any.
         std::fs::write(root.join("main.asm"), "nop\n").unwrap();
         std::fs::write(root.join("main2.asm"), "mine\n").unwrap();
-        let made = copy_sources(&mut s, &root, &["main.asm".to_string()]).unwrap();
+        let made = copy_sources(&mut s, &root, &root, &["main.asm".to_string()]).unwrap();
         assert_eq!(made, [root.join("main3.asm")]);
         assert_eq!(s.sources["main3.asm"].text, "nop\n");
         assert!(!s.sources.contains_key("main.asm"));
-        assert_eq!(code_of(&s, &circuit).uses[1].name, "main3.asm");
+        assert_eq!(code_of(&s, &circuit, &root).uses[1].name, "main3.asm");
         assert_eq!(
             std::fs::read_to_string(root.join("main2.asm")).unwrap(),
             "mine\n"

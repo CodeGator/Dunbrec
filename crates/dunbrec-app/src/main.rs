@@ -21,6 +21,7 @@ mod dock;
 mod document;
 mod edits;
 mod examples;
+mod fence;
 mod float;
 mod fonts;
 mod instruments_ui;

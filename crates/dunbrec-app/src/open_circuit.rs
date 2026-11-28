@@ -25,6 +25,7 @@ use crate::canvas::{self, Annotation, Canvas, Item, NodeMap, TagPlace, node_tag_
 use crate::code_ui::CodeEditor;
 use crate::debugger_ui::Debugger;
 use crate::document::Document;
+use crate::fence;
 use crate::instruments_ui::Bench;
 use crate::project::{self, CircuitCode, Use};
 use crate::properties::{DemoRequest, Properties};
@@ -90,7 +91,17 @@ pub struct DcTable {
     pub warnings: Vec<String>,
 }
 
+/// The netlist of `doc`, without any program its chips may not run for the
+/// project in `root`.
+fn confined(doc: &Document, root: &Path) -> Netlist {
+    let mut netlist = build_netlist(doc.schematic());
+    fence::confine(&mut netlist, root, doc.path().and_then(Path::parent));
+    netlist
+}
+
 pub struct OpenCircuit {
+    /// The project folder its source files must be in; empty without one.
+    root: PathBuf,
     /// Tells this circuit's tab from the others'; never reused in a session.
     pub id: u32,
     /// What to call it while it has no file (an example or an import).
@@ -128,11 +139,12 @@ impl Default for OpenCircuit {
 
 impl OpenCircuit {
     pub fn new(doc: Document) -> Self {
-        let netlist = build_netlist(doc.schematic());
+        let netlist = confined(&doc, Path::new(""));
         let node_map = NodeMap::new(doc.schematic(), &netlist);
         let tags = node_tag_positions(doc.schematic(), &netlist);
         let mut circuit = Self {
             id: 0,
+            root: PathBuf::new(),
             title: None,
             node_map: (doc.generation(), node_map, tags),
             netlist: (doc.generation(), netlist),
@@ -152,12 +164,34 @@ impl OpenCircuit {
         circuit
     }
 
+    /// Say which project folder the circuit's source files must be in.
+    pub fn set_root(&mut self, root: PathBuf) {
+        self.root = root;
+        self.rebuild_netlist();
+        self.checked = (self.doc.generation(), self.used_paths());
+    }
+
+    /// Build the netlist again, for when something other than the schematic
+    /// changed what it may hold: the project, or where the circuit is saved.
+    pub fn rebuild_netlist(&mut self) {
+        let netlist = confined(&self.doc, &self.root);
+        let s = self.doc.schematic();
+        let generation = self.doc.generation();
+        self.node_map = (
+            generation,
+            NodeMap::new(s, &netlist),
+            node_tag_positions(s, &netlist),
+        );
+        self.netlist = (generation, netlist);
+        self.dc = None;
+    }
+
     /// What the circuit's microcontrollers run, as it is now; `None` while it
     /// has no file.
     pub fn code(&self) -> Option<CircuitCode> {
         self.doc
             .path()
-            .map(|path| project::code_of(self.doc.schematic(), path))
+            .map(|path| project::code_of(self.doc.schematic(), path, &self.root))
     }
 
     /// Where the source files the chips run are.
@@ -187,7 +221,7 @@ impl OpenCircuit {
                 let open = self.doc.schematic().sources.contains_key(&u.name);
                 if !open && u.path.is_file() {
                     // A file that cannot be read says so when it is run.
-                    let _ = project::attach(self.doc.schematic_mut(), &dir, &u.name);
+                    let _ = project::attach(self.doc.schematic_mut(), &self.root, &dir, &u.name);
                 }
             }
         }
@@ -344,7 +378,8 @@ impl OpenCircuit {
         let taken = |name: &str| sources.keys().any(|k| k.eq_ignore_ascii_case(name));
         let (name, path) = match self.firmware_dir() {
             Some(dir) => {
-                let name = project::new_source_copy(&dir, base, extension, &text, taken)?;
+                let name =
+                    project::new_source_copy(&self.root, &dir, base, extension, &text, taken)?;
                 let path = dir.join(&name);
                 (name, Some(path))
             }
@@ -498,7 +533,7 @@ impl OpenCircuit {
     /// no longer matches.
     pub fn refresh_netlist(&mut self, live_dc: bool) {
         if self.netlist.0 != self.doc.generation() {
-            self.netlist = (self.doc.generation(), build_netlist(self.doc.schematic()));
+            self.netlist = (self.doc.generation(), confined(&self.doc, &self.root));
         }
         let stale = self
             .dc
@@ -860,6 +895,7 @@ mod tests {
         // A file of the user's own that happens to have the demo's name.
         std::fs::write(dir.join("blink.ino"), "mine").unwrap();
         let (mut c, id) = with_chip();
+        c.set_root(dir.clone());
         c.doc.mark_saved(dir.join("a.dbr"));
         let request = DemoRequest {
             chip: id,
@@ -905,6 +941,20 @@ mod tests {
     }
 
     #[test]
+    fn no_source_file_is_made_outside_the_project() {
+        let dir = std::env::temp_dir().join(format!("dunbrec-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("project")).unwrap();
+        let (mut c, id) = with_chip();
+        c.set_root(dir.join("project"));
+        c.doc.mark_saved(dir.join("x.dbr"));
+        let made = c.add_source(id, "main", SourceLanguage::Asm, "nop\n");
+        assert!(made.is_err_and(|e| e.contains("outside the project folder")));
+        assert!(!dir.join("main.asm").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_new_file_for_an_unsaved_circuit_waits_in_memory() {
         let (mut c, id) = with_chip();
         let request = DemoRequest {
@@ -934,6 +984,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (mut c, id) = with_chip();
         // The circuit's folder does not exist, so the file cannot be written.
+        c.set_root(dir.clone());
         c.doc.mark_saved(dir.join("x.dbr"));
         let made = c.add_source(id, "main", SourceLanguage::Asm, "nop\n");
         assert!(made.is_err());

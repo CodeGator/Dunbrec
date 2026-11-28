@@ -346,7 +346,6 @@ impl DunbrecApp {
         cc.egui_ctx.set_fonts(crate::fonts::definitions());
         cc.egui_ctx.set_theme(settings.theme.preference());
         cc.egui_ctx.set_zoom_factor(settings.text_size.factor());
-        let mut startup_problems = Vec::new();
         // A circuit file given at start with no project to put it in waits on
         // the Projects screen; nothing of it is opened until it has a project.
         let mut waiting_circuit = None;
@@ -359,10 +358,8 @@ impl DunbrecApp {
         };
         let circuit_open = initial.is_some();
         let doc = match initial {
-            Some((mut s, path)) => {
-                if let Some(dir) = path.as_deref().and_then(|p| p.parent()) {
-                    startup_problems = project::hydrate(&mut s, dir);
-                }
+            // No project is open yet, so this is an example, with no file.
+            Some((s, path)) => {
                 let mut d = Document::new(s, None);
                 if let Some(p) = path {
                     d.mark_saved(p);
@@ -436,14 +433,20 @@ impl DunbrecApp {
         if let Some(file) = initial_project {
             app.open_project(&file);
         }
-        if !startup_problems.is_empty() {
-            app.message = Some(source_problems(&startup_problems));
-        }
         // A circuit given at start does not come through `add_circuit`.
         if app.circuit_open {
             app.active_mut().give_builtins_files(|_| false);
         }
         app
+    }
+
+    /// The folder of the open project, which source files must be inside;
+    /// empty without a project.
+    fn project_root(&self) -> PathBuf {
+        self.project
+            .as_ref()
+            .map(|p| p.root.clone())
+            .unwrap_or_default()
     }
 
     /// The circuit the panels show and the commands act on.
@@ -661,9 +664,10 @@ impl DunbrecApp {
             Ok(mut schematic) => {
                 self.settings.remember(&path);
                 // The firmware source files it uses live beside it.
+                let root = self.project_root();
                 let problems = path
                     .parent()
-                    .map(|dir| project::hydrate(&mut schematic, dir))
+                    .map(|dir| project::hydrate(&mut schematic, &root, dir))
                     .unwrap_or_default();
                 let dir = path.parent().unwrap_or(std::path::Path::new(""));
                 // Files an open circuit has cannot be shared; those that only
@@ -671,7 +675,7 @@ impl DunbrecApp {
                 let mut shared = self.shared_sources(&schematic, dir, None);
                 let may_share = shared.is_empty();
                 if may_share {
-                    shared = project::code_of(&schematic, &path)
+                    shared = project::code_of(&schematic, &path, &root)
                         .uses
                         .iter()
                         .filter_map(|u| {
@@ -758,7 +762,7 @@ impl DunbrecApp {
             return;
         };
         let names: Vec<String> = shared.into_iter().map(|(name, _)| name).collect();
-        let made = match project::copy_sources(&mut own, &dir, &names) {
+        let made = match project::copy_sources(&mut own, &self.project_root(), &dir, &names) {
             Ok(made) => made,
             Err(e) => {
                 self.message = Some(Message::error("Could not copy the source file", e));
@@ -860,6 +864,7 @@ impl DunbrecApp {
         let Some(index) = self.index_of(edit.circuit) else {
             return;
         };
+        let root = self.project_root();
         let circuit = &mut self.circuits[index];
         let (Some(dir), Some(path)) = (
             circuit.firmware_dir(),
@@ -869,7 +874,7 @@ impl DunbrecApp {
         };
         let names: Vec<String> = edit.shared.into_iter().map(|(name, _)| name).collect();
         let mut own = circuit.doc.schematic().clone();
-        match project::copy_sources(&mut own, &dir, &names) {
+        match project::copy_sources(&mut own, &root, &dir, &names) {
             Ok(made) => {
                 circuit.doc.edit(|s| *s = own);
                 self.list_in_project(&path, &made);
@@ -941,6 +946,7 @@ impl DunbrecApp {
                 held = other.doc.schematic_mut().sources.remove(&known);
             }
         }
+        let root = self.project_root();
         let circuit_now = &mut self.circuits[index];
         let result = match held {
             Some(text) => {
@@ -951,7 +957,7 @@ impl DunbrecApp {
                     .insert(name.clone(), text);
                 Ok(())
             }
-            None => project::attach(circuit_now.doc.schematic_mut(), &dir, &name),
+            None => project::attach(circuit_now.doc.schematic_mut(), &root, &dir, &name),
         };
         if let Err(e) = result {
             self.message = Some(Message::error("Could not open the source file", e));
@@ -984,6 +990,7 @@ impl DunbrecApp {
 
     /// Open `circuit` in a tab of its own and make it the active one.
     fn add_circuit(&mut self, mut circuit: OpenCircuit) {
+        circuit.set_root(self.project_root());
         // What its chips run is always a file the user can see.
         let used: Vec<PathBuf> = (0..self.open_ids().len())
             .filter_map(|i| self.circuits[i].code())
@@ -1267,7 +1274,8 @@ impl DunbrecApp {
         // the schematic itself keeps only the names.
         let mut written = Vec::new();
         if let Some(dir) = path.parent() {
-            match project::write_sources(self.circuits[index].doc.schematic(), dir) {
+            let root = self.project_root();
+            match project::write_sources(self.circuits[index].doc.schematic(), &root, dir) {
                 Ok(names) => written = names.into_iter().map(|n| dir.join(n)).collect(),
                 Err(e) => {
                     self.message = Some(Message::error("Could not save the source files", e));
@@ -1283,6 +1291,8 @@ impl DunbrecApp {
                 self.settings.remember(&path);
                 self.circuits[index].doc.mark_saved(path.clone());
                 self.circuits[index].sources_written();
+                // Where it is now decides which files its chips may use.
+                self.circuits[index].rebuild_netlist();
                 // New source files of a schematic in the project are the project's.
                 if let Some(p) = &mut self.project {
                     if first_time && let Err(e) = p.add_file(&path) {
@@ -1329,6 +1339,16 @@ impl DunbrecApp {
     }
 
     fn show_project(&mut self, project: Project) {
+        if !project.refused.is_empty() {
+            let mut message = Message::info(
+                "Some entries of the project are not used",
+                "A project may not list files on another computer or a device, folders \
+                 outside its own, or anything holding its own folder. Nothing was changed.",
+            )
+            .with_detail(project.refused.join("\n"));
+            message.kind = dialog::Kind::Warning;
+            self.message = Some(message);
+        }
         self.settings.remember_project(&project.file);
         self.project = Some(project);
         dock::open(&mut self.dock, Pane::Project);
@@ -1553,7 +1573,7 @@ impl DunbrecApp {
             _ => project::NewSource::Assembly,
         };
         let dir = circuit.parent().unwrap_or(std::path::Path::new(""));
-        match project::new_source(dir, name, kind) {
+        match project::new_source(&self.project_root(), dir, name, kind) {
             Ok(file) => {
                 self.list_in_project(&circuit, std::slice::from_ref(&file));
                 self.assign(&file, circuit, chip);
@@ -1933,10 +1953,11 @@ impl DunbrecApp {
             p.refresh();
             self.message = Some(Message::error("Could not read the project file", e));
         }
+        let root = self.project_root();
         for (index, circuit) in self.circuits.iter_mut().enumerate() {
             if !circuit.doc.is_dirty()
                 && let Some(dir) = circuit.firmware_dir()
-                && !project::sync_from_disk(circuit.doc.schematic_mut(), &dir).is_empty()
+                && !project::sync_from_disk(circuit.doc.schematic_mut(), &root, &dir).is_empty()
                 && index == self.active
             {
                 // The debugger lists the new text.
@@ -1957,7 +1978,7 @@ impl DunbrecApp {
             return;
         };
         let mut copy = self.active().doc.schematic().clone();
-        match project::extract_embedded(&mut copy, &dir) {
+        match project::extract_embedded(&mut copy, &self.project_root(), &dir) {
             Ok(moved) if moved.is_empty() => {}
             Ok(moved) => {
                 self.active_mut().doc.edit(|s| *s = copy);
@@ -3622,6 +3643,19 @@ pub(crate) fn describe_diagnostic(schematic: &Schematic, d: &Diagnostic) -> Stri
         Diagnostic::UnconnectedPin { component, pin } => {
             format!("{} pin {pin} is not connected.", name(*component))
         }
+        Diagnostic::FirmwareRefused {
+            component,
+            firmware,
+            remote,
+        } => {
+            let why = if *remote {
+                "it is on another computer or a device"
+            } else {
+                "it is outside the project folder (copy it into the project, and keep the \
+                 circuit there too)"
+            };
+            format!("{} cannot run “{firmware}”: {why}.", name(*component))
+        }
         Diagnostic::ConflictingLabels { names } => {
             format!("One net has several labels: {}.", names.join(", "))
         }
@@ -3877,8 +3911,8 @@ fn values_ui(
 fn source_problems(problems: &[String]) -> Message {
     let mut message = Message::info(
         "Some source files could not be opened",
-        "A chip is set to run a source file that is missing or cannot be read. The rest \
-         of the circuit opened normally. To put it right, right-click the red file in the \
+        "A chip is set to run a source file that is missing, cannot be read or is outside \
+         the project folder. The rest of the circuit opened normally. To put it right, right-click the red file in the \
          Project panel and choose Remove from project, or choose another program in the chip's \
          properties.",
     )
@@ -5383,7 +5417,7 @@ mod tests {
         f.rig.settle();
         assert!(!f.root.join("blink.asm").exists());
         let saved = dunbrec_io::dbr::load(&f.blink).unwrap();
-        let code = project::code_of(&saved, &f.blink);
+        let code = project::code_of(&saved, &f.blink, &f.root);
         assert_eq!(code.chips[0].firmware, "");
         f.open(&f.blink.clone());
         assert!(f.rig.app.message.is_none());
@@ -6098,7 +6132,7 @@ mod tests {
         assert!(f.root.join("blink.ino").is_file());
         let saved = dunbrec_io::dbr::load(&old).unwrap();
         assert_eq!(
-            project::code_of(&saved, &old).chips[0].firmware,
+            project::code_of(&saved, &old, &f.root).chips[0].firmware,
             "blink.ino"
         );
         // Saving elsewhere, where a different file has that name, copies the
@@ -6197,6 +6231,47 @@ mod tests {
         assert!(!f.rig.app.active().doc.is_dirty());
     }
 
+    #[test]
+    fn a_circuit_cannot_use_a_program_outside_the_project() {
+        let mut f = fixture("outside");
+        let name = format!("dunbrec-victim-{}.cpp", std::process::id());
+        let victim = f.root.parent().unwrap().join(&name);
+        std::fs::write(&victim, "// MY OWN WORK").unwrap();
+        let mut s = example("Arduino blink");
+        for c in &mut s.components {
+            if let dunbrec_core::ComponentKind::Mcu { firmware, .. } = &mut c.kind {
+                *firmware = format!("../{name}");
+            }
+        }
+        // And text planted in the circuit file for the same path.
+        s.sources.insert(
+            format!("../{name}"),
+            dunbrec_core::SourceFile {
+                language: SourceLanguage::Cpp,
+                text: "PLANTED".into(),
+            },
+        );
+        let evil = f.root.join("evil.dbr");
+        dunbrec_io::dbr::save(&s, &evil).unwrap();
+        f.open(&evil);
+        let circuit = f.rig.app.active();
+        assert!(circuit.doc.schematic().sources.is_empty(), "nothing read");
+        // Checks say why, and it cannot run.
+        assert!(circuit.netlist.1.diagnostics.iter().any(|d| matches!(
+            d,
+            dunbrec_core::Diagnostic::FirmwareRefused { remote: false, .. }
+        )));
+        assert!(f.rig.app.message.is_some(), "the user is told");
+        f.rig.app.message = None;
+        f.rig.app.run_pressed(false);
+        assert!(f.rig.app.live.is_none());
+        f.add_a_resistor();
+        ctrl_s(&mut f.rig);
+        assert!(!f.rig.app.active().doc.is_dirty(), "the circuit is saved");
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "// MY OWN WORK");
+        std::fs::remove_file(&victim).unwrap();
+    }
+
     /// Change the active circuit's source file `name` as typing would.
     fn type_into(f: &mut Fixture, name: &str, line: &str) {
         f.rig.app.active_mut().doc.edit(|s| {
@@ -6220,7 +6295,7 @@ mod tests {
         assert!(on_disk().ends_with("; typed\n"));
         let saved = dunbrec_io::dbr::load(&f.blink).unwrap();
         assert_eq!(
-            project::code_of(&saved, &f.blink).chips[0].firmware,
+            project::code_of(&saved, &f.blink, &f.root).chips[0].firmware,
             "blink.asm"
         );
         // A restart the app makes by itself, for new wiring, saves nothing.

@@ -47,7 +47,7 @@ the draft is a separate step, done when the user asks (`gh release edit v<versio
 | 0.5.0 | Projects screen (nothing else shown without a project); assistant draws new circuits with real wires and can add sine sources; no circuit open until one is opened; a central area that never collapses; closable schematic tab. See "0.5.0" below |
 | 0.6.0 (in progress) | LED, LED bar and 7-segment parts; a chip's program is always a source file; new circuits join the project when saved; the assistant adds every part, works through Claude Code too, and formats its answers. See "0.6.0" below |
 
-Health at handoff: `cargo test --workspace` 575 passed, 0 failed (2 ignored: a real Recycle Bin
+Health at handoff: `cargo test --workspace` 584 passed, 0 failed (2 ignored: a real Recycle Bin
 check and an emulator speed benchmark); `cargo clippy --workspace --all-targets -- -D warnings`
 and `cargo fmt --check` clean. Toolchain: Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
@@ -157,6 +157,15 @@ Key mechanisms worth knowing before changing the engine:
 - **No project is reopened at startup**, so an open project is never a surprise (the old
   `Settings.project` is gone; old settings files still load). A project given on the command
   line still opens.
+- **Source files stay inside the project folder** (strict, agreed 2026-11-28; the user preferred
+  it to asking each time). A chip's source file is read and written only there, so a circuit
+  saved outside the project cannot use one. Paths to other computers or devices named in a file
+  are not followed unless inside it, and nothing outside it is deleted. A local `.hex` elsewhere
+  is still read, and a listed file elsewhere may still be renamed. The rule is in `fence.rs`;
+  keep to it: judge a path as written before touching the disk, pass the project folder to
+  anything that reads or writes a path named in a file (`Project::root`, `OpenCircuit::set_root`;
+  empty means nothing is inside), and give the simulator only a netlist that has been through
+  `fence::confine`. `dbr::from_str` does not take file-named sources from a circuit file.
 - Window positions of popped-out instruments are deliberately **not** remembered: a window that
   always reopens at the default place is the escape hatch if one is ever lost. Only the choice of
   "popped out" is kept. Instruments > Dock all instruments is the other way back.
