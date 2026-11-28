@@ -42,6 +42,13 @@ pub fn brightness(current: f64) -> f32 {
     (current / FULL_CURRENT).min(1.0).sqrt().max(0.15) as f32
 }
 
+/// How strongly a single LED, or one of a bar, is painted for `brightness`:
+/// bolder than it, so that behind an ordinary series resistor it looks about as
+/// bright as a logic LED, while a small current still looks dim.
+pub fn bold(brightness: f32) -> f32 {
+    (brightness * 1.5).min(1.0)
+}
+
 /// The colour of an LED's light.
 pub fn light(colour: LedColour) -> Color32 {
     match colour {
@@ -267,6 +274,15 @@ mod tests {
         sample.lamps = vec![(0, currents.clone())];
         meter.add(&sample, 1.0);
         assert_eq!(meter.currents()[&id], currents);
+    }
+
+    #[test]
+    fn a_led_is_painted_bold_at_an_ordinary_current() {
+        assert_eq!(bold(brightness(0.0)), 0.0);
+        // 5 V through 330 ohms, and through 4.7 k.
+        assert!(bold(brightness(0.0087)) > 0.95);
+        assert!(bold(brightness(0.0006)) < 0.4);
+        assert_eq!(bold(1.0), 1.0);
     }
 
     #[test]

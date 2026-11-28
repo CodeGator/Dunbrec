@@ -1010,13 +1010,18 @@ impl Painter<'_> {
                 .add(Shape::convex_polygon(corners, colour, Stroke::NONE));
         };
         let segments = c.kind.led_segments().map_or(0, |s| s.1.len());
+        // A bar's LEDs are painted as boldly as single ones; a digit's
+        // segments are large enough without.
+        let bar = matches!(c.kind, ComponentKind::LedBar { .. });
         let brightness: Vec<f32> = (0..segments)
             .map(|k| leds::brightness(currents.get(k).copied().unwrap_or(0.0)))
+            .map(|b| if bar { leds::bold(b) } else { b })
             .collect();
+        let glow = if bar { 0.5 } else { 0.35 };
         // Every glow first, so that none lies over a neighbouring segment.
         for (k, &b) in brightness.iter().enumerate() {
             if b > 0.0 {
-                block(k, 0.35, light.gamma_multiply(0.35 * b));
+                block(k, 0.35, light.gamma_multiply(glow * b));
             }
         }
         for (k, &b) in brightness.iter().enumerate() {
@@ -1025,12 +1030,14 @@ impl Painter<'_> {
     }
 
     /// An LED's colour, drawn behind its symbol: a pale filling when it is
-    /// off, and a filling with a glow around it as bright as `brightness`.
+    /// off, and a bright centre with a glow around it, as strong as
+    /// `brightness` makes them (see [`leds::bold`]).
     fn led_light(&self, c: &dunbrec_core::Component, light: Color32, brightness: f32) {
         let at = |x: f32, y: f32| self.screen(symbols::to_schematic(c, pos2(x, y)));
+        let brightness = leds::bold(brightness);
         if brightness > 0.0 {
             let centre = at(0.0, 0.0);
-            for (radius, strength) in [(2.1, 0.25), (1.5, 0.45)] {
+            for (radius, strength) in [(2.2, 0.3), (1.6, 0.5), (0.9, 1.0)] {
                 self.painter.circle_filled(
                     centre,
                     self.camera.scale * radius,

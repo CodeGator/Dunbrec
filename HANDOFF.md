@@ -8,10 +8,10 @@ high level, one line on what it is written in, no steps and no other technical d
 **no user guide**, by the user's decision: the project is too young and changes too much to keep
 one up to date.
 
-*Last updated: end of the day on 2026-11-26. Version 0.6.0 in progress: four LED displays, every
-chip's program is now a visible source file, and the assistant can add every part, drawing parts
-in series with wires (not yet tried by the user). Version 0.5.0 is released and published. Start
-at "0.6.0" below.*
+*Last updated: 2026-11-28. Version 0.6.0 in progress: four LED displays, every chip's program is
+now a visible source file, and the assistant can add every part, drawing parts in series with
+wires (tried by the user, with the fixes it needed). Version 0.5.0 is released and published.
+Start at "0.6.0" below.*
 
 ## Status
 
@@ -45,7 +45,7 @@ the draft is a separate step, done when the user asks (`gh release edit v<versio
 | 0.5.0 | Projects screen (nothing else shown without a project); assistant draws new circuits with real wires and can add sine sources; no circuit open until one is opened; a central area that never collapses; closable schematic tab. See "0.5.0" below |
 | 0.4.0 | Settings dialog; Assistant (Ollama or Claude); pop-out instruments; text size; every confirmation a message box; Code panel tabs; project behaviour changes. See "0.4.0" below |
 
-Health at handoff: `cargo test --workspace` 551 passed, 0 failed (2 ignored: a real Recycle Bin check and an
+Health at handoff: `cargo test --workspace` 559 passed, 0 failed (2 ignored: a real Recycle Bin check and an
 emulator speed
 benchmark); `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --check`
 clean. Toolchain: Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
@@ -431,20 +431,25 @@ the demos look dead: blink changed every 12 s). `sync_speed` tells a running sim
 
 ## 0.6.0 (in progress)
 
-**Where things stand (end of 2026-11-26).** Everything is committed on `0.6.0`, which is still
-only on this computer. Tried by the user, who is happy with them: the single LED, the source-file
-changes below, the bar display, the one- and four-digit 7-segment displays, and the faster LED
+**Where things stand (2026-11-28).** Everything is committed on `0.6.0`, which is still only on
+this computer. Tried by the user, who is happy with them: the single LED, the source-file changes
+below, the bar display, the one- and four-digit 7-segment displays, and the faster LED
 calculation. The LED display work is finished: the user decided to skip the 14 or 16 segment
-display. Then the assistant was taught to add every part. The user tried it with an LED, found it
-joined only by labels and said they would not use that.
+display. Then the assistant was taught to add every part, drawing parts in series with wires. The
+user tried a resistor and LED from a spare chip pin: after the fixes in "What the user's tries
+turned up" it worked twice running. The bolder look of a lit LED is also accepted ("that's
+fine"); the bar display's has not been looked at.
 
-**Start here next time:** have the user try the answer to that, "Parts in series are drawn with
-wires" below (for instance an LED and resistor on a spare chip pin). A seconds counter project
-made for them is in their Dunbrec folder (`Display speed test`). Releasing 0.6.0 has not been
-asked for.
+**Start here next time:** nothing is waiting on the user. Not yet tried: several chains on
+neighbouring pins (for instance D8 to D10). A seconds counter project made for them is in their
+Dunbrec folder (`Display speed test`). Releasing 0.6.0 has not been asked for.
 
 **Offered, not agreed** (ask before building any):
 
+- On the assistant's card, warn before Apply when new parts join nothing in the circuit but
+  ground (a warning only). Offered twice, not answered.
+- Warn on the schematic when a chip pin carries too much current (above 20 mA; 40 mA is the
+  ATmega328P's absolute maximum). Only LEDs are warned about now.
 - Fan several chains on neighbouring chip pins out to evenly spaced rows.
 - Draw displays and other large parts added by the assistant with wires too.
 - Let the assistant create a chip's program file, fixing at the same time its overwriting a file of
@@ -484,6 +489,30 @@ connected, by labels, is not worth using; treat that as the bar for assistant dr
   grounded before (it used to pass). The label fallback puts a name on the pin itself where a
   stub would run into something.
 - A net made only of new wires has no label, so `verify` finds it by its pins.
+
+**What the user's tries turned up** (2026-11-28; each fix agreed). All were silent failures:
+treat a suggestion that reports success but does not do what was asked as the worst kind.
+
+- *Ways a model writes a chip's pin* (`part_edits::name_chips`, `PIN_MARKS`): `U1.D9`,
+  `U1:D9`, `U1_D9`, `U1-D9` and plain `D9` all mean the pin, unless the circuit has a net of that
+  name. A plain pin name with two chips is refused. Before this, each unknown spelling made a new
+  net that looked joined and was not.
+- *Made-up automatic names* (`assistant::unshown_nets`, `part_edits::set_apart`): a parts list
+  leaves out the nets of unconnected pins, so a model inventing `N001` was wired to D0. Such a
+  name is now a new net. The parts list also names a chip's unconnected pins, and the prompt says
+  to use exactly the pin the user names.
+- *Empty answers:* a reasoning model can fill its context and say nothing, which looked like
+  nothing happening. Ollama's `done_reason: "length"` is now reported, as is any empty answer
+  (not one the user stopped), and the wait shows "Thinking…".
+- *Models*, the same one-resistor-one-LED request eight times each, right and wired:
+  `qwen3.5:4b` 3 at 8K context (one ran out of room) and 7 at 16K (probably luck), `qwen3:8b`
+  7 at 8K. `qwen3:8b` was recommended and the user switched to it. Turning reasoning off made
+  `qwen3.5:4b` much faster and mostly wrong. Dunbrec's context size overrides Ollama's own
+  setting. To repeat such a test, write `build_system_prompt`'s text to a file from a temporary
+  test, post it to `/api/chat`, and pass each reply through `add_parts` (no script is kept).
+- *A lit LED looked faint* beside a logic LED. A single LED and a bar's are painted with
+  `leds::bold` (1.5 times the brightness, at most 1), and a single LED has a solid centre. The
+  7-segment displays are as they were.
 
 **What a chip runs is always a file the user can see** (the user found it confusing that a demo
 ran with no source file; the table of changes was agreed).
