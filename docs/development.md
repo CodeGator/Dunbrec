@@ -36,8 +36,98 @@ cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schemati
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
+cargo test -p dunbrec-mcu --release speed -- --ignored --nocapture   # emulator speed
 python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ```
+
+## The engine
+
+- **The transient scheduler owns time** (`transient.rs`): it lands steps on breakpoints and cuts
+  them at watched threshold crossings. Digital inputs and MCU pins are watches on analog nets.
+- **Logic parts** (`digital.rs`) are event-driven: Norton outputs with a ramp, inputs with VIH/VIL
+  hysteresis.
+- **Microcontrollers** (`mcu.rs`): each pin is a Norton device (25 Ω output, 35 kΩ pull-up, 1 GΩ
+  floating). The chip runs ahead on a clone to its next event; the solver steps there and the clone
+  is adopted. An earlier input crossing discards it and replays to the crossing, so timing is
+  cycle-exact. Sync points that are not pin changes do not reset integration (`kink = false`).
+- **Integrated circuits** (`macromodel.rs`): a `MacroModel` is a small netlist, run by a
+  `Composite` device with internal nodes `U1#<net>`; device indices still match netlist elements.
+  - The 741 is the Boyle macromodel. Keep it in step with `dunbrec_core::opamp_subckt`, which
+    SPICE export writes. A new op-amp needs a macromodel, an `OPAMP_PARTS` entry and a subcircuit.
+  - The 555's analog half is a composite; its comparators and latch are a digital part
+    (`timer555_logic`). `ic_tests.rs` checks data-sheet behaviour.
+- **Live edits** go through `Transient::update_element`; `Ok(false)` means a restart is needed.
+- At 2.5 V an ADC reads 511 or 512, depending on source impedance.
+
+## The app
+
+- **Panels** (`dock.rs`, `PaneViewer` in `app.rs`) are `egui_dock` tabs; the menu, toolbar and
+  status bar are fixed. The layout is saved apart from `Settings` and restored through `sanitize`;
+  bump the `dunbrec.layout.v1` key if old layouts cannot express a change. In a split, `fraction`
+  is the first child's share, whatever the crate's wording says.
+- **Instruments** are windows drawn by `float::window`, inside the main window or popped out.
+- **Open circuits** ([multi-document-editor.md](multi-document-editor.md)): `circuits` is never
+  empty (a blank one, with `circuit_open` false, when none is open) and changes only through
+  `add_circuit` and `close_circuit_at`. `switch_to` stops the simulation and swaps each circuit's
+  instruments. The invisible `Pane::Workspace` tab keeps the central area from collapsing.
+- **Edits:** go on with an edit that may span a save using `Document::continue_edit`, not
+  `schematic_mut` (which is for changes that are not edits). Test saving while typing with real key
+  events.
+- Ctrl+Tab is taken in `raw_input_hook`, before egui sees it.
+
+## Projects and source files
+
+- A project is a JSON file (`<name>.dbrproj`) listing its files relative to its folder
+  (`project.rs`, no UI). Changes are written at once. The panel (`project_ui.rs`) only returns
+  commands, which `run_project_command` carries out.
+- A source named `.asm`, `.s`, `.ino` or `.cpp` is a file: its key in `Schematic.sources` and the
+  chip's firmware field are its path relative to the circuit. The `.dbr` does not keep its text.
+  A firmware field can also be a `.hex` path, empty, `source:<name>` (older, text in the circuit)
+  or `builtin:<name>` (replaced by a sketch when the app opens it; the examples use it).
+- `Schematic.sources` is `#[serde(default)]`, so the format version did not change.
+- **The folder rule** (`fence.rs`): judge a path as written before touching the disk, pass the
+  project folder to anything reading or writing a path named in a file (empty means nothing is
+  inside), and give the simulator only a netlist that has been through `fence::confine`.
+- A source file belongs to one circuit; opening or saving another that shares it offers a copy.
+- **Outside changes:** `OpenCircuit::seen` holds what each file held when last read or written. A
+  file changed only elsewhere is taken up; one changed both ways is asked about on saving.
+- **A program file no chip runs** opens as an `OpenCircuit` with `program` set: an empty schematic
+  with that one source, whose document path is the file. **`save_to` must return before
+  `dbr::save` for it**, or the file is overwritten with a circuit. A circuit that comes to use the
+  file takes it over (`gather_programs`).
+
+## Assistant
+
+- `ai.rs` has the providers; the Claude API key is kept in the Windows Credential Manager.
+- Replies suggest changes in `dunbrec-set`, `-file`, `-add` and `-remove` blocks (`edits.rs`,
+  `part_edits.rs`). Apply is one all-or-nothing undo step.
+- Every added part is verified against the netlist: each pin on the asked net, no net joined, split
+  or newly grounded. The `KINDS` table covers every palette part (tested).
+- `part_edits` tries wires beside existing nets, then chains, then a tidy drawing (`tidy.rs`), then
+  labels. `name_chips` accepts the ways models write a chip's pin.
+- **Claude Code** (`ai/claude_code.rs`) runs with no tools in an empty temporary folder. It reads
+  files named after `@` even so: each `@` sent is followed by a zero-width space. It adds the
+  account email, Windows version, folder and date to requests. A result with `is_error` is a
+  failure whatever its `subtype` says.
+
+## LED displays
+
+- `ComponentKind::led_segments` drives checks, SPICE export, drawing and `LedMeter`, which averages
+  current over 20 ms so multiplexed digits look steady. Displays simulate as composites of real
+  LEDs, which solve their own series resistance (`Diode::folded`).
+- `pins()` returns static lists, so each variant needs its own.
+
+## Traps
+
+- A running release build locks `dunbrec.exe`. Close it normally (`CloseMainWindow()`), so it can
+  ask about unsaved changes.
+- Started from a Claude Code session, the app inherits `CLAUDE*` variables: clear them first.
+- Write scripts that edit source to a file; shell heredocs mangle escapes and long scripts.
+- Trying a real model through a temporary test: remove the test afterwards, and keep Claude Code
+  tries few (they use the user's plan).
+- Screenshots come from a temporary patch that sets a scene and sends
+  `ViewportCommand::Screenshot`: give it a project, drop input, retitle the window, use a release
+  build and separate settings, and hide file paths. Restore the files afterwards.
 
 ## Roadmap
 
