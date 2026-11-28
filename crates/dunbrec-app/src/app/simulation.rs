@@ -1,0 +1,985 @@
+//! Keyboard shortcuts, the running simulation, the toolbar and the panels.
+
+use super::*;
+
+impl DunbrecApp {
+    // ------------------------------------------------- simulation ---
+
+    // ---------------------------------------------------- shortcuts ---
+
+    pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        // Ctrl+Tab works while typing too, but not past a question.
+        let step = std::mem::take(&mut self.cycle_by);
+        if step != 0 && self.circuit_open && !self.asking() {
+            self.cycle_circuits(step);
+        }
+        let cmd = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
+        let cmd_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
+        let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
+        // So does saving. The other keys belong to the text being typed.
+        if self.circuit_open && !self.asking() {
+            if pressed(cmd_shift(Key::S)) {
+                self.save(true);
+            }
+            if pressed(cmd(Key::S)) {
+                self.save(false);
+            }
+        }
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+        if !self.circuit_open {
+            if pressed(cmd(Key::O)) {
+                self.request(Pending::Open);
+            }
+            if pressed(cmd(Key::N)) {
+                self.new_circuit();
+            }
+            return;
+        }
+        if pressed(cmd(Key::W)) {
+            let id = self.active().id;
+            self.request(Pending::CloseCircuit(id));
+        }
+        if pressed(cmd_shift(Key::Z)) || pressed(cmd(Key::Y)) {
+            self.active_mut().doc.redo();
+        }
+        if pressed(cmd(Key::Z)) {
+            self.active_mut().doc.undo();
+        }
+        if pressed(cmd(Key::O)) {
+            self.request(Pending::Open);
+        }
+        if pressed(cmd(Key::N)) {
+            self.new_circuit();
+        }
+        // The rest act on a circuit.
+        if !self.circuit_in_front() {
+            return;
+        }
+        if pressed(cmd(Key::C)) {
+            self.active_mut().copy();
+        }
+        if pressed(cmd(Key::X)) {
+            self.active_mut().copy();
+            self.active_mut().delete_selection();
+        }
+        if pressed(cmd(Key::V)) {
+            self.active_mut().paste();
+        }
+        if pressed(cmd(Key::D)) {
+            self.active_mut().copy();
+            self.active_mut().paste();
+        }
+        if pressed(cmd(Key::A)) {
+            self.active_mut().select_all();
+        }
+        let plain = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.is_none());
+        if plain(Key::W) {
+            self.active_mut().canvas.tool = Tool::Wire;
+        }
+        if plain(Key::L) {
+            self.active_mut().canvas.tool = Tool::Label;
+        }
+        if plain(Key::P) {
+            self.active_mut().canvas.tool = Tool::Probe;
+        }
+        if plain(Key::J) {
+            self.active_mut().canvas.tool = junction_tool();
+        }
+        if plain(Key::Space) {
+            self.toggle_run();
+        }
+        if plain(Key::S) {
+            self.active_mut().canvas.cancel();
+        }
+    }
+
+    /// Logic LEDs whose input is high: from the running simulation, or
+    /// from the DC operating point when stopped.
+    pub(super) fn lit_leds(&self) -> std::collections::HashSet<dunbrec_core::ComponentId> {
+        let voltages: Option<&[f64]> = match (&self.live, &self.latest, &self.active().dc) {
+            (Some(_), Some(sample), _)
+                if self.live_generation == self.active().doc.generation() =>
+            {
+                Some(&sample.voltages)
+            }
+            (
+                None,
+                _,
+                Some(DcResults {
+                    outcome: Ok(t),
+                    generation,
+                }),
+            ) if *generation == self.active().doc.generation() => Some(&t.node_voltages),
+            _ => None,
+        };
+        let Some(voltages) = voltages else {
+            return Default::default();
+        };
+        self.active()
+            .netlist
+            .1
+            .elements
+            .iter()
+            .filter(|e| matches!(e.kind, dunbrec_core::ComponentKind::LogicLed))
+            .filter(|e| voltages.get(e.nodes[0].0).is_some_and(|v| *v > 2.5))
+            .map(|e| e.component)
+            .collect()
+    }
+
+    /// The current through each LED, by part: from the running simulation, or from
+    /// the DC operating point when stopped.
+    pub(super) fn led_currents(
+        &self,
+    ) -> std::collections::HashMap<dunbrec_core::ComponentId, Vec<f64>> {
+        let current = self.active().doc.generation();
+        match (&self.live, &self.active().dc) {
+            (Some(_), _) if self.live_generation == current => self.led_meter.currents(),
+            (
+                None,
+                Some(DcResults {
+                    outcome: Ok(t),
+                    generation,
+                }),
+            ) if *generation == current => self
+                .active()
+                .netlist
+                .1
+                .elements
+                .iter()
+                .filter_map(|e| {
+                    let find = |name: &str| {
+                        let found = t.currents.iter().find(|(d, _)| d == name)?;
+                        Some(found.1)
+                    };
+                    let currents = if matches!(e.kind, dunbrec_core::ComponentKind::Led { .. }) {
+                        vec![find(&e.designator)?]
+                    } else {
+                        let (_, segments) = e.kind.led_segments()?;
+                        (0..segments.len())
+                            .map(|k| find(&lamp_name(&e.designator, e.kind.segment_name(k))))
+                            .collect::<Option<_>>()?
+                    };
+                    Some((e.component, currents))
+                })
+                .collect(),
+            _ => Default::default(),
+        }
+    }
+
+    // ------------------------------------------------ live simulation ---
+
+    /// Relative firmware paths are relative to the schematic's folder.
+    pub(super) fn firmware_dir(&self) -> Option<PathBuf> {
+        self.active().firmware_dir()
+    }
+
+    pub(super) fn start_sim(&mut self) {
+        self.start_sim_with(false);
+    }
+
+    /// Before the user's own Build or Run: save the active circuit and its
+    /// source files, so that what is built is what is on the disk. A circuit
+    /// that has never been saved is built as it is, without asking for a name.
+    /// False if saving failed, which has been explained.
+    pub(super) fn save_before_build(&mut self) -> bool {
+        let doc = &self.active().doc;
+        doc.path().is_none() || !doc.is_dirty() || self.save(false)
+    }
+
+    /// Run as the user asked (a restart the app makes by itself, after the
+    /// circuit is rewired, saves nothing).
+    pub(super) fn run_pressed(&mut self, paused: bool) {
+        if self.save_before_build() {
+            self.start_sim_with(paused);
+        }
+    }
+
+    /// The Build button of a sketch.
+    pub(super) fn build_pressed(&mut self, ctx: &egui::Context, name: &str) {
+        if !self.save_before_build() {
+            return;
+        }
+        let circuit = self.active_mut();
+        if let Some(file) = circuit.doc.schematic().sources.get(name) {
+            circuit.code.build_sketch(ctx, name, &file.text);
+        }
+    }
+
+    /// Start the live simulation, optionally paused at time zero (for the
+    /// debugger to step from the first instruction).
+    pub(super) fn start_sim_with(&mut self, paused: bool) {
+        self.stop_sim();
+        let netlist = self.active().netlist.1.clone();
+        if netlist.has_errors() {
+            self.live_error = Some("Fix the problems listed under Checks first.".into());
+            return;
+        }
+        // Sketches that have changed are built first; the simulation starts
+        // once they all have (see `continue_run`).
+        let sketches = unbuilt_sketches(&netlist, self.firmware_dir().as_deref());
+        if !sketches.is_empty() {
+            for (name, _) in &sketches {
+                self.active_mut().code.forget_failure(name);
+            }
+            self.live_error = None;
+            self.run_after_build = Some(paused);
+            return;
+        }
+        self.bench.clear_readings();
+        let speed = self.bench.run_speed(has_mcu(&netlist));
+        self.live_speed = speed;
+        let models = self.active().doc.schematic().models.clone();
+        let firmware_dir = self.firmware_dir();
+        self.serial.clear();
+        // The firmware file is read again for every run, so the debugger
+        // lists what this run will execute.
+        self.debugger.load(&netlist, firmware_dir.as_deref());
+        self.debug_loaded = Some(self.active().netlist.0);
+        let debug = self.debugger.setup(&netlist, paused);
+        match LiveSim::start_debug(
+            netlist,
+            models,
+            self.bench.max_step(),
+            speed,
+            firmware_dir,
+            debug,
+        ) {
+            Ok(live) => {
+                self.debugger.sim_started();
+                self.led_meter = LedMeter::new(&live.netlist);
+                self.live = Some(live);
+                self.live_generation = self.active().doc.generation();
+                self.live_error = None;
+                self.live_time = 0.0;
+                self.live_keeping_up = 1.0;
+            }
+            Err(e) => self.live_error = Some(e),
+        }
+    }
+
+    /// Tell a running simulation when the speed to run at changes: another
+    /// choice, another time base, or an instrument opening or closing.
+    pub(super) fn sync_speed(&mut self) {
+        let Some(live) = &mut self.live else { return };
+        let speed = self.bench.run_speed(has_mcu(&live.netlist));
+        if speed != self.live_speed {
+            live.send(Command::SetSpeed(speed));
+            self.live_speed = speed;
+        }
+    }
+
+    /// While a run waits for sketches: build the next one, start the
+    /// simulation once all are built, or give up on one that fails.
+    pub(super) fn continue_run(&mut self, ctx: &egui::Context) {
+        let Some(paused) = self.run_after_build else {
+            return;
+        };
+        let dir = self.firmware_dir();
+        let sketches = unbuilt_sketches(&self.active().netlist.1, dir.as_deref());
+        let Some((name, text)) = sketches.first() else {
+            self.start_sim_with(paused);
+            ctx.request_repaint();
+            return;
+        };
+        let code = &mut self.circuits[self.active].code;
+        if code.is_building() {
+            return;
+        }
+        let failed = sketches
+            .iter()
+            .find_map(|(name, text)| Some((name, code.build_failure(name, text)?)));
+        match failed {
+            Some((name, why)) => {
+                self.run_after_build = None;
+                self.live_error = Some(format!("Not started: {name} did not build.\n{why}"));
+                // Its tab lists the errors.
+                self.active_mut().show_source(name);
+                self.message = Some(
+                    Message::error(
+                        "The simulation was not started",
+                        format!(
+                            "“{name}” did not build. Its tab shows what is wrong: correct \
+                             it and press Run again."
+                        ),
+                    )
+                    .with_detail(why),
+                );
+            }
+            None => code.build_sketch(ctx, name, text),
+        }
+        ctx.request_repaint();
+    }
+
+    pub(super) fn stop_sim(&mut self) {
+        self.run_after_build = None;
+        self.live = None;
+        self.latest = None;
+        self.debugger.sim_stopped();
+    }
+
+    /// Run, or pause/resume a running simulation.
+    pub(super) fn toggle_run(&mut self) {
+        if self.run_after_build.is_some() {
+            return;
+        }
+        match &mut self.live {
+            None => self.run_pressed(false),
+            Some(live) if live.paused => live.send(Command::Resume),
+            Some(live) => live.send(Command::Pause),
+        }
+    }
+
+    /// Keep probe signals and node lookups in step with the schematic.
+    pub(super) fn refresh_signals(&mut self) {
+        let circuit = &mut self.circuits[self.active];
+        circuit.refresh_node_map();
+        let key = (circuit.doc.generation(), self.bench.probe_revision);
+        if self.signals.0 != key {
+            let resolved = self.bench.resolve(
+                circuit.doc.schematic(),
+                &circuit.netlist.1,
+                &circuit.node_map.1,
+            );
+            self.signals = (key, resolved);
+        }
+    }
+
+    /// Take results from the simulation thread, and pass it any edits.
+    pub(super) fn sync_live(&mut self) {
+        let Some(live) = &mut self.live else { return };
+        let events = live.poll();
+        let mut restart = false;
+        let mut error = None;
+        for event in events {
+            match event {
+                Event::Samples(samples) => {
+                    for s in samples {
+                        self.led_meter.add(&s, self.live_speed);
+                        feed(&mut self.bench, &self.signals.1, &s);
+                        self.latest = Some(s);
+                    }
+                }
+                Event::Status { time, keeping_up } => {
+                    self.live_time = time;
+                    self.live_keeping_up = keeping_up;
+                }
+                Event::Serial(bytes) => {
+                    for b in bytes {
+                        if let Some(e) = live.netlist.elements.get(b.element) {
+                            self.serial.push(&e.designator, &[b.byte]);
+                        }
+                    }
+                }
+                Event::NeedsRestart => restart = true,
+                // A breakpoint or step paused the simulation: the debugger
+                // window shows where.
+                Event::Halted { halt, snapshot } => {
+                    live.paused = true;
+                    self.debugger.on_halt(halt, snapshot, &live.mcus);
+                }
+                Event::McuState { part, snapshot } => {
+                    self.debugger.on_state(part, snapshot, &live.mcus);
+                }
+                Event::Error(e) => error = Some(e),
+            }
+        }
+        self.bench.scope.update();
+        if let Some(e) = error {
+            self.stop_sim();
+            self.live_error = Some(format!("Simulation stopped: {e}"));
+            return;
+        }
+
+        let circuit = &self.circuits[self.active];
+        let generation = circuit.doc.generation();
+        if !restart && generation != self.live_generation {
+            let new = &circuit.netlist.1;
+            if new.has_errors() {
+                self.stop_sim();
+                self.live_error =
+                    Some("Simulation stopped: the circuit now has problems (see Checks).".into());
+                return;
+            }
+            if same_structure(&live.netlist, new) {
+                // Same circuit, new values: update it in place.
+                let models = &circuit.doc.schematic().models;
+                let changed: Vec<(usize, Element)> = new
+                    .elements
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, e)| {
+                        let old = &live.netlist.elements[*i];
+                        old.kind != e.kind
+                            || e.kind
+                                .model_name()
+                                .is_some_and(|m| models.get(m) != live.models.get(m))
+                    })
+                    .map(|(i, e)| (i, e.clone()))
+                    .collect();
+                if !changed.is_empty() {
+                    live.send(Command::Update(changed, models.clone()));
+                }
+                live.netlist = new.clone();
+                live.models = models.clone();
+                self.live_generation = generation;
+            } else {
+                restart = true;
+            }
+        }
+        if restart {
+            self.start_sim();
+        }
+    }
+
+    /// Fill for the toolbar and status bar that says whether a simulation
+    /// is running (green) or paused (amber); `None` when there is none.
+    pub(super) fn run_tint(&self, ctx: &egui::Context) -> Option<Color32> {
+        let live = self.live.as_ref()?;
+        let dark = ctx.style().visuals.dark_mode;
+        Some(match (live.paused, dark) {
+            (false, true) => Color32::from_rgb(22, 78, 42),
+            (false, false) => Color32::from_rgb(196, 232, 204),
+            (true, true) => Color32::from_rgb(88, 66, 18),
+            (true, false) => Color32::from_rgb(248, 228, 184),
+        })
+    }
+
+    /// A panel frame in the run tint, or the usual one when stopped.
+    pub(super) fn run_frame(&self, ctx: &egui::Context) -> egui::Frame {
+        let frame = egui::Frame::side_top_panel(&ctx.style());
+        match self.run_tint(ctx) {
+            Some(fill) => frame.fill(fill),
+            None => frame,
+        }
+    }
+
+    pub(super) fn run_toolbar(&mut self, ctx: &egui::Context) {
+        let frame = self.run_frame(ctx);
+        let size = self.settings.bar_size.factor();
+        egui::TopBottomPanel::top("run").frame(frame).show(ctx, |ui| {
+            enlarge(ui.style_mut(), size);
+            ui.add_space(3.0);
+            // In a narrow window the rest goes on a second line.
+            ui.horizontal_wrapped(|ui| {
+                // Whole words and buttons move down; none is broken up.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                if !self.circuit_in_front() {
+                    ui.disable();
+                }
+                match &self.live {
+                    None if self.run_after_build.is_some() => {
+                        ui.spinner();
+                        ui.label("Building…");
+                        if ui
+                            .button("⏹ Stop")
+                            .on_hover_text("Do not start the simulation")
+                            .clicked()
+                        {
+                            self.stop_sim();
+                        }
+                    }
+                    None => {
+                        if ui.button("▶ Run").on_hover_text("Save the circuit and start the live simulation (Space)").clicked() {
+                            self.run_pressed(false);
+                        }
+                    }
+                    Some(live) => {
+                        let label = if live.paused { "▶ Resume" } else { "⏸ Pause" };
+                        if ui.button(label).on_hover_text("Space").clicked() {
+                            self.toggle_run();
+                        }
+                        if ui.button("⏹ Stop").clicked() {
+                            self.stop_sim();
+                        }
+                        if ui.button("↺ Restart").clicked() {
+                            self.run_pressed(false);
+                        }
+                    }
+                }
+                ui.separator();
+                ui.label("Speed");
+                self.bench.speed_combo(ui);
+                if self.live.is_some() {
+                    // Fixed-width slots: the text changes every frame, and
+                    // a label that grows or shrinks would shove everything
+                    // after it sideways.
+                    let height = ui.spacing().interact_size.y;
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(130.0 * size, height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            // The slot shrinks to its contents unless told not to.
+                            ui.set_min_size(egui::vec2(130.0 * size, height));
+                            ui.label(
+                                RichText::new(format!("t = {}", format_value(self.live_time, "s")))
+                                    .monospace(),
+                            );
+                        },
+                    );
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(96.0 * size, height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_min_size(egui::vec2(96.0 * size, height));
+                            if self.live_keeping_up < 0.95 {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "⚠ {:.0}% speed",
+                                        self.live_keeping_up * 100.0
+                                    ))
+                                    .color(Color32::from_rgb(230, 150, 40)),
+                                )
+                                .on_hover_text(format!(
+                                    "Running at {:.0}% of the chosen speed: the circuit takes longer to simulate than the speed allows. Choose a slower speed or a longer time/div.",
+                                    self.live_keeping_up * 100.0
+                                ));
+                            }
+                        },
+                    );
+                }
+                ui.separator();
+                let probing = self.active().canvas.tool == Tool::Probe;
+                if ui.selectable_label(probing, "🔌 Probe   (P)").clicked() {
+                    if probing {
+                        self.active_mut().canvas.cancel();
+                    } else {
+                        self.active_mut().canvas.tool = Tool::Probe;
+                    }
+                }
+                ui.toggle_value(&mut self.bench.show_scope, "📈 Oscilloscope");
+                ui.toggle_value(&mut self.bench.show_meter, "🔢 Multimeter");
+                ui.toggle_value(&mut self.analyses.show_fgen, "〰 Function gen");
+                if let Some(e) = self.live_error.clone() {
+                    ui.separator();
+                    let first = e.lines().next().unwrap_or_default();
+                    let short = if first.chars().count() > 70 || e.lines().count() > 1 {
+                        format!("{}…", first.chars().take(70).collect::<String>())
+                    } else {
+                        first.to_string()
+                    };
+                    let label = ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(format!("⚠ {short}"))
+                                    .color(Color32::from_rgb(225, 70, 70)),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text("Click for the full message")
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if label.clicked() {
+                        self.message = Some(Message::error(
+                            "The simulation could not run",
+                            first.to_string(),
+                        )
+                        .with_detail(e.lines().skip(1).collect::<Vec<_>>().join("\n")));
+                    }
+                } else if let Some(h) = &self.probe_hint {
+                    ui.separator();
+                    ui.label(RichText::new(h).color(Color32::from_rgb(230, 150, 40)));
+                }
+            });
+            ui.add_space(3.0);
+        });
+    }
+
+    /// The instruments: free-floating windows that never dock.
+    pub(super) fn instrument_windows(&mut self, ctx: &egui::Context) {
+        let probing = self.active().canvas.tool == Tool::Probe;
+        let circuit = &mut self.circuits[self.active];
+        let s = circuit.doc.schematic();
+        let netlist = &circuit.netlist.1;
+        let map = &circuit.node_map.1;
+        let mut probe_clicked = false;
+        if self.bench.show_scope {
+            let (timebase_changed, clicked) =
+                self.bench.scope_window(ctx, s, netlist, map, probing);
+            probe_clicked |= clicked;
+            if timebase_changed && let Some(live) = &mut self.live {
+                live.send(Command::SetMaxStep(self.bench.max_step()));
+            }
+        }
+        if self.bench.show_meter {
+            let running = self.live.is_some();
+            probe_clicked |= self
+                .bench
+                .meter_window(ctx, s, netlist, map, probing, running);
+        }
+        let inputs = Inputs {
+            doc: &mut circuit.doc,
+            netlist: &circuit.netlist.1,
+            map: &circuit.node_map.1,
+            bench: &mut self.bench,
+            probing,
+        };
+        probe_clicked |= self.analyses.show(ctx, inputs);
+        if self.bench.show_logic {
+            let s = circuit.doc.schematic();
+            probe_clicked |=
+                self.bench
+                    .logic_window(ctx, s, &circuit.netlist.1, &circuit.node_map.1, probing);
+        }
+        self.serial.window(ctx);
+        if probe_clicked {
+            circuit.canvas.tool = Tool::Probe;
+        }
+
+        // The debugger lists the firmware of the circuit as it is now.
+        if (self.debugger.show || !circuit.doc.schematic().sources.is_empty())
+            && self.debug_loaded != Some(circuit.netlist.0)
+        {
+            let dir = circuit.firmware_dir();
+            self.debugger.load(&circuit.netlist.1, dir.as_deref());
+            self.debug_loaded = Some(circuit.netlist.0);
+        }
+        if self.debugger.window(ctx, &mut self.live) == DebugAction::StartPaused {
+            self.run_pressed(true);
+        }
+    }
+
+    /// What the open instruments show, for the assistant: the oscilloscope's
+    /// channels, the multimeter, and the stopped microcontroller.
+    pub(super) fn instrument_sections(&self) -> Vec<(String, Vec<String>)> {
+        let mut out = Vec::new();
+        let (s, netlist, map) = (
+            self.active().doc.schematic(),
+            &self.active().netlist.1,
+            &self.active().node_map.1,
+        );
+        if self.bench.show_scope {
+            let mut lines = Vec::new();
+            for (i, channel) in self.bench.scope.channels.iter().enumerate() {
+                let (Some(point), true) = (self.bench.scope_probes[i], channel.enabled) else {
+                    continue;
+                };
+                // The captured screen of the oscilloscope.
+                let Some(sweep) = self.bench.scope.sweep() else {
+                    continue;
+                };
+                let Some(stats) = sweep.stats(i) else {
+                    continue;
+                };
+                let net = match map.node_at(s, netlist, point) {
+                    Some(n) if n.is_ground() => "0 (ground)".to_string(),
+                    Some(n) => netlist.nodes[n.0].name.clone(),
+                    None => "(not on a net)".to_string(),
+                };
+                let frequency = sweep
+                    .frequency(i)
+                    .map(|f| format!(", frequency {}", format_value(f, "Hz")))
+                    .unwrap_or_default();
+                lines.push(format!(
+                    "Channel {} on net {net}: min {}, max {}, mean {}, rms {}{frequency}",
+                    i + 1,
+                    format_value(stats.min, "V"),
+                    format_value(stats.max, "V"),
+                    format_value(stats.mean, "V"),
+                    format_value(stats.rms, "V"),
+                ));
+            }
+            if !lines.is_empty() {
+                out.push((
+                    format!(
+                        "Oscilloscope ({} per division, measured over the screen)",
+                        format_value(self.bench.scope.time_per_div, "s")
+                    ),
+                    lines,
+                ));
+            }
+        }
+        if self.bench.show_meter
+            && let Some(value) = self.bench.meter.reading()
+        {
+            let mode = self.bench.meter.mode;
+            out.push((
+                "Multimeter".to_string(),
+                vec![format!(
+                    "{}: {}",
+                    mode.label(),
+                    format_value(value, mode.unit())
+                )],
+            ));
+        }
+        let paused = self.live.as_ref().is_some_and(|l| l.paused);
+        if let Some(lines) = self.debugger.summary(paused) {
+            out.push(("Microcontroller (from the debugger)".to_string(), lines));
+        }
+        out
+    }
+
+    /// Draw the dockable panels, with the open circuits in the middle.
+    pub(super) fn dock_area(&mut self, ctx: &egui::Context) {
+        // A press on a circuit's tab (as drawn last frame) may become a drag
+        // of it.
+        let pressed = ctx.input(|i| {
+            i.pointer
+                .primary_pressed()
+                .then(|| i.pointer.interact_pos())
+                .flatten()
+        });
+        if let Some(at) = pressed {
+            self.dragging_circuit = self.circuit_tab_rects.iter().any(|(_, r)| r.contains(at));
+        }
+        self.circuit_tab_rects.clear();
+        #[cfg(test)]
+        self.file_tab_rects.clear();
+        let ids = self.open_ids();
+        if dock::sync_documents(&mut self.dock, &ids) {
+            self.show_active_tab();
+        }
+        if self.circuit_open {
+            self.active_mut().sync_tabs();
+        }
+        let project_code = self.project_code();
+        let open_files: Vec<PathBuf> = (0..self.open_ids().len())
+            .filter_map(|i| self.circuits[i].doc.path().map(|p| p.to_path_buf()))
+            .collect();
+        // Why the panels about a circuit have nothing to say, if they do not.
+        let no_circuit = if !self.circuit_open {
+            Some("No circuit open")
+        } else if self.program_in_front() {
+            Some("A program file is in front, not a circuit")
+        } else {
+            None
+        };
+        let program = self.active().program_name().map(str::to_string);
+        let names: Vec<(u32, String, bool)> = self
+            .circuits
+            .iter()
+            .map(|c| (c.id, c.name(), c.doc.is_dirty()))
+            .collect();
+        let active_id = self.active().id;
+        let running = self.live.is_some();
+        let lights = Lights {
+            logic: self.lit_leds(),
+            leds: self.led_currents(),
+        };
+        let markers = self.bench.markers(self.active().doc.schematic());
+        let title = self.active().name();
+        let generation = self.active().doc.generation();
+        let live_is_current = running && self.live_generation == generation;
+        let sections = if dock::is_open(&self.dock, Pane::Assistant) {
+            self.instrument_sections()
+        } else {
+            Vec::new()
+        };
+        // The panels borrow the parts of the circuit one by one.
+        let OpenCircuit {
+            doc,
+            canvas,
+            properties,
+            code,
+            tabs,
+            hidden,
+            netlist,
+            node_map,
+            dc,
+            ..
+        } = &mut self.circuits[self.active];
+        let (netlist, dc) = (&netlist.1, &*dc);
+        // Live values while simulating, otherwise the DC point.
+        let live_tags: Vec<Annotation>;
+        let annotations: &[Annotation] = match (&self.live, &self.latest, dc) {
+            _ if !self.show_voltages => &[],
+            (Some(_), Some(sample), _) if self.live_generation == generation => {
+                live_tags = node_map
+                    .2
+                    .iter()
+                    .filter_map(|place| {
+                        sample.voltages.get(place.node.0).map(|v| Annotation {
+                            place: *place,
+                            text: format_value(*v, "V"),
+                        })
+                    })
+                    .collect();
+                &live_tags
+            }
+            (
+                None,
+                _,
+                Some(DcResults {
+                    outcome: Ok(t),
+                    generation,
+                }),
+            ) if *generation == doc.generation() => &t.annotations,
+            _ => &[],
+        };
+        let mut project_command = None;
+        let mut closing = Vec::new();
+        let mut open_settings = false;
+        let readings = || {
+            assistant_readings(
+                netlist,
+                sections.clone(),
+                &self.latest,
+                live_is_current,
+                dc,
+                generation,
+                &self.serial,
+            )
+        };
+        let mut viewer = PaneViewer {
+            project_code: &project_code,
+            open_files: &open_files,
+            no_circuit,
+            program: program.as_deref(),
+            circuits: &names,
+            active_id,
+            tabs,
+            hidden,
+            closing: &mut closing,
+            tab_rects: &mut self.circuit_tab_rects,
+            #[cfg(test)]
+            file_tab_rects: &mut self.file_tab_rects,
+            doc,
+            canvas,
+            properties,
+            code,
+            debugger: &mut self.debugger,
+            live: &mut self.live,
+            palette_search: &mut self.palette_search,
+            netlist,
+            dc,
+            latest: &self.latest,
+            readings: &readings,
+            running,
+            annotations,
+            markers: &markers,
+            lights: &lights,
+            project: self.project.as_ref(),
+            recent_projects: &self.settings.recent_projects,
+            project_panel: &mut self.project_panel,
+            project_command: &mut project_command,
+            assistant: &mut self.assistant,
+            ai: &self.settings.ai,
+            title: &title,
+            open_settings: &mut open_settings,
+            accent: ctx.style().visuals.selection,
+        };
+        // There is one active circuit, so circuits are not put side by side.
+        let splits = if self.dragging_circuit {
+            AllowedSplits::None
+        } else {
+            AllowedSplits::All
+        };
+        DockArea::new(&mut self.dock)
+            .style(egui_dock::Style::from_egui(ctx.style().as_ref()))
+            // Each tab has its own close button. One more that closes a whole
+            // group at once only invites doing it by accident.
+            .show_leaf_close_all_buttons(false)
+            .allowed_splits(splits)
+            .show(ctx, &mut viewer);
+        if ctx.input(|i| !i.pointer.any_down() && !i.pointer.any_released()) {
+            self.dragging_circuit = false;
+        }
+        // A circuit dragged elsewhere goes back; otherwise the tab the user
+        // brought to the front is the active circuit.
+        let ids = self.open_ids();
+        if dock::sync_documents(&mut self.dock, &ids) {
+            self.show_active_tab();
+        } else if let Some(index) = dock::front_circuit(&self.dock).and_then(|id| self.index_of(id))
+            && index != self.active
+        {
+            self.switch_to(index);
+            ctx.request_repaint();
+        }
+        if let Some(command) = project_command {
+            self.run_project_command(command);
+        }
+        for action in closing {
+            if self.pending.is_none() {
+                self.request(action);
+            }
+        }
+        if open_settings {
+            self.settings_dialog.open();
+        }
+        // "Edit code" on a microcontroller's source file shows its tab.
+        if let Some(name) = self.active_mut().properties.open_code.take() {
+            self.active_mut().show_source(&name);
+        }
+        if let Some(request) = self.active_mut().properties.demo.take() {
+            self.use_demo(ctx, request);
+        }
+        if let Some(name) = self.active_mut().code.take_build_request() {
+            self.build_pressed(ctx, &name);
+        }
+        if let Some((chip, language)) = self.active_mut().properties.new_file.take() {
+            self.new_source_for(chip, language);
+        }
+    }
+
+    /// Give a chip of the active circuit a new source file: ask for its name,
+    /// or, while the circuit has no folder yet, keep it in memory under the
+    /// first free one until the circuit is saved.
+    pub(super) fn new_source_for(
+        &mut self,
+        chip: dunbrec_core::ComponentId,
+        language: SourceLanguage,
+    ) {
+        let (what, base, text) = match language {
+            SourceLanguage::Cpp => (
+                project_ui::Create::Sketch,
+                "sketch",
+                crate::code_ui::STARTER_SKETCH,
+            ),
+            SourceLanguage::Asm => (
+                project_ui::Create::Assembly,
+                "main",
+                crate::code_ui::STARTER,
+            ),
+        };
+        let circuit = self.active();
+        if let Some(path) = circuit.doc.path() {
+            let designator = circuit
+                .doc
+                .schematic()
+                .component(chip)
+                .map(|c| c.designator.clone())
+                .unwrap_or_default();
+            let who = format!("{designator} in {}", circuit.name());
+            self.name_prompt = Some(project_ui::NamePrompt::source(path, chip, &who, what));
+        } else {
+            let made = self.active_mut().add_source(chip, base, language, text);
+            self.take_new_file(made);
+        }
+    }
+
+    /// Make a microcontroller its own copy of a demo program. A sketch is
+    /// built straight away, so that it can be run.
+    pub(super) fn use_demo(&mut self, ctx: &egui::Context, request: DemoRequest) {
+        let sketch = request.language == SourceLanguage::Cpp;
+        // A sketch cannot run until it is built.
+        if sketch {
+            self.stop_sim();
+        }
+        let made = self.active_mut().add_demo(request);
+        if let Some(file) = self.take_new_file(made)
+            && sketch
+        {
+            self.active_mut()
+                .code
+                .build_sketch(ctx, &file.name, &file.text);
+        }
+    }
+
+    /// List a source file just made for the active circuit in the project, or
+    /// say why there is none.
+    pub(super) fn take_new_file(&mut self, made: Result<NewFile, String>) -> Option<NewFile> {
+        let file = match made {
+            Ok(file) => file,
+            Err(e) => {
+                self.message = Some(Message::error("Could not create the file", e));
+                return None;
+            }
+        };
+        if let Some(path) = &file.path
+            && let Some(circuit) = self.active().doc.path().map(|p| p.to_path_buf())
+        {
+            self.list_in_project(&circuit, std::slice::from_ref(path));
+        }
+        Some(file)
+    }
+}

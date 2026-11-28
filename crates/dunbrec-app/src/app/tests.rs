@@ -1,0 +1,2333 @@
+use super::*;
+use crate::library::palette;
+use crate::settings::BarSize;
+
+#[test]
+fn the_j_key_picks_the_same_tool_as_the_palette_junction() {
+    let entry = palette()
+        .iter()
+        .find(|e| matches!((e.make)(), dunbrec_core::ComponentKind::Junction))
+        .expect("a junction in the palette");
+    assert_eq!(junction_tool(), place_tool(entry));
+}
+
+/// The whole app in a headless context, clicked by the labels it shows.
+struct Rig {
+    ctx: egui::Context,
+    app: DunbrecApp,
+    time: f64,
+    seen: Vec<(String, egui::Rect)>,
+}
+
+impl Rig {
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        use eframe::App as _;
+        self.time += 0.1;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        let mut input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        self.app.raw_input_hook(&self.ctx, &mut input);
+        let app = &mut self.app;
+        let mut frame = eframe::Frame::_new_kittest();
+        let out = self.ctx.run(input, |ctx| app.update(ctx, &mut frame));
+        if let Some(update) = out.platform_output.accesskit_update {
+            self.seen = update
+                .nodes
+                .iter()
+                .filter_map(|(_, n)| {
+                    let text = n.label().or_else(|| n.value())?.to_string();
+                    let b = n.bounds()?;
+                    let min = egui::pos2(b.x0 as f32, b.y0 as f32);
+                    let max = egui::pos2(b.x1 as f32, b.y1 as f32);
+                    Some((text, egui::Rect::from_min_max(min, max)))
+                })
+                .collect();
+        }
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..4 {
+            self.frame(vec![]);
+        }
+    }
+
+    /// Click the thing labelled `label`, or failing that one whose label
+    /// ends with it.
+    fn click(&mut self, label: &str) {
+        let at = self
+            .seen
+            .iter()
+            .find(|(text, _)| text == label)
+            .or_else(|| self.seen.iter().find(|(text, _)| text.ends_with(label)))
+            .unwrap_or_else(|| panic!("nothing labelled {label:?} is shown"))
+            .1
+            .center();
+        self.click_at(at, egui::PointerButton::Primary);
+    }
+
+    fn button(at: egui::Pos2, button: egui::PointerButton, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: at,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    fn click_at(&mut self, at: egui::Pos2, button: egui::PointerButton) {
+        self.frame(vec![egui::Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            self.frame(vec![Self::button(at, button, pressed)]);
+        }
+        self.settle();
+    }
+
+    fn drag(&mut self, from: egui::Pos2, to: egui::Pos2) {
+        let primary = egui::PointerButton::Primary;
+        self.frame(vec![egui::Event::PointerMoved(from)]);
+        self.frame(vec![Self::button(from, primary, true)]);
+        for i in 1..=20 {
+            let at = from + (to - from) * (i as f32 / 20.0);
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+        }
+        for _ in 0..8 {
+            self.frame(vec![egui::Event::PointerMoved(to)]);
+        }
+        self.frame(vec![Self::button(to, primary, false)]);
+        self.settle();
+    }
+
+    /// The middle of the tab of the open circuit called `name`.
+    fn circuit_tab(&self, name: &str) -> egui::Pos2 {
+        let circuit = self
+            .app
+            .circuits
+            .iter()
+            .find(|c| c.name() == name)
+            .unwrap_or_else(|| panic!("{name} is not open"));
+        self.app
+            .circuit_tab_rects
+            .iter()
+            .find(|(id, _)| *id == circuit.id)
+            .unwrap_or_else(|| panic!("{name} has no tab"))
+            .1
+            .center()
+    }
+
+    fn click_circuit(&mut self, name: &str) {
+        self.click_at(self.circuit_tab(name), egui::PointerButton::Primary);
+    }
+
+    /// The middle of a tab in the active circuit's own row.
+    fn file_tab(&self, tab: &DocTab) -> egui::Pos2 {
+        self.app
+            .file_tab_rects
+            .iter()
+            .find(|(t, _)| t == tab)
+            .unwrap_or_else(|| panic!("no tab {tab:?}"))
+            .1
+            .center()
+    }
+
+    fn active_name(&self) -> String {
+        self.app.active().name()
+    }
+
+    /// The names of the circuits that have tabs.
+    fn open_names(&self) -> Vec<String> {
+        self.app
+            .open_ids()
+            .iter()
+            .map(|&id| {
+                let i = self.app.index_of(id).unwrap();
+                assert!(dock::is_open(&self.app.dock, Pane::Circuit(id)));
+                self.app.circuits[i].name()
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn choosing_a_demo_adds_a_file_to_the_project_and_it_runs_in_real_time() {
+    let dir = std::env::temp_dir().join(format!("dunbrec-usedemo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (project, circuit) = Project::create(&dir.join("P")).unwrap();
+    let blink = examples()
+        .iter()
+        .find(|e| e.name == "Arduino blink")
+        .expect("the blink example");
+    let schematic = (blink.build)();
+    let chip = schematic
+        .components
+        .iter()
+        .find(|c| matches!(c.kind, dunbrec_core::ComponentKind::Mcu { .. }))
+        .unwrap()
+        .id;
+    dunbrec_io::dbr::save(&schematic, &circuit).unwrap();
+
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = DunbrecApp::new(&cc, None, Some(project.file.clone()));
+    app.open_path(circuit);
+    app.active_mut().canvas.selection = [Item::Component(chip)].into_iter().collect();
+    let mut rig = Rig {
+        ctx,
+        app,
+        time: 0.0,
+        seen: Vec::new(),
+    };
+    rig.settle();
+
+    rig.click("Choose…");
+    rig.click("blink (assembly)");
+    let root = project.root.clone();
+    assert!(
+        root.join("blink.asm").is_file(),
+        "written beside the circuit"
+    );
+    let app = &rig.app;
+    assert!(
+        app.project
+            .as_ref()
+            .unwrap()
+            .contains(&root.join("blink.asm"))
+    );
+    assert!(
+        app.active()
+            .is_in_front(&DocTab::Source("blink.asm".into())),
+        "shown for editing"
+    );
+    assert!(
+        app.active()
+            .doc
+            .schematic()
+            .sources
+            .contains_key("blink.asm")
+    );
+
+    // On "Auto" it runs as a board would: the light changes every half
+    // second of real time (later, on a busy machine).
+    rig.click(" Run");
+    assert!(rig.app.live.is_some(), "{:?}", rig.app.live_error);
+    assert_eq!(rig.app.live_speed, 1.0);
+    let mut states = Vec::new();
+    let started = std::time::Instant::now();
+    // Far sooner than the 12 s a change would take at four scope screens
+    // a second, unless the machine is very busy.
+    while states.len() < 3 && started.elapsed().as_secs() < 60 {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        rig.frame(vec![]);
+        let lit = rig.app.lit_leds().len();
+        if states.last() != Some(&lit) {
+            states.push(lit);
+        }
+    }
+    assert!(states.len() >= 3, "the light went on and off: {states:?}");
+    // Opening the oscilloscope slows it, and closing it speeds it up.
+    rig.app.bench.show_scope = true;
+    rig.settle();
+    assert!(rig.app.live_speed < 0.1);
+    rig.app.bench.show_scope = false;
+    rig.settle();
+    assert_eq!(rig.app.live_speed, 1.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A project in a scratch folder with "Blink" (the Arduino blink example)
+/// and "Divider" (the first example), and the app with it open.
+struct Fixture {
+    rig: Rig,
+    root: PathBuf,
+    blink: PathBuf,
+    divider: PathBuf,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn example(name: &str) -> Schematic {
+    (examples()
+        .iter()
+        .find(|e| e.name == name)
+        .unwrap_or_else(|| panic!("no example {name}"))
+        .build)()
+}
+
+fn fixture(tag: &str) -> Fixture {
+    let root = std::env::temp_dir().join(format!("dunbrec-tabs-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let (mut project, _) = Project::create(&root.join("P")).unwrap();
+    let blink = root.join("Blink.dbr");
+    let divider = root.join("Divider.dbr");
+    // Its chip runs a compiled program: no source file to begin with.
+    let mut s = example("Arduino blink");
+    for c in &mut s.components {
+        if let dunbrec_core::ComponentKind::Mcu { firmware, .. } = &mut c.kind {
+            *firmware = "blink.hex".into();
+        }
+    }
+    let image = dunbrec_mcu::programs::builtin("blink").unwrap();
+    std::fs::write(root.join("blink.hex"), dunbrec_mcu::hex::write(&image)).unwrap();
+    dunbrec_io::dbr::save(&s, &blink).unwrap();
+    dunbrec_io::dbr::save(&(examples()[0].build)(), &divider).unwrap();
+    project
+        .add_files(&[blink.clone(), divider.clone()])
+        .unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let app = DunbrecApp::new(&cc, None, Some(project.file.clone()));
+    let mut rig = Rig {
+        ctx,
+        app,
+        time: 0.0,
+        seen: Vec::new(),
+    };
+    rig.settle();
+    Fixture {
+        rig,
+        root,
+        blink,
+        divider,
+    }
+}
+
+impl Fixture {
+    fn open(&mut self, path: &std::path::Path) {
+        self.rig.app.request(Pending::OpenPath(path.to_path_buf()));
+        self.rig.settle();
+    }
+
+    fn open_both(&mut self) {
+        self.open(&self.blink.clone());
+        self.open(&self.divider.clone());
+    }
+
+    fn add_a_resistor(&mut self) {
+        self.rig.app.active_mut().doc.edit(|s| {
+            s.add_component(
+                dunbrec_core::ComponentKind::Resistor { resistance: 1e3 },
+                dunbrec_core::Point::new(60, 60),
+            )
+        });
+        self.rig.settle();
+    }
+
+    fn parts(path: &std::path::Path) -> usize {
+        dunbrec_io::dbr::load(path).unwrap().components.len()
+    }
+
+    fn chip(&self) -> dunbrec_core::ComponentId {
+        self.rig
+            .app
+            .active()
+            .doc
+            .schematic()
+            .components
+            .iter()
+            .find(|c| matches!(c.kind, dunbrec_core::ComponentKind::Mcu { .. }))
+            .expect("a microcontroller")
+            .id
+    }
+
+    /// Give the active circuit's chip its own assembly blink.
+    fn give_the_chip_a_file(&mut self) {
+        let request = DemoRequest {
+            chip: self.chip(),
+            demo: "blink",
+            language: SourceLanguage::Asm,
+        };
+        let ctx = self.rig.ctx.clone();
+        self.rig.app.use_demo(&ctx, request);
+        self.rig.settle();
+    }
+}
+
+#[test]
+fn each_open_circuit_has_a_tab_and_its_own_schematic() {
+    let mut f = fixture("two");
+    assert!(f.rig.open_names().is_empty());
+    f.open_both();
+    assert_eq!(f.rig.open_names(), ["Blink", "Divider"]);
+    assert_eq!(f.rig.active_name(), "Divider", "the one just opened");
+    let divider = f.rig.app.active().doc.schematic().clone();
+    f.rig.click_circuit("Blink");
+    assert_eq!(f.rig.active_name(), "Blink");
+    assert_ne!(f.rig.app.active().doc.schematic(), &divider);
+    assert_eq!(f.rig.app.title, "Blink — Dunbrec");
+    assert!(!f.rig.app.file_tab_rects.is_empty(), "its second row");
+    f.rig.click_circuit("Divider");
+    assert_eq!(f.rig.app.active().doc.schematic(), &divider);
+    // Opening one that is open goes to its tab.
+    f.open(&f.blink.clone());
+    assert_eq!(f.rig.open_names(), ["Blink", "Divider"]);
+    assert_eq!(f.rig.active_name(), "Blink");
+    // An example has no file, and is named after what it is.
+    f.rig.app.request(Pending::Example(0));
+    f.rig.settle();
+    assert_eq!(f.rig.active_name(), examples()[0].name);
+    assert_eq!(f.rig.open_names().len(), 3);
+}
+
+#[test]
+fn a_circuit_tab_cannot_be_dragged_out_of_the_row() {
+    let mut f = fixture("drag");
+    f.open_both();
+    let before = format!("{:?}", f.rig.app.dock.iter_all_tabs().count());
+    for to in [
+        egui::pos2(800.0, 450.0),
+        egui::pos2(1150.0, 450.0),
+        egui::pos2(60.0, 60.0),
+    ] {
+        let from = f.rig.circuit_tab("Blink");
+        f.rig.drag(from, to);
+        let central = f.rig.app.dock.find_tab(&Pane::Workspace).unwrap();
+        for id in f.rig.app.open_ids() {
+            let at = f.rig.app.dock.find_tab(&Pane::Circuit(id)).unwrap();
+            assert_eq!((at.0, at.1), (central.0, central.1), "dropped at {to:?}");
+        }
+        assert_eq!(
+            format!("{:?}", f.rig.app.dock.iter_all_tabs().count()),
+            before
+        );
+        assert_eq!(f.rig.app.dock.surfaces_count(), 1);
+    }
+}
+
+#[test]
+fn only_the_active_circuit_runs() {
+    let mut f = fixture("run");
+    f.open_both();
+    f.rig.click_circuit("Blink");
+    f.rig.click(" Run");
+    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+    // Its own tabs do not stop it.
+    let at = f.rig.file_tab(&DocTab::Schematic);
+    f.rig.click_at(at, egui::PointerButton::Primary);
+    assert!(f.rig.app.live.is_some());
+    f.rig.click_circuit("Divider");
+    assert!(f.rig.app.live.is_none(), "stopped on leaving");
+    f.rig.click_circuit("Blink");
+    assert!(f.rig.app.live.is_none(), "and stays stopped");
+}
+
+#[test]
+fn instruments_follow_the_circuit_and_copies_cross_over() {
+    let mut f = fixture("tools");
+    f.open_both();
+    f.rig.click_circuit("Blink");
+    f.rig.app.bench.show_scope = true;
+    f.rig.app.bench.scope_probes[0] = Some(dunbrec_core::Point::new(1, 2));
+    f.rig.app.active_mut().select_all();
+    f.rig.app.active_mut().copy();
+    let copied = f.rig.app.active().doc.schematic().components.len();
+    f.rig.settle();
+    f.rig.click_circuit("Divider");
+    assert!(f.rig.app.bench.show_scope, "the window stays up");
+    assert_eq!(f.rig.app.bench.scope_probes[0], None, "other probes");
+    let before = f.rig.app.active().doc.schematic().components.len();
+    f.rig.app.active_mut().paste();
+    assert_eq!(
+        f.rig.app.active().doc.schematic().components.len(),
+        before + copied
+    );
+    f.rig.app.bench.show_scope = false;
+    f.rig.settle();
+    f.rig.click_circuit("Blink");
+    assert!(!f.rig.app.bench.show_scope);
+    assert_eq!(
+        f.rig.app.bench.scope_probes[0],
+        Some(dunbrec_core::Point::new(1, 2))
+    );
+}
+
+#[test]
+fn closing_a_tab_asks_only_about_that_circuit() {
+    let mut f = fixture("close");
+    f.open_both();
+    // A saved circuit that is not in front just goes, and nothing else
+    // changes.
+    f.rig.click_circuit("Blink");
+    f.rig.click(" Run");
+    let middle = egui::PointerButton::Middle;
+    f.rig.click_at(f.rig.circuit_tab("Divider"), middle);
+    assert_eq!(f.rig.open_names(), ["Blink"]);
+    assert!(f.rig.app.pending.is_none() && f.rig.app.live.is_some());
+    // An unsaved one is brought to the front to be asked about.
+    f.open(&f.divider.clone());
+    f.add_a_resistor();
+    f.rig.click_circuit("Blink");
+    f.rig.click_at(f.rig.circuit_tab("Divider"), middle);
+    assert_eq!(f.rig.active_name(), "Divider");
+    assert!(f.rig.app.pending.is_some());
+    f.rig.click("Keep editing");
+    assert_eq!(f.rig.open_names(), ["Blink", "Divider"]);
+    f.rig.click_at(f.rig.circuit_tab("Divider"), middle);
+    f.rig.click("Discard changes");
+    assert_eq!(f.rig.open_names(), ["Blink"]);
+    // The last one leaves the central area empty.
+    f.rig.click_at(f.rig.circuit_tab("Blink"), middle);
+    assert!(f.rig.open_names().is_empty() && !f.rig.app.circuit_open);
+    assert!(dock::is_open(&f.rig.app.dock, Pane::Workspace));
+    assert_eq!(f.rig.app.title, "P — Dunbrec");
+}
+
+#[test]
+fn leaving_with_several_unsaved_circuits_asks_once_and_saves_them_all() {
+    let mut f = fixture("quit");
+    f.open_both();
+    let (blink, divider) = (Fixture::parts(&f.blink), Fixture::parts(&f.divider));
+    f.add_a_resistor();
+    f.rig.click_circuit("Blink");
+    f.add_a_resistor();
+    f.rig.app.request(Pending::Quit);
+    f.rig.settle();
+    assert!(!f.rig.app.allow_close);
+    f.rig.click("Cancel");
+    assert!(f.rig.app.pending.is_none() && !f.rig.app.allow_close);
+    f.rig.app.request(Pending::Quit);
+    f.rig.settle();
+    f.rig.click("Save all");
+    assert!(f.rig.app.allow_close);
+    assert_eq!(Fixture::parts(&f.blink), blink + 1);
+    assert_eq!(Fixture::parts(&f.divider), divider + 1);
+}
+
+#[test]
+fn closing_the_project_closes_every_circuit() {
+    let mut f = fixture("project");
+    f.open_both();
+    f.add_a_resistor();
+    let parts = Fixture::parts(&f.divider);
+    f.rig.app.request(Pending::CloseProject);
+    f.rig.settle();
+    // One unsaved circuit, so it is named.
+    f.rig.click("Discard changes");
+    assert!(f.rig.app.project.is_none() && !f.rig.app.circuit_open);
+    assert_eq!(f.rig.app.circuits.len(), 1);
+    assert_eq!(Fixture::parts(&f.divider), parts);
+}
+
+#[test]
+fn deleting_a_circuit_file_closes_its_tab() {
+    let mut f = fixture("delete");
+    f.open_both();
+    f.rig.app.delete_in_project(&f.divider.clone());
+    f.rig.settle();
+    assert_eq!(f.rig.open_names(), ["Blink"]);
+    assert!(!f.divider.exists());
+}
+
+#[test]
+fn a_source_file_has_a_named_tab_beside_its_schematic() {
+    let mut f = fixture("files");
+    f.open_both();
+    f.rig.click_circuit("Blink");
+    f.give_the_chip_a_file();
+    let file = DocTab::Source("blink.asm".into());
+    assert!(f.rig.app.active().is_in_front(&file));
+    assert_eq!(
+        source_title(f.rig.app.active().doc.schematic(), "blink.asm"),
+        "U1: blink.asm"
+    );
+    let at = f.rig.file_tab(&DocTab::Schematic);
+    f.rig.click_at(at, egui::PointerButton::Primary);
+    assert!(f.rig.app.active().is_in_front(&DocTab::Schematic));
+    let at = f.rig.file_tab(&file);
+    f.rig.click_at(at, egui::PointerButton::Primary);
+    assert!(f.rig.app.active().is_in_front(&file));
+    // Closing the file's tab keeps the file with the circuit.
+    f.rig
+        .click_at(f.rig.file_tab(&file), egui::PointerButton::Middle);
+    assert!(f.rig.app.active().tabs.find_tab(&file).is_none());
+    assert!(
+        f.rig
+            .app
+            .active()
+            .doc
+            .schematic()
+            .sources
+            .contains_key("blink.asm")
+    );
+    // The other circuit has no such tab; picking the file in the project
+    // goes to the circuit that has it.
+    f.rig.click_circuit("Divider");
+    assert!(f.rig.app.file_tab_rects.iter().all(|(t, _)| *t != file));
+    f.rig
+        .app
+        .run_project_command(project_ui::Command::OpenCircuitSource {
+            circuit: f.blink.clone(),
+            name: "blink.asm".into(),
+        });
+    f.rig.settle();
+    assert_eq!(f.rig.active_name(), "Blink");
+    assert!(f.rig.app.active().is_in_front(&file));
+}
+
+#[test]
+fn two_circuits_never_share_a_source_file() {
+    let mut f = fixture("shared");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    assert!(f.rig.app.save(false));
+    // A second circuit whose chip names the same file.
+    let copy = f.root.join("Copy.dbr");
+    std::fs::copy(&f.blink, &copy).unwrap();
+    f.rig.app.project.as_mut().unwrap().add_file(&copy).unwrap();
+    f.open(&copy);
+    assert_eq!(f.rig.open_names(), ["Blink"], "asked first");
+    f.rig.click("Cancel");
+    assert!(f.rig.app.shared_ask.is_none());
+    assert_eq!(f.rig.open_names(), ["Blink"]);
+
+    f.open(&copy);
+    f.rig.click("Make a copy");
+    assert_eq!(f.rig.open_names(), ["Blink", "Copy"]);
+    let circuit = f.rig.app.active();
+    assert!(circuit.doc.is_dirty(), "the new name is not saved yet");
+    assert!(!circuit.doc.can_undo(), "undo cannot share the file again");
+    let sources: Vec<&String> = circuit.doc.schematic().sources.keys().collect();
+    assert_eq!(sources, ["blink2.asm"]);
+    assert_eq!(
+        source_title(circuit.doc.schematic(), "blink2.asm"),
+        "U1: blink2.asm"
+    );
+    let new = f.root.join("blink2.asm");
+    assert!(new.is_file());
+    assert!(f.rig.app.project.as_ref().unwrap().contains(&new));
+    // Once saved, the circuit opens again without a question.
+    assert!(f.rig.app.save(false));
+    assert!(!f.rig.app.active().doc.is_dirty());
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    f.open(&copy);
+    assert!(f.rig.app.shared_ask.is_none());
+    assert_eq!(f.rig.open_names(), ["Blink", "Copy"]);
+}
+
+/// Draw frames until the run that is waiting has started or given up.
+fn wait_for_the_build(rig: &mut Rig) {
+    let started = std::time::Instant::now();
+    while rig.app.run_after_build.is_some() {
+        assert!(started.elapsed().as_secs() < 180, "the build never ended");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        rig.frame(vec![]);
+    }
+    rig.settle();
+}
+
+/// Runs the real Arduino tool, and does nothing on a machine without it.
+#[test]
+fn run_builds_a_changed_sketch_before_it_starts() {
+    if dunbrec_mcu::arduino::find_cli(None).is_none() {
+        eprintln!("arduino-cli not installed: skipped");
+        return;
+    }
+    let mut f = fixture("autobuild");
+    f.open(&f.blink.clone());
+    let chip = f.chip();
+    let ctx = f.rig.ctx.clone();
+    f.rig.app.use_demo(
+        &ctx,
+        DemoRequest {
+            chip,
+            demo: "blink",
+            language: SourceLanguage::Cpp,
+        },
+    );
+    f.rig.settle();
+    let set = |f: &mut Fixture, from: &str, to: &str| {
+        f.rig.app.active_mut().doc.edit(|s| {
+            let file = s.sources.get_mut("blink.ino").unwrap();
+            assert!(file.text.contains(from), "{from}");
+            file.text = file.text.replacen(from, to, 1);
+        });
+        f.rig.settle();
+    };
+    // A change, then straight to Run (a time no other test builds).
+    set(&mut f, "ON_MS = 500", "ON_MS = 137");
+    f.rig.click(" Run");
+    assert!(f.rig.app.live.is_none(), "not before it is built");
+    assert!(f.rig.app.run_after_build.is_some());
+    wait_for_the_build(&mut f.rig);
+    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+
+    // A mistake: nothing starts, and the file with it is shown.
+    f.rig.app.stop_sim();
+    set(&mut f, "digitalWrite(LED_PIN, HIGH);", "oops();");
+    let at = f.rig.file_tab(&DocTab::Schematic);
+    f.rig.click_at(at, egui::PointerButton::Primary);
+    f.rig.click(" Run");
+    wait_for_the_build(&mut f.rig);
+    assert!(f.rig.app.live.is_none());
+    let why = f.rig.app.live_error.clone().expect("said");
+    assert!(
+        why.contains("blink.ino did not build") && why.contains("oops"),
+        "{why}"
+    );
+    assert!(
+        f.rig
+            .app
+            .active()
+            .is_in_front(&DocTab::Source("blink.ino".into()))
+    );
+    assert!(f.rig.app.message.is_some());
+    f.rig.click("OK");
+
+    // Corrected, and Run again; then a run that is called off.
+    set(&mut f, "oops();", "digitalWrite(LED_PIN, HIGH);");
+    set(&mut f, "ON_MS = 137", "ON_MS = 139");
+    f.rig.click(" Run");
+    assert!(f.rig.app.run_after_build.is_some());
+    f.rig.click(" Stop");
+    assert!(f.rig.app.run_after_build.is_none() && f.rig.app.live.is_none());
+    f.rig.click(" Run");
+    wait_for_the_build(&mut f.rig);
+    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+}
+
+/// Whether some label on screen is exactly `label`.
+fn shows(f: &Fixture, label: &str) -> bool {
+    f.rig.seen.iter().any(|(text, _)| text == label)
+}
+
+fn double_click(rig: &mut Rig, label: &str) {
+    let at = rig
+        .seen
+        .iter()
+        .find(|(text, _)| text == label)
+        .unwrap_or_else(|| panic!("nothing labelled {label:?} is shown"))
+        .1
+        .center();
+    let primary = egui::PointerButton::Primary;
+    rig.frame(vec![egui::Event::PointerMoved(at)]);
+    for pressed in [true, false, true, false] {
+        rig.frame(vec![Rig::button(at, primary, pressed)]);
+    }
+    rig.settle();
+}
+
+fn firmware_of(f: &Fixture) -> String {
+    let code = f.rig.app.active().code().expect("a circuit file");
+    code.chips[0].firmware.clone()
+}
+
+fn set_firmware(f: &mut Fixture, to: &str) {
+    let chip = f.chip();
+    f.rig.app.active_mut().doc.edit(|s| {
+        if let dunbrec_core::ComponentKind::Mcu { firmware, .. } =
+            &mut s.component_mut(chip).unwrap().kind
+        {
+            *firmware = to.into();
+        }
+    });
+    f.rig.settle();
+}
+
+#[test]
+fn the_project_panel_follows_what_the_chips_run() {
+    let mut f = fixture("panel");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    // Under its circuit at once, before anything is saved.
+    assert!(shows(&f, "📝 U1: blink.asm"));
+    assert!(!shows(&f, "📝 blink.asm"));
+    // Without its chip, the file is no circuit's.
+    let chip = f.chip();
+    f.rig.app.active_mut().canvas.selection = [Item::Component(chip)].into_iter().collect();
+    f.rig.app.active_mut().delete_selection();
+    f.rig.settle();
+    assert!(shows(&f, "📝 blink.asm"), "at the bottom");
+    assert!(!shows(&f, "📝 U1: blink.asm"));
+    f.rig.app.active_mut().doc.undo();
+    f.rig.settle();
+    assert!(shows(&f, "📝 U1: blink.asm") && !shows(&f, "📝 blink.asm"));
+    // A chip pointed at a file nothing lists: listed, and given a tab.
+    std::fs::write(f.root.join("typed.asm"), "nop\n").unwrap();
+    set_firmware(&mut f, "typed.asm");
+    let project = f.rig.app.project.as_ref().unwrap();
+    assert!(project.contains(&f.root.join("typed.asm")));
+    assert!(
+        f.rig
+            .app
+            .active()
+            .doc
+            .schematic()
+            .sources
+            .contains_key("typed.asm")
+    );
+    assert!(shows(&f, "📝 U1: typed.asm"));
+    assert!(shows(&f, "📝 blink.asm"), "at the bottom again");
+    assert!(f.rig.app.shared_edit.is_none());
+    // Double-clicking a file shows its tab, from another circuit too.
+    f.open(&f.divider.clone());
+    double_click(&mut f.rig, "📝 U1: typed.asm");
+    assert_eq!(f.rig.active_name(), "Blink");
+    assert!(
+        f.rig
+            .app
+            .active()
+            .is_in_front(&DocTab::Source("typed.asm".into()))
+    );
+    // A file the disk has lost shows as such.
+    std::fs::remove_file(f.root.join("typed.asm")).unwrap();
+    f.rig.settle();
+    assert!(shows(&f, "⚠ U1: typed.asm"));
+}
+
+#[test]
+fn a_spare_file_is_given_to_the_chip_the_user_picks() {
+    let mut f = fixture("assign");
+    std::fs::write(f.root.join("spare.asm"), "nop\n").unwrap();
+    let spare = f.root.join("spare.asm");
+    f.rig
+        .app
+        .project
+        .as_mut()
+        .unwrap()
+        .add_file(&spare)
+        .unwrap();
+    f.rig.settle();
+    // No circuit is open: choosing one opens it.
+    menu_of(&mut f, "📝 spare.asm");
+    f.rig.click("Give to a chip…");
+    assert!(f.rig.app.assign_ask.is_some());
+    f.rig.click("Cancel");
+    assert!(f.rig.app.assign_ask.is_none() && !f.rig.app.circuit_open);
+    menu_of(&mut f, "📝 spare.asm");
+    f.rig.click("Give to a chip…");
+    f.rig.click("Use it");
+    assert_eq!(f.rig.open_names(), ["Blink"]);
+    assert_eq!(firmware_of(&f), "spare.asm");
+    assert!(f.rig.app.active().doc.is_dirty());
+    assert!(
+        f.rig
+            .app
+            .active()
+            .is_in_front(&DocTab::Source("spare.asm".into()))
+    );
+    assert!(shows(&f, "📝 U1: spare.asm") && !shows(&f, "📝 spare.asm"));
+    assert!(f.rig.app.shared_edit.is_none());
+}
+
+#[test]
+fn unsaved_text_moves_with_a_file_to_another_circuit() {
+    let mut f = fixture("move");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    assert!(f.rig.app.save(false));
+    // Edit it, then stop using it, without saving.
+    f.rig
+        .app
+        .active_mut()
+        .doc
+        .edit(|s| s.sources.get_mut("blink.asm").unwrap().text = "; edited\nnop\n".into());
+    set_firmware(&mut f, "blink.hex");
+    let other = f.root.join("Other.dbr");
+    dunbrec_io::dbr::save(&example("Arduino blink"), &other).unwrap();
+    f.rig
+        .app
+        .project
+        .as_mut()
+        .unwrap()
+        .add_file(&other)
+        .unwrap();
+    let chip = f.chip();
+    f.rig.app.assign(&f.root.join("blink.asm"), other, chip);
+    f.rig.settle();
+    assert_eq!(f.rig.active_name(), "Other");
+    assert_eq!(
+        f.rig.app.active().doc.schematic().sources["blink.asm"].text,
+        "; edited\nnop\n"
+    );
+    let first = &f.rig.app.circuits[0];
+    assert!(!first.doc.schematic().sources.contains_key("blink.asm"));
+}
+
+#[test]
+fn a_chip_given_another_circuits_file_is_asked_about() {
+    let mut f = fixture("steal");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    assert!(f.rig.app.save(false));
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    // The owner is closed: its file says it uses blink.asm.
+    let other = f.root.join("Other.dbr");
+    dunbrec_io::dbr::save(&example("Arduino blink"), &other).unwrap();
+    f.rig
+        .app
+        .project
+        .as_mut()
+        .unwrap()
+        .add_file(&other)
+        .unwrap();
+    f.open(&other);
+    set_firmware(&mut f, "blink.asm");
+    assert!(f.rig.app.shared_edit.is_some());
+    f.rig.click("Undo the change");
+    assert_eq!(firmware_of(&f), "blink.ino", "its own, as it opened");
+    assert!(f.rig.app.shared_edit.is_none());
+    set_firmware(&mut f, "blink.asm");
+    f.rig.click("Make a copy");
+    assert_eq!(firmware_of(&f), "blink2.asm");
+    assert!(f.root.join("blink2.asm").is_file());
+    assert!(f.rig.app.shared_edit.is_none());
+    assert!(shows(&f, "📝 U1: blink2.asm") && shows(&f, "📝 U1: blink.asm"));
+}
+
+#[test]
+fn circuits_that_already_share_a_file_can_still_open() {
+    let mut f = fixture("old-share");
+    std::fs::write(f.root.join("both.asm"), "nop\n").unwrap();
+    let mut s = example("Arduino blink");
+    for c in &mut s.components {
+        if let dunbrec_core::ComponentKind::Mcu { firmware, .. } = &mut c.kind {
+            *firmware = "both.asm".into();
+        }
+    }
+    let other = f.root.join("Other.dbr");
+    dunbrec_io::dbr::save(&s, &f.blink).unwrap();
+    dunbrec_io::dbr::save(&s, &other).unwrap();
+    let project = f.rig.app.project.as_mut().unwrap();
+    project.add_file(&other).unwrap();
+    f.rig.app.refresh_project();
+    f.rig.settle();
+    assert!(shows(&f, "📝 U1: both.asm") && !shows(&f, "⚠ U1: both.asm"));
+    f.open(&f.blink.clone());
+    assert!(f.rig.app.shared_ask.is_some());
+    f.rig.click("Open as it is");
+    assert_eq!(f.rig.open_names(), ["Blink"]);
+    assert!(!f.rig.app.active().doc.is_dirty());
+    assert!(shows(&f, "⚠ U1: both.asm"), "marked once open");
+    // The other cannot also be open without its own copy.
+    f.open(&other);
+    assert!(!shows(&f, "Open as it is"));
+    f.rig.click("Make a copy");
+    assert_eq!(f.rig.open_names(), ["Blink", "Other"]);
+    assert_eq!(firmware_of(&f), "both2.asm");
+    assert!(f.rig.app.shared_edit.is_none());
+}
+
+#[test]
+fn deleting_a_used_file_names_the_chips_that_use_it() {
+    let mut f = fixture("warn");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    f.rig
+        .app
+        .run_project_command(project_ui::Command::AskDelete(f.root.join("blink.asm")));
+    f.rig.settle();
+    assert!(shows(&f, "U1 in Blink uses blink.asm."), "{:?}", f.rig.seen);
+    f.rig.click("Cancel");
+    assert!(f.root.join("blink.asm").is_file());
+}
+
+#[test]
+fn nothing_is_reported_about_circuits_that_are_not_open() {
+    let mut f = fixture("quiet");
+    // A circuit whose chip names a file that is not there.
+    let mut s = example("Arduino blink");
+    for c in &mut s.components {
+        if let dunbrec_core::ComponentKind::Mcu { firmware, .. } = &mut c.kind {
+            *firmware = "lost.asm".into();
+        }
+    }
+    dunbrec_io::dbr::save(&s, &f.blink).unwrap();
+    f.rig.app.refresh_project();
+    f.rig.settle();
+    assert!(shows(&f, "📝 U1: lost.asm") && !shows(&f, "⚠ U1: lost.asm"));
+    // The default layout shows Checks and Values: they have no circuit.
+    assert!(shows(&f, "No circuit open"));
+    let complains = |f: &Fixture| {
+        f.rig
+            .seen
+            .iter()
+            .any(|(text, _)| text.contains("Place some parts") || text.contains("wiring problems"))
+    };
+    assert!(!complains(&f), "{:?}", f.rig.seen);
+    // Opening it says what is wrong.
+    f.open(&f.blink.clone());
+    assert!(f.rig.app.message.is_some());
+    f.rig.click("OK");
+    assert!(shows(&f, "⚠ U1: lost.asm"));
+    assert!(!shows(&f, "No circuit open"));
+}
+
+#[test]
+fn a_missing_file_can_be_removed_from_the_panel() {
+    let mut f = fixture("lost");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    assert!(f.rig.app.save(false));
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    std::fs::remove_file(f.root.join("blink.asm")).unwrap();
+    f.open(&f.blink.clone());
+    f.rig.click("OK");
+    let secondary = egui::PointerButton::Secondary;
+    let row = |f: &Fixture| {
+        f.rig
+            .seen
+            .iter()
+            .find(|(text, _)| text == "⚠ U1: blink.asm")
+            .expect("the missing file is shown")
+            .1
+            .center()
+    };
+    f.rig.click_at(row(&f), secondary);
+    f.rig.click("Remove from project");
+    assert!(shows(&f, "U1 in Blink uses blink.asm."), "{:?}", f.rig.seen);
+    assert!(shows(&f, "Nothing is deleted from the disk."));
+    f.rig.click("Remove");
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+    assert_eq!(firmware_of(&f), "");
+    assert!(!shows(&f, "⚠ U1: blink.asm") && !shows(&f, "📝 blink.asm"));
+    assert!(
+        !f.rig
+            .app
+            .project
+            .as_ref()
+            .unwrap()
+            .contains(&f.root.join("blink.asm"))
+    );
+    assert!(f.rig.app.active().doc.is_dirty());
+    f.rig.app.active_mut().doc.undo();
+    f.rig.settle();
+    assert_eq!(firmware_of(&f), "blink.asm");
+}
+
+#[test]
+fn deleting_a_file_leaves_no_closed_circuit_asking_for_it() {
+    let mut f = fixture("forget");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    assert!(f.rig.app.save(false));
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    f.rig.app.delete_in_project(&f.root.join("blink.asm"));
+    f.rig.settle();
+    assert!(!f.root.join("blink.asm").exists());
+    let saved = dunbrec_io::dbr::load(&f.blink).unwrap();
+    let code = project::code_of(&saved, &f.blink, &f.root);
+    assert_eq!(code.chips[0].firmware, "");
+    f.open(&f.blink.clone());
+    assert!(f.rig.app.message.is_none());
+}
+
+/// Right-click the row labelled `label`.
+fn menu_of(f: &mut Fixture, label: &str) {
+    let at = f
+        .rig
+        .seen
+        .iter()
+        .find(|(text, _)| text == label)
+        .unwrap_or_else(|| panic!("no row {label:?}: {:?}", f.rig.seen))
+        .1
+        .center();
+    f.rig.click_at(at, egui::PointerButton::Secondary);
+}
+
+/// "Blink" with its own assembly file, saved and closed.
+fn blink_with_a_file(tag: &str) -> Fixture {
+    let mut f = fixture(tag);
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    assert!(f.rig.app.save(false));
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    f.rig.settle();
+    f
+}
+
+#[test]
+fn circuits_and_source_files_have_the_same_menu() {
+    let mut f = blink_with_a_file("menus");
+    for row in ["⚡ Blink", "📝 U1: blink.asm"] {
+        menu_of(&mut f, row);
+        for item in [
+            "Open",
+            "Open file location",
+            "Rename…",
+            "Remove from project",
+            "Delete from disk…",
+        ] {
+            assert!(shows(&f, item), "{row}: {item}");
+        }
+        for gone in ["New", "Delete", "Folder…", "Add existing file…"] {
+            assert!(!shows(&f, gone), "{row}: {gone}");
+        }
+        f.rig
+            .click_at(egui::pos2(900.0, 500.0), egui::PointerButton::Primary);
+    }
+}
+
+#[test]
+fn deleting_a_circuit_deletes_its_source_files() {
+    let mut f = blink_with_a_file("delete-all");
+    // One file another circuit also uses, and one no circuit uses.
+    std::fs::write(f.root.join("spare.asm"), "nop\n").unwrap();
+    let spare = f.root.join("spare.asm");
+    f.rig
+        .app
+        .project
+        .as_mut()
+        .unwrap()
+        .add_file(&spare)
+        .unwrap();
+    f.rig.settle();
+    menu_of(&mut f, "⚡ Blink");
+    f.rig.click("Delete from disk…");
+    assert!(shows(
+        &f,
+        "Delete the circuit “Blink” and its source files?"
+    ));
+    assert!(shows(&f, "•  blink.asm"), "{:?}", f.rig.seen);
+    assert!(shows(
+        &f,
+        "They go to the Recycle Bin, so you can get them back."
+    ));
+    f.rig.click("Cancel");
+    assert!(f.blink.is_file() && f.root.join("blink.asm").is_file());
+    menu_of(&mut f, "⚡ Blink");
+    f.rig.click("Delete from disk…");
+    f.rig.click("Delete");
+    assert!(!f.blink.exists() && !f.root.join("blink.asm").exists());
+    assert!(spare.is_file(), "not the circuit's");
+    let project = f.rig.app.project.as_ref().unwrap();
+    assert!(!project.contains(&f.root.join("blink.asm")) && project.contains(&spare));
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+}
+
+#[test]
+fn a_shared_file_outlives_one_of_its_circuits() {
+    let mut f = blink_with_a_file("delete-shared");
+    let twin = f.root.join("Twin.dbr");
+    std::fs::copy(&f.blink, &twin).unwrap();
+    f.rig.app.project.as_mut().unwrap().add_file(&twin).unwrap();
+    f.rig.settle();
+    f.rig
+        .app
+        .run_project_command(project_ui::Command::AskDelete(f.blink.clone()));
+    f.rig.settle();
+    assert!(shows(&f, "Delete the circuit “Blink”?"), "{:?}", f.rig.seen);
+    assert!(shows(&f, "•  blink.asm  (Twin)"));
+    f.rig.click("Delete");
+    assert!(!f.blink.exists() && f.root.join("blink.asm").is_file());
+}
+
+#[test]
+fn removing_a_circuit_takes_its_files_out_and_leaves_the_disk_alone() {
+    let mut f = blink_with_a_file("remove-circuit");
+    menu_of(&mut f, "⚡ Blink");
+    f.rig.click("Remove from project");
+    assert!(f.rig.app.confirm_delete.is_none(), "nothing to ask");
+    let source = f.root.join("blink.asm");
+    assert!(f.blink.is_file() && source.is_file());
+    let project = f.rig.app.project.as_ref().unwrap();
+    assert!(!project.contains(&f.blink) && !project.contains(&source));
+    assert!(!shows(&f, "📝 blink.asm"));
+}
+
+#[test]
+fn a_new_file_is_made_from_the_chips_properties() {
+    let mut f = fixture("new-for-chip");
+    // A chip without a file is nothing to show in the project.
+    let under_blink = |f: &Fixture| {
+        f.rig
+            .seen
+            .iter()
+            .any(|(text, _)| text.contains("U1:") || text.contains("no program"))
+    };
+    assert!(!under_blink(&f), "{:?}", f.rig.seen);
+    f.open(&f.blink.clone());
+    let chip = f.chip();
+    f.rig.app.active_mut().canvas.selection = [Item::Component(chip)].into_iter().collect();
+    f.rig.settle();
+    for (item, file) in [
+        ("New assembly file…", "main.asm"),
+        ("New Arduino sketch…", "sketch.ino"),
+    ] {
+        f.rig.click("Source file");
+        f.rig.click(item);
+        assert!(shows(&f, "Name of the new file for U1 in Blink:"));
+        f.rig.click("Create");
+        assert_eq!(firmware_of(&f), file);
+        assert!(f.root.join(file).is_file());
+        assert!(
+            f.rig
+                .app
+                .project
+                .as_ref()
+                .unwrap()
+                .contains(&f.root.join(file))
+        );
+        assert!(f.rig.app.active().is_in_front(&DocTab::Source(file.into())));
+        assert!(shows(&f, &format!("📝 U1: {file}")));
+        assert!(f.rig.app.shared_edit.is_none() && f.rig.app.message.is_none());
+    }
+    // Removing the file leaves just the circuit.
+    menu_of(&mut f, "📝 U1: sketch.ino");
+    f.rig.click("Remove from project");
+    f.rig.click("Remove");
+    assert!(!under_blink(&f), "{:?}", f.rig.seen);
+    assert!(shows(&f, "📝 main.asm") && !shows(&f, "📝 sketch.ino"));
+    assert_eq!(firmware_of(&f), "");
+    assert!(f.root.join("sketch.ino").is_file());
+    // A circuit with no file yet keeps the new one until it is saved.
+    f.rig.app.request(Pending::Example(8));
+    f.rig.settle();
+    let chip = f.chip();
+    f.rig.app.new_source_for(chip, SourceLanguage::Asm);
+    assert!(f.rig.app.name_prompt.is_none());
+    assert!(
+        f.rig
+            .app
+            .active()
+            .doc
+            .schematic()
+            .sources
+            .contains_key("main.asm")
+    );
+}
+
+fn ctrl_tab(rig: &mut Rig, shift: bool) {
+    let modifiers = Modifiers {
+        ctrl: true,
+        command: true,
+        shift,
+        ..Default::default()
+    };
+    for pressed in [true, false] {
+        rig.frame(vec![egui::Event::Key {
+            key: Key::Tab,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        }]);
+    }
+    rig.settle();
+}
+
+/// "Blink", "Divider" and an example, in that order, the last in front.
+fn three_open(tag: &str) -> (Fixture, String) {
+    let mut f = fixture(tag);
+    f.open_both();
+    f.rig.app.request(Pending::Example(1));
+    f.rig.settle();
+    let third = f.rig.active_name();
+    (f, third)
+}
+
+#[test]
+fn ctrl_tab_goes_round_the_circuits_in_tab_order() {
+    let (mut f, third) = three_open("cycle");
+    ctrl_tab(&mut f.rig, false);
+    assert_eq!(f.rig.active_name(), "Blink", "round from the last");
+    ctrl_tab(&mut f.rig, false);
+    assert_eq!(f.rig.active_name(), "Divider");
+    ctrl_tab(&mut f.rig, true);
+    ctrl_tab(&mut f.rig, true);
+    assert_eq!(f.rig.active_name(), third, "and back round");
+    // The order is the tabs', wherever they have been dragged.
+    let from = f.rig.circuit_tab(&third);
+    let to = f.rig.circuit_tab("Blink") - egui::vec2(20.0, 0.0);
+    f.rig.drag(from, to);
+    assert_eq!(
+        dock::circuit_order(&f.rig.app.dock)[0],
+        f.rig.app.active().id
+    );
+    ctrl_tab(&mut f.rig, false);
+    assert_eq!(f.rig.active_name(), "Blink");
+}
+
+#[test]
+fn ctrl_tab_leaves_the_text_alone_stops_the_run_and_waits_for_questions() {
+    let mut f = fixture("cycle-typing");
+    f.open_both();
+    f.rig.click_circuit("Blink");
+    f.give_the_chip_a_file();
+    let text = f.rig.app.active().doc.schematic().sources["blink.asm"]
+        .text
+        .clone();
+    // Put the cursor in the source file.
+    f.rig
+        .click_at(egui::pos2(700.0, 400.0), egui::PointerButton::Primary);
+    assert!(f.rig.ctx.wants_keyboard_input(), "typing");
+    ctrl_tab(&mut f.rig, false);
+    assert_eq!(f.rig.active_name(), "Divider");
+    ctrl_tab(&mut f.rig, false);
+    assert_eq!(
+        f.rig.app.active().doc.schematic().sources["blink.asm"].text,
+        text
+    );
+    f.rig.click(" Run");
+    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+    ctrl_tab(&mut f.rig, false);
+    assert!(f.rig.app.live.is_none());
+    // Not while a question is up.
+    f.add_a_resistor();
+    f.rig.app.request(Pending::Quit);
+    f.rig.settle();
+    let before = f.rig.active_name();
+    ctrl_tab(&mut f.rig, false);
+    assert_eq!(f.rig.active_name(), before);
+}
+
+#[test]
+fn the_window_menu_lists_the_circuits_and_goes_to_them() {
+    let (mut f, third) = three_open("window");
+    f.rig.click("Window");
+    for item in [
+        "Next circuit   Ctrl+Tab",
+        "Previous circuit   Ctrl+Shift+Tab",
+        "Close all but this one",
+        "Close all circuits",
+        "Blink",
+        "Divider",
+    ] {
+        assert!(shows(&f, item), "{item}: {:?}", f.rig.seen);
+    }
+    assert!(shows(&f, &third));
+    f.rig.click("Divider");
+    assert_eq!(f.rig.active_name(), "Divider");
+    f.rig.click("Window");
+    f.rig.click("Close all but this one");
+    assert_eq!(f.rig.open_names(), ["Divider"]);
+    f.rig.click("Window");
+    f.rig.click("Close all circuits");
+    assert!(f.rig.open_names().is_empty());
+    f.rig.click("Window");
+    assert!(shows(&f, "No circuit open"));
+}
+
+#[test]
+fn a_tab_menu_closes_the_others_or_all_asking_once() {
+    let (mut f, third) = three_open("tab-menu");
+    let secondary = egui::PointerButton::Secondary;
+    // Two unsaved circuits; keeping one of them asks only about the other.
+    f.rig.click_circuit("Blink");
+    f.add_a_resistor();
+    f.rig.click_circuit("Divider");
+    f.add_a_resistor();
+    let at = f.rig.circuit_tab("Divider");
+    f.rig.click_at(at, secondary);
+    f.rig.click("Close all but this one");
+    assert!(shows(
+        &f,
+        "“Blink” has unsaved changes. Keep editing or discard those changes?"
+    ));
+    f.rig.click("Keep editing");
+    assert_eq!(f.rig.open_names().len(), 3);
+    // Closing all asks about both together.
+    let at = f.rig.circuit_tab(&third);
+    f.rig.click_at(at, secondary);
+    f.rig.click("Close all");
+    assert!(shows(&f, "These circuits have unsaved changes:"));
+    f.rig.click("Cancel");
+    assert_eq!(f.rig.open_names().len(), 3);
+    let blink = Fixture::parts(&f.blink);
+    let at = f.rig.circuit_tab(&third);
+    f.rig.click_at(at, secondary);
+    f.rig.click("Close all");
+    f.rig.click("Save all");
+    assert!(f.rig.open_names().is_empty() && !f.rig.app.circuit_open);
+    assert_eq!(Fixture::parts(&f.blink), blink + 1);
+}
+
+/// What the bar along the bottom shows in a window `width` wide: each
+/// text and where it starts and ends.
+fn bottom_bar(app: &DunbrecApp, width: f32) -> Vec<(String, f64, f64)> {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut shown = Vec::new();
+    for _ in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width, 600.0),
+            )),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| app.status_bar(ctx));
+        if let Some(update) = out.platform_output.accesskit_update {
+            shown = update
+                .nodes
+                .iter()
+                // Not the runs of text inside each label, which are
+                // placed as if every line began at its left edge.
+                .filter(|(_, n)| n.role() != egui::accesskit::Role::TextRun)
+                .filter_map(|(_, n)| {
+                    let text = n.label().or_else(|| n.value())?.to_string();
+                    let b = n.bounds()?;
+                    Some((text, b.x0, b.x1))
+                })
+                .collect();
+        }
+    }
+    shown
+}
+
+#[test]
+fn the_bottom_bar_says_only_what_helps() {
+    let mut f = fixture("status");
+    assert!(bottom_bar(&f.rig.app, 1000.0).is_empty(), "no circuit");
+    f.open(&f.blink.clone());
+    let selecting = bottom_bar(&f.rig.app, 1000.0);
+    assert_eq!(selecting.len(), 1, "{selecting:?}");
+    assert_eq!(selecting[0].0, "100%");
+    f.rig.app.active_mut().canvas.tool = Tool::Wire;
+    for width in [300.0, 1000.0] {
+        let shown = bottom_bar(&f.rig.app, width);
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        let of = |start: &str| {
+            shown
+                .iter()
+                .find(|(text, ..)| text.starts_with(start))
+                .unwrap_or_else(|| panic!("no {start:?} at {width}: {shown:?}"))
+        };
+        let (hint, zoom) = (of("Wire: click to start"), of("100%"));
+        assert!(hint.2 <= zoom.1, "{width}: {shown:?}");
+        assert!(zoom.2 <= f64::from(width), "{width}: {shown:?}");
+    }
+}
+
+#[test]
+fn the_toolbar_is_large_and_all_of_it_fits_a_narrow_window() {
+    // At the middle size, which is what a new user gets.
+    let mut f = fixture("toolbar");
+    f.open(&f.blink.clone());
+    for width in [640.0_f32, 1600.0] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shown: Vec<(String, egui::accesskit::Rect)> = Vec::new();
+        for _ in 0..4 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 600.0),
+                )),
+                ..Default::default()
+            };
+            let app = &mut f.rig.app;
+            let out = ctx.run(input, |ctx| app.run_toolbar(ctx));
+            if let Some(update) = out.platform_output.accesskit_update {
+                shown = update
+                    .nodes
+                    .iter()
+                    .filter(|(_, n)| n.role() != egui::accesskit::Role::TextRun)
+                    .filter_map(|(_, n)| {
+                        let text = n.label().or_else(|| n.value())?.to_string();
+                        Some((text, n.bounds()?))
+                    })
+                    .collect();
+            }
+        }
+        let of = |end: &str| {
+            shown
+                .iter()
+                .find(|(text, _)| text.ends_with(end))
+                .unwrap_or_else(|| panic!("no {end:?} at {width}: {shown:?}"))
+                .1
+        };
+        let run = of(" Run");
+        assert!(run.y1 - run.y0 >= 24.0, "{run:?}");
+        for end in [
+            " Run",
+            "Speed",
+            "Oscilloscope",
+            "Multimeter",
+            "Function gen",
+        ] {
+            let r = of(end);
+            assert!(
+                r.x0 >= 0.0 && r.x1 <= f64::from(width),
+                "{width}: {end} {r:?}"
+            );
+        }
+        // One line when there is room, more when there is not.
+        let wrapped = of("Function gen").y0 > run.y1;
+        assert_eq!(wrapped, width < 1000.0, "{width}: {shown:?}");
+    }
+}
+
+/// How tall the thing labelled exactly or lastly `label` is drawn.
+fn height_of(rig: &Rig, label: &str) -> f32 {
+    rig.seen
+        .iter()
+        .find(|(text, _)| text == label)
+        .or_else(|| rig.seen.iter().find(|(text, _)| text.starts_with(label)))
+        .unwrap_or_else(|| panic!("no {label:?}: {:?}", rig.seen))
+        .1
+        .height()
+}
+
+#[test]
+fn the_chosen_size_changes_the_menus_and_the_toolbar() {
+    let mut f = fixture("bar-size");
+    f.open(&f.blink.clone());
+    // The menu bar, an open menu, a menu within it, and the toolbar.
+    let heights: Vec<[f32; 4]> = BarSize::ALL
+        .into_iter()
+        .map(|size| {
+            f.rig.app.settings.bar_size = size;
+            f.rig.settle();
+            let bar = height_of(&f.rig, "File");
+            let run = f
+                .rig
+                .seen
+                .iter()
+                .find(|(text, _)| text.ends_with(" Run"))
+                .unwrap()
+                .1
+                .height();
+            f.rig.click("File");
+            let item = height_of(&f.rig, "Open…");
+            // Its label ends with the arrow that marks a menu.
+            let opener = f
+                .rig
+                .seen
+                .iter()
+                .find(|(text, _)| text.starts_with("Open recent"))
+                .unwrap_or_else(|| panic!("no recent menu: {:?}", f.rig.seen))
+                .1
+                .center();
+            f.rig.click_at(opener, egui::PointerButton::Primary);
+            let within = height_of(&f.rig, "Clear");
+            f.rig.frame(vec![egui::Event::Key {
+                key: Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+            f.rig.settle();
+            [bar, item, within, run]
+        })
+        .collect();
+    for part in 0..4 {
+        let [small, medium, large] = [heights[0][part], heights[1][part], heights[2][part]];
+        assert!(small < medium && medium < large, "{part}: {heights:?}");
+    }
+    // A menu within a menu is enlarged once, like the one it is in.
+    for [_, item, within, _] in &heights {
+        assert!((item - within).abs() < 1.0, "{heights:?}");
+    }
+}
+
+#[test]
+fn the_size_is_chosen_in_the_settings() {
+    let mut f = fixture("bar-setting");
+    f.rig.app.settings_dialog.open();
+    f.rig.settle();
+    assert!(shows(&f, "Menu and toolbar size"));
+    f.rig.click("Medium");
+    f.rig.click("Large");
+    assert_eq!(f.rig.app.settings.bar_size, BarSize::Large);
+}
+
+#[test]
+fn another_model_clears_every_circuits_conversation_when_settings_close() {
+    let mut f = fixture("model");
+    f.open_both();
+    f.rig.app.settings.ai.ollama_model = "one".into();
+    let ai = f.rig.app.settings.ai.clone();
+    let active = f.rig.app.active;
+    f.rig.app.assistant.pretend_asked(&ai);
+    f.rig.app.circuits[1 - active]
+        .tools
+        .assistant
+        .pretend_asked(&ai);
+    let kept = |f: &Fixture| {
+        (
+            !f.rig.app.assistant.is_empty(),
+            !f.rig.app.circuits[1 - active].tools.assistant.is_empty(),
+        )
+    };
+    f.rig.app.settings_dialog.open();
+    f.rig.app.settings.ai.ollama_model = "two".into();
+    f.rig.settle();
+    assert_eq!(kept(&f), (true, true));
+    f.rig.app.settings_dialog.open = false;
+    f.rig.settle();
+    assert_eq!(kept(&f), (false, false));
+}
+
+#[test]
+fn an_led_is_lit_by_its_current_stopped_and_running() {
+    use dunbrec_core::{ComponentKind as K, Point};
+    let mut f = fixture("led");
+    f.rig.app.request(Pending::Example(0));
+    f.rig.settle();
+    // 5 V, a resistor and a red LED, joined by labels.
+    let (mut led, mut resistor) = (None, None);
+    f.rig.app.active_mut().doc.edit(|s| {
+        *s = Default::default();
+        let supply = K::VoltageSource {
+            waveform: dunbrec_core::Waveform::Dc(5.0),
+        };
+        s.add_component(supply, Point::new(0, 0));
+        s.add_component(K::Ground, Point::new(0, 2));
+        s.add_label("A", Point::new(0, -2));
+        let r = K::Resistor { resistance: 220.0 };
+        resistor = Some(s.add_component(r, Point::new(10, 0)));
+        s.add_label("A", Point::new(8, 0));
+        s.add_label("B", Point::new(12, 0));
+        let colour = dunbrec_core::LedColour::Red;
+        led = Some(s.add_component(K::Led { colour }, Point::new(20, 0)));
+        s.add_label("B", Point::new(18, 0));
+        s.add_component(K::Ground, Point::new(22, 0));
+    });
+    f.rig.settle();
+    let led = led.unwrap();
+    let near = |i: Option<&Vec<f64>>| i.is_some_and(|i| (0.012..0.016).contains(&i[0]));
+    let stopped = f.rig.app.led_currents();
+    assert!(near(stopped.get(&led)), "{stopped:?}");
+
+    f.rig.app.run_pressed(false);
+    let started = std::time::Instant::now();
+    while f.rig.app.led_meter.currents().is_empty() {
+        assert!(started.elapsed().as_secs() < 30, "no current arrived");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        f.rig.frame(vec![]);
+    }
+    let running = f.rig.app.led_currents();
+    assert!(near(running.get(&led)), "{running:?}");
+
+    // A much smaller resistor, while it runs: too much current.
+    f.rig.app.active_mut().doc.edit(|s| {
+        s.component_mut(resistor.unwrap()).unwrap().kind = K::Resistor { resistance: 10.0 };
+    });
+    let started = std::time::Instant::now();
+    while f
+        .rig
+        .app
+        .led_currents()
+        .get(&led)
+        .is_none_or(|i| i[0] <= crate::leds::MOST_CURRENT)
+    {
+        assert!(started.elapsed().as_secs() < 30, "the change never showed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        f.rig.frame(vec![]);
+    }
+    f.rig.app.stop_sim();
+}
+
+/// Open the "Arduino blink" example, as File > Open example does.
+fn open_blink_example(f: &mut Fixture) {
+    let index = examples()
+        .iter()
+        .position(|e| e.name == "Arduino blink")
+        .unwrap();
+    f.rig.app.request(Pending::Example(index));
+    f.rig.settle();
+}
+
+#[test]
+fn a_new_chip_has_no_program_until_one_is_chosen() {
+    let chip = palette_groups("arduino")
+        .into_iter()
+        .flat_map(|(_, entries)| entries)
+        .map(|e| (e.make)())
+        .find(|k| matches!(k, dunbrec_core::ComponentKind::Mcu { .. }))
+        .unwrap();
+    assert!(matches!(
+        chip,
+        dunbrec_core::ComponentKind::Mcu { firmware, .. } if firmware.is_empty()
+    ));
+}
+
+#[test]
+fn an_example_opens_with_its_own_sketch_and_saving_it_joins_the_project() {
+    let mut f = fixture("example");
+    let root = f.rig.app.project.as_ref().unwrap().root.clone();
+    open_blink_example(&mut f);
+    let circuit = f.rig.app.active();
+    // Its chip already runs the sketch, though the circuit has no file.
+    assert!(circuit.doc.schematic().components.iter().any(|c| matches!(
+        &c.kind,
+        dunbrec_core::ComponentKind::Mcu { firmware, .. } if firmware == "blink.ino"
+    )));
+    assert!(
+        circuit.doc.schematic().sources["blink.ino"]
+            .text
+            .contains("setup")
+    );
+    assert!(
+        circuit
+            .tabs
+            .find_tab(&DocTab::Source("blink.ino".into()))
+            .is_some()
+    );
+    assert!(circuit.is_in_front(&DocTab::Schematic));
+    // Nothing has been written, and there is nothing to lose yet.
+    assert!(!circuit.doc.is_dirty() && !root.join("blink.ino").exists());
+
+    let saved = root.join("Arduino blink.dbr");
+    assert!(f.rig.app.save_to(f.rig.app.active, saved.clone()));
+    f.rig.settle();
+    let project = f.rig.app.project.as_ref().unwrap();
+    assert!(project.contains(&saved));
+    assert!(project.contains(&root.join("blink.ino")));
+    assert!(shows(&f, "📝 U1: blink.ino"), "{:?}", f.rig.seen);
+    assert!(f.rig.app.message.is_none());
+}
+
+#[test]
+fn a_second_new_sketch_never_writes_over_or_shares_the_first() {
+    let mut f = fixture("twice");
+    let root = f.rig.app.project.as_ref().unwrap().root.clone();
+    // Someone's own file is already there.
+    std::fs::write(root.join("blink.ino"), "// mine").unwrap();
+    for (name, file) in [("One", "blink2.ino"), ("Two", "blink3.ino")] {
+        open_blink_example(&mut f);
+        assert!(
+            f.rig
+                .app
+                .save_to(f.rig.app.active, root.join(format!("{name}.dbr")))
+        );
+        f.rig.settle();
+        assert_eq!(firmware_of(&f), file);
+        assert!(root.join(file).is_file());
+        assert!(
+            f.rig
+                .app
+                .active()
+                .tabs
+                .find_tab(&DocTab::Source(file.into()))
+                .is_some()
+        );
+        assert!(f.rig.app.message.is_none() && f.rig.app.shared_edit.is_none());
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.join("blink.ino")).unwrap(),
+        "// mine"
+    );
+    // Saving again keeps the name.
+    f.add_a_resistor();
+    assert!(f.rig.app.save(false));
+    assert_eq!(firmware_of(&f), "blink3.ino");
+    assert!(!root.join("blink4.ino").exists());
+}
+
+#[test]
+fn an_older_circuit_gets_its_sketch_as_an_unsaved_change() {
+    let mut f = fixture("older");
+    let old = f.root.join("Old.dbr");
+    dunbrec_io::dbr::save(&example("Arduino blink"), &old).unwrap();
+    f.open(&old);
+    assert_eq!(firmware_of(&f), "blink.ino");
+    assert!(f.rig.app.active().doc.is_dirty());
+    // Not on the disk, nor in the circuit file, until saved.
+    assert!(!f.root.join("blink.ino").exists());
+    assert!(!f.rig.app.active_mut().doc.undo(), "no step to undo");
+    assert!(f.rig.app.save(false));
+    assert!(f.root.join("blink.ino").is_file());
+    let saved = dunbrec_io::dbr::load(&old).unwrap();
+    assert_eq!(
+        project::code_of(&saved, &old, &f.root).chips[0].firmware,
+        "blink.ino"
+    );
+    // Saving elsewhere, where a different file has that name, copies the
+    // sketch under another.
+    let other = f.root.join("sub");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("blink.ino"), "// another").unwrap();
+    assert!(f.rig.app.save_to(f.rig.app.active, other.join("Old.dbr")));
+    assert_eq!(firmware_of(&f), "blink2.ino");
+    assert!(other.join("blink2.ino").is_file());
+    assert_eq!(
+        std::fs::read_to_string(other.join("blink.ino")).unwrap(),
+        "// another"
+    );
+}
+
+#[test]
+fn every_tool_but_selecting_has_a_hint() {
+    assert_eq!(tool_hint(&Tool::Select), None);
+    for tool in [Tool::Wire, Tool::Label, Tool::Probe, junction_tool()] {
+        assert!(tool_hint(&tool).is_some_and(|h| h.ends_with("Esc to stop.")));
+    }
+}
+
+fn ctrl_s(rig: &mut Rig) {
+    let modifiers = Modifiers {
+        ctrl: true,
+        command: true,
+        ..Default::default()
+    };
+    for pressed in [true, false] {
+        rig.frame(vec![egui::Event::Key {
+            key: Key::S,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        }]);
+    }
+    rig.settle();
+}
+
+/// "Blink" with its chip's program in a file, saved, that file's tab in
+/// front.
+fn typing_fixture(tag: &str) -> Fixture {
+    let mut f = fixture(tag);
+    f.open_both();
+    f.rig.click_circuit("Blink");
+    f.give_the_chip_a_file();
+    let index = f.rig.app.active;
+    assert!(f.rig.app.save_circuit(index, false));
+    f.rig.settle();
+    f
+}
+
+/// Put the cursor in the file in front, and type.
+fn type_in_the_file(f: &mut Fixture, text: &str) {
+    f.rig
+        .click_at(egui::pos2(700.0, 400.0), egui::PointerButton::Primary);
+    assert!(f.rig.ctx.wants_keyboard_input(), "typing");
+    f.rig.frame(vec![egui::Event::Text(text.into())]);
+    f.rig.settle();
+}
+
+fn blink_shown(f: &Fixture) -> String {
+    let s = f.rig.app.active().doc.schematic();
+    s.sources["blink.asm"].text.clone()
+}
+
+fn blink_on_disk(f: &Fixture) -> String {
+    std::fs::read_to_string(f.root.join("blink.asm")).unwrap()
+}
+
+#[test]
+fn ctrl_s_saves_while_typing_and_later_text_is_unsaved() {
+    let mut f = typing_fixture("save-typing");
+    type_in_the_file(&mut f, "; first");
+    ctrl_s(&mut f.rig);
+    assert!(blink_on_disk(&f).contains("; first"));
+    assert!(!f.rig.app.active().doc.is_dirty());
+    // The cursor stays, and typing goes on.
+    assert!(f.rig.ctx.wants_keyboard_input(), "still typing");
+    f.rig.frame(vec![egui::Event::Text("; second".into())]);
+    f.rig.settle();
+    assert!(f.rig.app.active().doc.is_dirty(), "not saved yet");
+    // Coming back from another window keeps it.
+    f.rig.app.refresh_project();
+    assert!(blink_shown(&f).contains("; second"), "{}", blink_shown(&f));
+    // Undo goes back to what was saved, and so to nothing unsaved.
+    assert!(f.rig.app.active_mut().doc.undo());
+    assert!(!f.rig.app.active().doc.is_dirty());
+    assert_eq!(blink_shown(&f), blink_on_disk(&f));
+    assert!(f.rig.app.active_mut().doc.redo());
+    ctrl_s(&mut f.rig);
+    assert!(blink_on_disk(&f).contains("; second"));
+    assert!(!f.rig.app.active().doc.is_dirty());
+}
+
+#[test]
+fn a_circuit_cannot_use_a_program_outside_the_project() {
+    let mut f = fixture("outside");
+    let name = format!("dunbrec-victim-{}.cpp", std::process::id());
+    let victim = f.root.parent().unwrap().join(&name);
+    std::fs::write(&victim, "// MY OWN WORK").unwrap();
+    let mut s = example("Arduino blink");
+    for c in &mut s.components {
+        if let dunbrec_core::ComponentKind::Mcu { firmware, .. } = &mut c.kind {
+            *firmware = format!("../{name}");
+        }
+    }
+    // And text planted in the circuit file for the same path.
+    s.sources.insert(
+        format!("../{name}"),
+        dunbrec_core::SourceFile {
+            language: SourceLanguage::Cpp,
+            text: "PLANTED".into(),
+        },
+    );
+    let evil = f.root.join("evil.dbr");
+    dunbrec_io::dbr::save(&s, &evil).unwrap();
+    f.open(&evil);
+    let circuit = f.rig.app.active();
+    assert!(circuit.doc.schematic().sources.is_empty(), "nothing read");
+    // Checks say why, and it cannot run.
+    assert!(circuit.netlist.1.diagnostics.iter().any(|d| matches!(
+        d,
+        dunbrec_core::Diagnostic::FirmwareRefused { remote: false, .. }
+    )));
+    assert!(f.rig.app.message.is_some(), "the user is told");
+    f.rig.app.message = None;
+    f.rig.app.run_pressed(false);
+    assert!(f.rig.app.live.is_none());
+    f.add_a_resistor();
+    ctrl_s(&mut f.rig);
+    assert!(!f.rig.app.active().doc.is_dirty(), "the circuit is saved");
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "// MY OWN WORK");
+    std::fs::remove_file(&victim).unwrap();
+}
+
+/// Another program writes the chip's file.
+fn write_elsewhere(f: &Fixture, text: &str) {
+    std::fs::write(f.root.join("blink.asm"), text).unwrap();
+}
+
+#[test]
+fn a_file_changed_only_elsewhere_is_taken_up_not_written_over() {
+    // Found by saving, with no return to the window in between.
+    let mut f = typing_fixture("outside-save");
+    f.add_a_resistor();
+    write_elsewhere(&f, "; theirs\n");
+    ctrl_s(&mut f.rig);
+    assert!(f.rig.app.overwrite_ask.is_none());
+    assert_eq!(blink_on_disk(&f), "; theirs\n");
+    assert_eq!(blink_shown(&f), "; theirs\n");
+    assert!(!f.rig.app.active().doc.is_dirty());
+
+    // Found on coming back, although the circuit has unsaved changes.
+    f.add_a_resistor();
+    write_elsewhere(&f, "; theirs again\n");
+    f.rig.app.refresh_project();
+    assert_eq!(blink_shown(&f), "; theirs again\n");
+    assert!(f.rig.app.active().doc.is_dirty());
+    // Undoing the other change does not bring the old text back.
+    assert!(f.rig.app.active_mut().doc.undo());
+    assert_eq!(blink_shown(&f), "; theirs again\n");
+    ctrl_s(&mut f.rig);
+    assert_eq!(blink_on_disk(&f), "; theirs again\n");
+}
+
+/// The chip's file changed here and elsewhere, and Ctrl+S pressed.
+fn changed_both_ways(tag: &str) -> Fixture {
+    let mut f = typing_fixture(tag);
+    type_in_the_file(&mut f, "; mine");
+    write_elsewhere(&f, "; theirs\n");
+    f.rig.app.refresh_project();
+    assert!(blink_shown(&f).contains("; mine"), "kept for now");
+    ctrl_s(&mut f.rig);
+    assert!(f.rig.app.overwrite_ask.is_some(), "asked");
+    assert_eq!(blink_on_disk(&f), "; theirs\n", "nothing written yet");
+    assert!(shows(&f, "•  blink.asm"), "{:?}", f.rig.seen);
+    f
+}
+
+#[test]
+fn a_file_changed_both_ways_is_asked_about() {
+    // Cancel loses nothing, and the next save asks again.
+    let mut f = changed_both_ways("both-cancel");
+    f.rig.click("Cancel");
+    assert!(f.rig.app.overwrite_ask.is_none());
+    assert_eq!(blink_on_disk(&f), "; theirs\n");
+    assert!(blink_shown(&f).contains("; mine"));
+    assert!(f.rig.app.active().doc.is_dirty());
+    ctrl_s(&mut f.rig);
+    assert!(f.rig.app.overwrite_ask.is_some());
+
+    let mut f = changed_both_ways("both-mine");
+    f.rig.click("Keep mine");
+    assert!(blink_on_disk(&f).contains("; mine"));
+    assert!(!f.rig.app.active().doc.is_dirty());
+
+    let mut f = changed_both_ways("both-theirs");
+    f.rig.click("Use the other");
+    assert_eq!(blink_shown(&f), "; theirs\n");
+    assert_eq!(blink_on_disk(&f), "; theirs\n");
+    assert!(!f.rig.app.active().doc.is_dirty());
+    assert!(f.rig.app.active_mut().doc.undo());
+    assert!(blink_shown(&f).contains("; mine"), "brought back");
+}
+
+#[test]
+fn a_change_made_while_the_question_is_up_is_asked_about_again() {
+    let mut f = changed_both_ways("both-again");
+    write_elsewhere(&f, "; theirs, newer\n");
+    f.rig.click("Keep mine");
+    assert!(f.rig.app.overwrite_ask.is_some());
+    assert_eq!(blink_on_disk(&f), "; theirs, newer\n");
+}
+
+#[test]
+fn what_is_not_text_is_not_written_over_unasked() {
+    let mut f = typing_fixture("both-binary");
+    f.add_a_resistor();
+    std::fs::write(f.root.join("blink.asm"), [0xff, 0xfe, 0x41, 0x00]).unwrap();
+    ctrl_s(&mut f.rig);
+    assert!(f.rig.app.overwrite_ask.is_some());
+    assert!(!shows(&f, "Use the other"));
+    assert_eq!(std::fs::read(f.root.join("blink.asm")).unwrap()[0], 0xff);
+}
+
+#[test]
+fn closing_waits_for_the_answer_and_then_goes_on() {
+    let mut f = typing_fixture("both-close");
+    type_in_the_file(&mut f, "; mine");
+    write_elsewhere(&f, "; theirs\n");
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    f.rig.settle();
+    f.rig.click("Save");
+    assert!(f.rig.app.overwrite_ask.is_some());
+    assert!(f.rig.app.index_of(id).is_some(), "still open");
+    f.rig.click("Keep mine");
+    f.rig.settle();
+    assert!(f.rig.app.index_of(id).is_none(), "closed");
+    assert!(blink_on_disk(&f).contains("; mine"));
+}
+
+#[test]
+fn renaming_a_file_keeps_what_is_known_of_it() {
+    let mut f = typing_fixture("both-rename");
+    type_in_the_file(&mut f, "; mine");
+    write_elsewhere(&f, "; theirs\n");
+    let (from, to) = (f.root.join("blink.asm"), f.root.join("flash.asm"));
+    f.rig.app.rename_in_project(&from, &to);
+    f.rig.settle();
+    let index = f.rig.app.active;
+    assert!(!f.rig.app.save_circuit(index, false));
+    assert!(f.rig.app.overwrite_ask.is_some());
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "; theirs\n");
+}
+
+/// Change the active circuit's source file `name` as typing would.
+fn type_into(f: &mut Fixture, name: &str, line: &str) {
+    f.rig.app.active_mut().doc.edit(|s| {
+        s.sources.get_mut(name).unwrap().text.push_str(line);
+    });
+    f.rig.settle();
+}
+
+#[test]
+fn run_saves_the_circuit_and_its_files_first() {
+    let mut f = fixture("save-run");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    type_into(&mut f, "blink.asm", "; typed\n");
+    assert!(f.rig.app.active().doc.is_dirty());
+    f.rig.click(" Run");
+    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+    assert!(!f.rig.app.active().doc.is_dirty());
+    let file = f.root.join("blink.asm");
+    let on_disk = || std::fs::read_to_string(&file).unwrap();
+    assert!(on_disk().ends_with("; typed\n"));
+    let saved = dunbrec_io::dbr::load(&f.blink).unwrap();
+    assert_eq!(
+        project::code_of(&saved, &f.blink, &f.root).chips[0].firmware,
+        "blink.asm"
+    );
+    // A restart the app makes by itself, for new wiring, saves nothing.
+    let parts = Fixture::parts(&f.blink);
+    f.add_a_resistor();
+    f.rig.settle();
+    assert!(f.rig.app.active().doc.is_dirty());
+    assert_eq!(Fixture::parts(&f.blink), parts);
+    // Restart is the user's doing.
+    f.rig.app.run_pressed(false);
+    f.rig.settle();
+    assert_eq!(Fixture::parts(&f.blink), parts + 1);
+}
+
+#[test]
+fn build_saves_first_even_if_the_build_then_fails() {
+    let mut f = fixture("save-build");
+    f.open(&f.blink.clone());
+    let chip = f.chip();
+    let ctx = f.rig.ctx.clone();
+    f.rig.app.use_demo(
+        &ctx,
+        DemoRequest {
+            chip,
+            demo: "blink",
+            language: SourceLanguage::Cpp,
+        },
+    );
+    // The build the demo starts has to be over for the button to work.
+    let started = std::time::Instant::now();
+    while f.rig.app.active().code.is_building() {
+        assert!(started.elapsed().as_secs() < 180, "the build never ended");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        f.rig.frame(vec![]);
+    }
+    type_into(&mut f, "blink.ino", "this is not C++\n");
+    assert!(f.rig.app.active().doc.is_dirty());
+    f.rig.click("Build");
+    assert!(!f.rig.app.active().doc.is_dirty());
+    let on_disk = std::fs::read_to_string(f.root.join("blink.ino")).unwrap();
+    assert!(on_disk.ends_with("this is not C++\n"));
+}
+
+#[test]
+fn nothing_runs_if_the_circuit_cannot_be_saved() {
+    let mut f = fixture("save-fails");
+    f.open(&f.blink.clone());
+    f.add_a_resistor();
+    let nowhere = f.root.join("no such folder").join("x.dbr");
+    f.rig.app.active_mut().doc.set_path(nowhere);
+    f.rig.app.run_pressed(false);
+    assert!(f.rig.app.live.is_none());
+    assert!(f.rig.app.message.is_some());
+}
+
+#[test]
+fn a_circuit_never_saved_runs_without_asking_for_a_name() {
+    let mut f = fixture("save-untitled");
+    f.rig.app.request(Pending::Example(0));
+    f.rig.settle();
+    f.add_a_resistor();
+    // A Save dialog here would hang the test.
+    assert!(f.rig.app.save_before_build());
+    assert!(f.rig.app.active().doc.path().is_none());
+}
+
+// --------------------------------- program files by themselves ---
+
+/// A project listing "spare.asm", which no chip runs.
+fn with_a_spare_file(tag: &str) -> Fixture {
+    let mut f = fixture(tag);
+    let spare = f.root.join("spare.asm");
+    std::fs::write(&spare, "nop\n").unwrap();
+    f.rig
+        .app
+        .project
+        .as_mut()
+        .unwrap()
+        .add_file(&spare)
+        .unwrap();
+    f.rig.settle();
+    f
+}
+
+fn spare_on_disk(f: &Fixture) -> String {
+    std::fs::read_to_string(f.root.join("spare.asm")).unwrap()
+}
+
+/// The text of the source `name` in the tab in front.
+fn text_of(f: &Fixture, name: &str) -> String {
+    f.rig.app.active().doc.schematic().sources[name]
+        .text
+        .clone()
+}
+
+/// The spare file open in its own tab, with "; mine" typed into it.
+fn typing_in_a_spare_file(tag: &str) -> Fixture {
+    let mut f = with_a_spare_file(tag);
+    double_click(&mut f.rig, "📝 spare.asm");
+    type_in_the_file(&mut f, "; mine");
+    f
+}
+
+#[test]
+fn a_spare_file_opens_in_a_tab_of_its_own_and_is_saved() {
+    let mut f = with_a_spare_file("spare-open");
+    double_click(&mut f.rig, "📝 spare.asm");
+    assert_eq!(f.rig.open_names(), ["spare.asm"]);
+    assert!(f.rig.app.assign_ask.is_none() && f.rig.app.message.is_none());
+    assert_eq!(f.rig.app.title, "spare.asm — Dunbrec");
+    assert!(shows(&f, "A program file is in front, not a circuit"));
+    // Opening it again goes to the same tab.
+    double_click(&mut f.rig, "📝 spare.asm");
+    assert_eq!(f.rig.open_names(), ["spare.asm"]);
+    type_in_the_file(&mut f, "; mine");
+    assert_eq!(f.rig.app.title, "spare.asm • — Dunbrec");
+    assert_eq!(spare_on_disk(&f), "nop\n");
+    ctrl_s(&mut f.rig);
+    assert!(!f.rig.app.active().doc.is_dirty());
+    assert_eq!(f.rig.app.title, "spare.asm — Dunbrec");
+    // The file holds the text, not a circuit, and is not a recent one.
+    assert_eq!(spare_on_disk(&f), text_of(&f, "spare.asm"));
+    assert!(spare_on_disk(&f).contains("; mine"));
+    let spare = f.root.join("spare.asm");
+    assert!(!f.rig.app.settings.recent.contains(&spare));
+    assert!(shows(&f, "📝 spare.asm"), "still spare");
+}
+
+#[test]
+fn a_circuits_commands_leave_a_program_file_alone() {
+    let mut f = with_a_spare_file("spare-commands");
+    double_click(&mut f.rig, "📝 spare.asm");
+    f.rig.click("▶ Run");
+    assert!(f.rig.app.live.is_none() && f.rig.app.run_after_build.is_none());
+    // "Save as" saves it where it is: a dialog here would hang.
+    type_in_the_file(&mut f, "; mine");
+    let index = f.rig.app.active;
+    assert!(f.rig.app.save_circuit(index, true));
+    assert!(spare_on_disk(&f).contains("; mine"));
+}
+
+#[test]
+fn closing_a_changed_program_file_asks() {
+    let mut f = typing_in_a_spare_file("spare-close");
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    f.rig.settle();
+    assert!(f.rig.app.pending.is_some());
+    f.rig.click("Save");
+    assert!(f.rig.open_names().is_empty());
+    assert!(spare_on_disk(&f).contains("; mine"));
+
+    let mut f = typing_in_a_spare_file("spare-discard");
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    f.rig.settle();
+    f.rig.click("Discard changes");
+    assert!(f.rig.open_names().is_empty());
+    assert_eq!(spare_on_disk(&f), "nop\n");
+}
+
+#[test]
+fn a_program_file_changed_both_ways_is_asked_about() {
+    let mut f = typing_in_a_spare_file("spare-both");
+    std::fs::write(f.root.join("spare.asm"), "; theirs\n").unwrap();
+    f.rig.app.refresh_project();
+    ctrl_s(&mut f.rig);
+    assert!(f.rig.app.overwrite_ask.is_some());
+    f.rig.click("Use the other");
+    assert_eq!(text_of(&f, "spare.asm"), "; theirs\n");
+    assert!(f.rig.app.active_mut().doc.undo());
+    assert!(text_of(&f, "spare.asm").contains("; mine"));
+}
+
+#[test]
+fn giving_a_program_file_to_a_chip_moves_it_with_unsaved_text() {
+    let mut f = typing_in_a_spare_file("spare-give");
+    menu_of(&mut f, "📝 spare.asm");
+    f.rig.click("Give to a chip…");
+    f.rig.click("Use it");
+    assert_eq!(f.rig.open_names(), ["Blink"]);
+    assert_eq!(firmware_of(&f), "spare.asm");
+    assert!(text_of(&f, "spare.asm").contains("; mine"));
+    assert!(f.rig.app.active().doc.is_dirty());
+    assert!(f.rig.app.active().changed_both_ways().is_empty());
+}
+
+#[test]
+fn a_circuit_that_comes_to_use_an_open_program_file_takes_it() {
+    let mut f = typing_in_a_spare_file("spare-gather");
+    f.open(&f.blink.clone());
+    assert_eq!(f.rig.open_names(), ["spare.asm", "Blink"]);
+    // Its chip is set to the file by hand.
+    set_firmware(&mut f, "spare.asm");
+    assert_eq!(f.rig.open_names(), ["Blink"]);
+    assert!(text_of(&f, "spare.asm").contains("; mine"));
+    assert!(f.rig.app.shared_edit.is_none());
+    ctrl_s(&mut f.rig);
+    assert!(f.rig.app.overwrite_ask.is_none());
+    assert!(spare_on_disk(&f).contains("; mine"));
+}
+
+#[test]
+fn a_spare_file_a_circuit_still_has_is_shown_there() {
+    let mut f = fixture("spare-held");
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    assert!(f.rig.app.save(false));
+    set_firmware(&mut f, "blink.hex");
+    f.open(&f.divider.clone());
+    double_click(&mut f.rig, "📝 blink.asm");
+    assert_eq!(f.rig.open_names(), ["Blink", "Divider"]);
+    assert_eq!(f.rig.active_name(), "Blink");
+    assert!(
+        f.rig
+            .app
+            .active()
+            .is_in_front(&DocTab::Source("blink.asm".into()))
+    );
+}
+
+#[test]
+fn renaming_an_open_program_file_keeps_its_unsaved_text() {
+    let mut f = typing_in_a_spare_file("spare-rename");
+    let (spare, flash) = (f.root.join("spare.asm"), f.root.join("flash.ino"));
+    // Not to a name that is no program's, which could not be saved.
+    f.rig
+        .app
+        .rename_in_project(&spare, &f.root.join("notes.txt"));
+    assert!(f.rig.app.message.take().is_some());
+    assert!(spare.is_file());
+    f.rig.app.rename_in_project(&spare, &flash);
+    f.rig.settle();
+    assert_eq!(f.rig.open_names(), ["flash.ino"]);
+    let file = &f.rig.app.active().doc.schematic().sources["flash.ino"];
+    assert_eq!(file.language, SourceLanguage::Cpp);
+    assert!(file.text.contains("; mine"));
+    // Undo brings back the text, never the old name.
+    assert!(f.rig.app.active_mut().doc.undo());
+    assert!(f.rig.app.active_mut().doc.redo());
+    ctrl_s(&mut f.rig);
+    assert!(!spare.exists());
+    assert!(std::fs::read_to_string(&flash).unwrap().contains("; mine"));
+}
+
+#[test]
+fn deleting_an_open_program_file_asks_and_closes_it() {
+    let mut f = typing_in_a_spare_file("spare-delete");
+    let spare = f.root.join("spare.asm");
+    f.rig
+        .app
+        .run_project_command(project_ui::Command::AskDelete(spare.clone()));
+    f.rig.settle();
+    f.rig.click("Discard changes");
+    f.rig.click("Delete");
+    assert!(!spare.exists());
+    assert!(f.rig.open_names().is_empty());
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+}
+
+#[test]
+fn a_refused_export_says_why() {
+    let mut f = fixture("export");
+    let out = f.root.join("out.cir");
+    // A microcontroller has no SPICE form, though nothing is wrong.
+    f.open(&f.blink.clone());
+    f.rig.app.export_to(&out);
+    f.rig.settle();
+    assert!(!out.exists());
+    assert!(
+        f.rig
+            .seen
+            .iter()
+            .any(|(text, _)| text.ends_with("This circuit has: U1, LED1.")),
+        "{:?}",
+        f.rig.seen
+    );
+    f.rig.click("OK");
+    f.open(&f.divider.clone());
+    f.rig.app.export_to(&out);
+    assert!(f.rig.app.message.is_none());
+    assert!(out.is_file());
+}
+
+#[test]
+fn failures_with_files_are_reported() {
+    // A chip given a file that is not text.
+    let mut f = fixture("unread-source");
+    std::fs::write(f.root.join("odd.asm"), [0xff, 0xfe, 0x41]).unwrap();
+    f.open(&f.blink.clone());
+    set_firmware(&mut f, "odd.asm");
+    assert!(f.rig.app.message.is_some());
+
+    // A rename while another circuit cannot be read.
+    let mut f = blink_with_a_file("unread-circuit");
+    std::fs::write(&f.divider, "damaged").unwrap();
+    let (from, to) = (f.root.join("blink.asm"), f.root.join("flash.asm"));
+    f.rig.app.rename_in_project(&from, &to);
+    f.rig.settle();
+    assert!(to.is_file());
+    assert!(shows(&f, "Renamed, but not everywhere"), "{:?}", f.rig.seen);
+    let saved = dunbrec_io::dbr::load(&f.blink).unwrap();
+    let code = project::code_of(&saved, &f.blink, &f.root);
+    assert_eq!(code.chips[0].firmware, "flash.asm", "the rest follow");
+}
+
+#[test]
+fn the_j_key_is_listed_in_the_shortcuts() {
+    assert!(SHORTCUTS.iter().any(|(key, _)| *key == "J"));
+}
