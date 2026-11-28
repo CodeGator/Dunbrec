@@ -16,7 +16,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 Write-Host "Building release executable..."
-cargo build --release -p dunbrec-app
+cargo build --release --locked -p dunbrec-app
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 
 # Version from the workspace manifest (MSI versions are major.minor.patch).

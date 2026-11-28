@@ -1,6 +1,7 @@
 # Builds Dunbrec's Windows installer and drafts a GitHub Release.
 #
-# Every push to the `release` branch builds the MSI and a portable zip, then creates or updates a
+# Every push to the `release` branch runs the checks (formatting, clippy and the tests) and, if they
+# pass, builds the MSI and a portable zip, then creates or updates a
 # DRAFT release "Dunbrec v<version>" tagged v<version>, with SHA256SUMS.txt and notes generated
 # from the merged PRs. Nobody sees a draft until it is published by hand. The version comes from
 # [workspace.package] in Cargo.toml. Windows x64 only; the MSI is not code-signed.
@@ -58,11 +59,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: stable
+          # One named version, so a release is built with what was tested. Raise it on purpose.
+          toolchain: "1.99.1"
           targets: x86_64-pc-windows-msvc
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: release-windows-x64
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked --workspace
       - name: Install WiX
         shell: pwsh
         run: |
