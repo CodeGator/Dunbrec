@@ -18,6 +18,14 @@ use thiserror::Error;
 
 use crate::layout::{Part, layout};
 
+/// The most parts an import makes: far more than can usefully be drawn.
+const MAX_PARTS: usize = 5000;
+
+/// The most lines read in expanding subcircuits, all instances together. This
+/// stops subcircuits that call each other many times over but make few parts,
+/// or none.
+const MAX_EXPANDED_LINES: usize = 100_000;
+
 #[derive(Debug, Clone, PartialEq, Error)]
 #[error("line {line}: {message}")]
 pub struct SpiceError {
@@ -136,6 +144,8 @@ struct Importer {
     models: ModelLibrary,
     directives: Vec<String>,
     warnings: Vec<String>,
+    /// Lines of subcircuit bodies expanded so far.
+    expanded: usize,
 }
 
 fn value(token: &str, line: usize, what: &str) -> Result<f64, SpiceError> {
@@ -600,6 +610,16 @@ impl Importer {
                     }
                     let map: HashMap<String, String> =
                         sub.ports.iter().cloned().zip(actual).collect();
+                    // Counted before the body is copied, and as at least one
+                    // line, so that empty subcircuits count too.
+                    self.expanded += sub.body.len().max(1);
+                    if self.expanded > MAX_EXPANDED_LINES {
+                        return Err(SpiceError {
+                            line: number,
+                            message: "the subcircuits expand to more than Dunbrec can import"
+                                .into(),
+                        });
+                    }
                     let body = sub.body.clone();
                     self.lines(&body, &designator, &map, depth + 1)?;
                     continue;
@@ -612,6 +632,14 @@ impl Importer {
                     continue;
                 }
             };
+            if self.parts.len() == MAX_PARTS {
+                return Err(SpiceError {
+                    line: number,
+                    message: format!(
+                        "the circuit has more than {MAX_PARTS} parts, the most Dunbrec imports"
+                    ),
+                });
+            }
             self.parts.push(Pending {
                 designator,
                 kind,
@@ -680,6 +708,7 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
         models: ModelLibrary::new(),
         directives: Vec::new(),
         warnings: Vec::new(),
+        expanded: 0,
     };
     // Models may follow the elements that use them: read them first.
     for line in &lines {
@@ -937,6 +966,43 @@ mod tests {
         assert!(err.message.contains("expected"));
         let err = import("bad\nX1 a b nosuch\n").unwrap_err();
         assert!(err.message.contains("not defined"));
+    }
+
+    /// Subcircuits `levels` deep, each using the one below twice, over a
+    /// bottom one holding `leaf`.
+    fn doubling(levels: usize, leaf: &str) -> String {
+        let mut text = format!("doubling\n.subckt s0 a b\n{leaf}.ends\n");
+        for n in 1..=levels {
+            let below = n - 1;
+            text += &format!(".subckt s{n} a b\nX1 a b s{below}\nX2 a b s{below}\n.ends\n");
+        }
+        text + &format!("X1 in 0 s{levels}\n")
+    }
+
+    #[test]
+    fn the_number_of_parts_is_limited() {
+        let flat = |parts: usize| {
+            let lines: String = (0..parts).map(|n| format!("R{n} a 0 1k\n")).collect();
+            import(&format!("flat\n{lines}"))
+        };
+        assert_eq!(flat(MAX_PARTS).unwrap().parts.len(), MAX_PARTS);
+        let err = flat(MAX_PARTS + 1).unwrap_err();
+        assert_eq!(err.line, MAX_PARTS + 2);
+        assert!(err.message.contains("more than 5000 parts"), "{err}");
+        // A few levels are a few parts; many are too many.
+        assert_eq!(import(&doubling(3, "R1 a b 1k\n")).unwrap().parts.len(), 8);
+        let err = import(&doubling(20, "R1 a b 1k\n")).unwrap_err();
+        assert!(err.message.contains("parts"), "{err}");
+    }
+
+    #[test]
+    fn subcircuits_that_expand_without_end_are_refused() {
+        // They make no parts at all, so only the expanding can be limited.
+        for leaf in ["", "* nothing\n.param x=1\n"] {
+            let err = import(&doubling(20, leaf)).unwrap_err();
+            assert!(err.message.contains("expand"), "{err}");
+        }
+        assert!(import(&doubling(8, "")).unwrap().parts.is_empty());
     }
 
     #[test]
