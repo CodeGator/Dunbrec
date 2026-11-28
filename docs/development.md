@@ -88,6 +88,8 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - **The folder rule** (`fence.rs`): judge a path as written before touching the disk, pass the
   project folder to anything reading or writing a path named in a file (empty means nothing is
   inside), and give the simulator only a netlist that has been through `fence::confine`.
+- Write the user's files with `dunbrec_io::safe::write`, never `fs::write`: it replaces a file
+  only once the new one is complete and on the disk.
 - A source file belongs to one circuit; opening or saving another that shares it offers a copy.
 - **Outside changes:** `OpenCircuit::seen` holds what each file held when last read or written. A
   file changed only elsewhere is taken up; one changed both ways is asked about on saving.

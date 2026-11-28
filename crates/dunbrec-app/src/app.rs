@@ -660,7 +660,7 @@ impl DunbrecApp {
         let title = self.active().name();
         let result = dunbrec_io::spice_export::export(self.active().doc.schematic(), &title, &[])
             .map_err(|_| "Fix the problems listed under Checks first.".to_string())
-            .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
+            .and_then(|text| dunbrec_io::safe::write(&path, text).map_err(|e| e.to_string()));
         if let Err(e) = result {
             self.message = Some(Message::file_error("Could not export the file", &path, e));
         }

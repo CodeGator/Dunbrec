@@ -259,7 +259,7 @@ impl Project {
         let mut data = self.data.clone();
         data.version = FORMAT_VERSION;
         let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
-        std::fs::write(&self.file, text + "\n")
+        dunbrec_io::safe::write(&self.file, text + "\n")
             .map_err(|e| format!("cannot write {}: {e}", self.file.display()))
     }
 
@@ -925,7 +925,7 @@ pub fn new_source(root: &Path, dir: &Path, name: &str, kind: NewSource) -> Resul
     fence::source_path(root, dir, &name)?;
     ensure_free(&path)?;
     let first = !has_source(dir);
-    std::fs::write(&path, kind.starter(&name, first))
+    dunbrec_io::safe::write(&path, kind.starter(&name, first))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(path)
 }
@@ -953,7 +953,15 @@ pub fn new_source_copy(
         let failed = |e| format!("cannot write {}: {e}", path.display());
         match std::fs::File::create_new(&path) {
             Ok(mut file) => {
-                file.write_all(text.as_bytes()).map_err(failed)?;
+                let written = file
+                    .write_all(text.as_bytes())
+                    .and_then(|()| file.sync_all());
+                if let Err(e) = written {
+                    // Half a file is worse than none.
+                    drop(file);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(failed(e));
+                }
                 return Ok(name);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -1063,7 +1071,7 @@ pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<Strin
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
         }
-        std::fs::write(&path, &file.text)
+        dunbrec_io::safe::write(&path, &file.text)
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         written.push(name.clone());
     }
@@ -1249,7 +1257,7 @@ pub fn extract_embedded(
             n += 1;
         }
         let path = dir.join(&candidate);
-        std::fs::write(&path, &file.text)
+        dunbrec_io::safe::write(&path, &file.text)
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         let reference = format!("{SOURCE_PREFIX}{name}");
         for firmware in firmware_refs(s) {

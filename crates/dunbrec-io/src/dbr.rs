@@ -134,12 +134,7 @@ fn unfile(s: &mut Schematic) {
 
 pub fn save(schematic: &Schematic, path: impl AsRef<Path>) -> Result<(), DbrError> {
     let text = to_string(schematic)?;
-    // Write to a temporary file then rename, so a crash never leaves a
-    // half-written schematic behind.
-    let path = path.as_ref();
-    let tmp = path.with_extension("dbr.tmp");
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path)?;
+    crate::safe::write(path, text)?;
     Ok(())
 }
 
