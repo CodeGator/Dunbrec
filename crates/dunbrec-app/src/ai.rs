@@ -1,5 +1,6 @@
 //! Talking to a language model: Ollama (running on this computer or
-//! another one) or Claude (Anthropic's service).
+//! another one), Claude (Anthropic's service), or the Claude Code installed
+//! on this computer ([`claude_code`]).
 //!
 //! Everything slow happens on a worker thread; the interface only sees
 //! [`Event`]s arriving on a channel. Building requests and reading the
@@ -13,6 +14,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+pub mod claude_code;
 
 pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
 /// Tokens of text an Ollama model may read at once. Ollama's own default is
@@ -29,13 +32,17 @@ pub enum Provider {
     #[default]
     Ollama,
     Claude,
+    ClaudeCode,
 }
 
 impl Provider {
+    pub const ALL: [Provider; 3] = [Provider::Ollama, Provider::Claude, Provider::ClaudeCode];
+
     pub fn name(self) -> &'static str {
         match self {
             Provider::Ollama => "Ollama",
             Provider::Claude => "Claude",
+            Provider::ClaudeCode => "Claude Code",
         }
     }
 }
@@ -50,6 +57,7 @@ pub struct AiSettings {
     pub ollama_model: String,
     pub ollama_context: u32,
     pub claude_model: String,
+    pub claude_code_model: String,
 }
 
 impl Default for AiSettings {
@@ -60,6 +68,7 @@ impl Default for AiSettings {
             ollama_model: String::new(),
             ollama_context: DEFAULT_OLLAMA_CONTEXT,
             claude_model: DEFAULT_CLAUDE_MODEL.into(),
+            claude_code_model: claude_code::DEFAULT_MODEL.into(),
         }
     }
 }
@@ -70,6 +79,7 @@ impl AiSettings {
         match self.provider {
             Provider::Ollama => &self.ollama_model,
             Provider::Claude => &self.claude_model,
+            Provider::ClaudeCode => &self.claude_code_model,
         }
     }
 
@@ -86,6 +96,9 @@ impl AiSettings {
                 Some("Choose a Claude model in Settings.")
             }
             Provider::Claude if !key::exists() => Some("Enter your Claude API key in Settings."),
+            Provider::ClaudeCode if self.claude_code_model.trim().is_empty() => {
+                Some("Choose a Claude Code model in Settings.")
+            }
             _ => None,
         }
     }
@@ -174,6 +187,12 @@ impl Chat {
         self.cancel.load(Ordering::Relaxed)
     }
 
+    /// The switch [`Chat::cancel`] throws, to watch it in a test.
+    #[cfg(test)]
+    pub fn stop_switch(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+
     /// A chat fed by hand, for tests.
     #[cfg(test)]
     pub fn from_events(events: Receiver<Event>) -> Chat {
@@ -191,7 +210,10 @@ pub fn start(request: Request, repaint: impl Fn() + Send + 'static) -> Chat {
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
     std::thread::spawn(move || {
-        let result = run(&request, &tx, &flag, &repaint);
+        let result = match request.settings.provider {
+            Provider::ClaudeCode => claude_code::run(&request, &tx, &flag, &repaint),
+            Provider::Ollama | Provider::Claude => run(&request, &tx, &flag, &repaint),
+        };
         let _ = tx.send(match result {
             Ok(()) => Event::Done,
             Err(e) => Event::Failed(e),
@@ -239,6 +261,7 @@ fn run(
                 claude_body(request),
             )
         }
+        Provider::ClaudeCode => return Err("Claude Code is not reached over the web.".into()),
     };
     let mut post = agent.post(&url).header("content-type", "application/json");
     for (name, value) in &headers {
@@ -261,6 +284,7 @@ fn run(
         let delta = match settings.provider {
             Provider::Ollama => parse_ollama_line(&line),
             Provider::Claude => parse_claude_line(&line),
+            Provider::ClaudeCode => Delta::Nothing,
         };
         match delta {
             Delta::Text(t) => {
@@ -564,5 +588,6 @@ mod tests {
         let s: AiSettings = serde_json::from_str(r#"{"provider":"Claude"}"#).unwrap();
         assert_eq!(s.provider, Provider::Claude);
         assert_eq!(s.ollama_url, DEFAULT_OLLAMA_URL);
+        assert_eq!(s.claude_code_model, claude_code::DEFAULT_MODEL);
     }
 }
