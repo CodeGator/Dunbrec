@@ -76,6 +76,26 @@ impl Document {
         self.schematic_mut()
     }
 
+    /// Another program changed the file of the source `name`: take its text,
+    /// here and in every undo and redo state that held the same as now, so
+    /// that undoing something else cannot bring the old text back to be saved
+    /// over the new. Not an edit: what is unsaved stays as it was.
+    pub fn take_from_disk(&mut self, name: &str, text: &str) {
+        let Some(old) = self.schematic.sources.get(name).map(|f| f.text.clone()) else {
+            return;
+        };
+        for (state, _) in self.undo.iter_mut().chain(&mut self.redo) {
+            if let Some(file) = state.sources.get_mut(name)
+                && file.text == old
+            {
+                file.text = text.to_string();
+            }
+        }
+        if let Some(file) = self.schematic_mut().sources.get_mut(name) {
+            file.text = text.to_string();
+        }
+    }
+
     /// Record the current state for undo before a change.
     pub fn checkpoint(&mut self) {
         self.undo.push((self.schematic.clone(), self.state_id));
@@ -167,6 +187,37 @@ impl Document {
 mod tests {
     use super::*;
     use dunbrec_core::{ComponentKind, Point};
+
+    #[test]
+    fn text_taken_from_the_disk_replaces_only_what_it_changed() {
+        use dunbrec_core::{SourceFile, SourceLanguage};
+        let set = |doc: &mut Document, text: &str| {
+            doc.edit(|s| {
+                s.sources.insert(
+                    "a.asm".into(),
+                    SourceFile {
+                        language: SourceLanguage::Asm,
+                        text: text.into(),
+                    },
+                );
+            });
+        };
+        let text = |doc: &Document| doc.schematic().sources["a.asm"].text.clone();
+        let mut doc = Document::default();
+        set(&mut doc, "typed earlier");
+        set(&mut doc, "current");
+        add_resistor(&mut doc);
+        doc.mark_saved("a.dbr".into());
+        doc.take_from_disk("a.asm", "theirs");
+        assert_eq!(text(&doc), "theirs");
+        assert!(!doc.is_dirty(), "not an edit");
+        assert!(doc.undo());
+        assert_eq!(text(&doc), "theirs", "that step did not touch the file");
+        assert!(doc.undo());
+        assert_eq!(text(&doc), "typed earlier", "that one did");
+        doc.take_from_disk("gone.asm", "x");
+        assert!(!doc.schematic().sources.contains_key("gone.asm"));
+    }
 
     #[test]
     fn a_change_carried_on_past_a_save_is_unsaved() {

@@ -11,8 +11,9 @@ one up to date.
 *Last updated: end of 2026-11-28. Version 0.6.0 in progress: four LED displays, every chip's
 program is now a visible source file, the assistant can add every part (drawing parts in series
 with wires), Claude Code is a third assistant provider, and the assistant's answers are formatted
-and easier to follow. Ctrl+S now works while typing. All of it is committed. Version 0.5.0 is
-released and published. Start at "0.6.0" below.*
+and easier to follow. Ctrl+S now works while typing, and source files stay inside the project
+folder. Saving no longer writes over what another program put in a source file.
+Version 0.5.0 is released and published. Start at "0.6.0" below.*
 
 ## Status
 
@@ -23,9 +24,9 @@ released the same day). Version 0.4.0 was merged to `main` and pushed to `releas
 the workflow drafts the GitHub release `v0.4.0`, which is published by hand. Version 0.5.0 was
 merged to `main`, pushed to `release` and published on 2026-11-26. Work branches are named after
 the application version and merged into `main`; this one is `0.6.0`, last pushed to `origin` on
-2026-11-28, up to `9803e2b` (a push of a work branch starts no workflow). A release is cut by merging the branch
-into `main` and pushing
-`main:release`, which drafts the GitHub release (see `.github/workflows/release.yml`). Publishing
+2026-11-28, up to `9803e2b` (a push of a work branch starts no workflow). A release is cut by
+merging the branch into `main` and pushing `main:release`, which drafts the GitHub release (see
+`.github/workflows/release.yml`). Publishing
 the draft is a separate step, done when the user asks (`gh release edit v<version> --draft=false
 --latest`, after checking the assets and checksums). Then the next version's branch is made from
 `main` with the version bumped.
@@ -47,8 +48,8 @@ the draft is a separate step, done when the user asks (`gh release edit v<versio
 | 0.5.0 | Projects screen (nothing else shown without a project); assistant draws new circuits with real wires and can add sine sources; no circuit open until one is opened; a central area that never collapses; closable schematic tab. See "0.5.0" below |
 | 0.6.0 (in progress) | LED, LED bar and 7-segment parts; a chip's program is always a source file; new circuits join the project when saved; the assistant adds every part, works through Claude Code too, and formats its answers. See "0.6.0" below |
 
-Health at handoff: `cargo test --workspace` 584 passed, 0 failed (2 ignored: a real Recycle Bin
-check and an emulator speed benchmark); `cargo clippy --workspace --all-targets -- -D warnings`
+Health at handoff: `cargo test --workspace` 591 passed, 0 failed (2
+ignored: a real Recycle Bin check and an emulator speed benchmark); `cargo clippy --workspace --all-targets -- -D warnings`
 and `cargo fmt --check` clean. Toolchain: Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and checking
@@ -227,8 +228,9 @@ Key mechanisms worth knowing before changing the engine:
      relative to the schematic's folder, with `/`, and a microcontroller's firmware field holds
      the same string. `hydrate` reads the files a schematic refers to when it opens;
      `for_saving` leaves them out of the `.dbr`; `write_sources` writes them on Save (only if the
-     text differs; the app then lists new ones in the project); `sync_from_disk` takes up
-     outside edits. Sources named without such an extension are the older embedded kind
+     text differs; the app then lists new ones in the project); outside edits are taken up as
+     in "Saving beside other programs" under "0.6.0". All of them only inside the project folder
+     (see Decisions). Sources named without such an extension are the older embedded kind
      (`source:<name>`), still supported; `extract_embedded` moves them into files (the panel's
      *Move to files* button).
    - `dunbrec_sim::load_firmware` accepts `source:<name>`, a path of a source file (from
@@ -264,6 +266,10 @@ Key mechanisms worth knowing before changing the engine:
      app. Add to the circuit text each net with everything on it, and what each chip pin does
      (now it is a parts list, so the model has to trace the nets itself). A larger local model
      was the other option.
+
+10. **Project view, "Not used"** (the user, 2026-11-28): go over the whole "Not used" idea in
+   the project view (where files no chip uses are listed). What is wrong or wanted has not been
+   said yet: ask, and agree changes before building any.
 
 ## 0.4.0
 
@@ -457,23 +463,26 @@ the demos look dead: blink changed every 12 s). `sync_speed` tells a running sim
 
 ## 0.6.0 (in progress)
 
-**Where things stand (end of 2026-11-28).** Everything is committed on `0.6.0`; the commits
-after `9803e2b` are not pushed.
+**Where things stand (end of 2026-11-28).** The commits on `0.6.0` after `9803e2b` (saving
+while typing, source files inside the project folder, saving beside other programs) are not
+pushed.
 
 - *Tried by the user, who is happy with them:* the single LED, the source-file changes below, the
   bar display, the one- and four-digit 7-segment displays and the faster LED calculation. The LED
   display work is finished: the user decided to skip the 14 or 16 segment display.
 - *Also tried:* adding a resistor and LED from a spare chip pin, which worked twice running after
   the fixes in "What the user's tries turned up" (with `qwen3:8b`); the bolder look of a lit LED
-  ("that's fine"); and Claude Code as the provider.
+  ("that's fine"); Claude Code as the provider; saving while typing; the project-folder rule
+  ("works good"); and saving beside other programs ("looks good"; see its section about the
+  first try).
 - *Committed without the user reporting on them:* the clearer wording, arrows and formatting of
   answers, and the new conversation on changing model. The bar display's bolder look has not been
   looked at either.
 
-**Start here next time:** nothing is waiting to be built. Hear how the formatted answers and the
-change of model went. Also not yet tried: several chains on neighbouring pins (for instance D8 to
-D10). A seconds counter project made for the user is in their Dunbrec folder
-(`Display speed test`). Releasing 0.6.0 has not been asked for.
+**Start here next time:** nothing is waiting on a test. If offered, hear how the formatted
+answers and the change of model went. Also not yet tried: several chains on neighbouring pins
+(for instance D8 to D10). A seconds counter project made for the user is in their Dunbrec
+folder (`Display speed test`). Releasing 0.6.0 has not been asked for.
 
 **Offered, not agreed** (ask before building any):
 
@@ -532,6 +541,27 @@ confirmation question). Closing Settings with a different provider or model clea
 circuit's conversation, stops an answer still arriving, and the panel says "New conversation
 with ...". Nothing is cleared while Settings is open, or for other settings
 (`DunbrecApp::follow_model`, `Assistant::follow`). Not yet tried by the user.
+
+**Saving beside other programs** (2026-11-28; asked for by the user, who has tried it and is
+happy with it). Saving used to write over what another editor had put in a source file.
+
+- Each open circuit remembers what every source file held when Dunbrec last read or wrote it
+  (`OpenCircuit::seen`, by path; not part of undo; follows renames and a file moved to another
+  circuit). `note_files` runs every frame and reads only files new to the circuit.
+- A file changed only elsewhere is taken up (`take_outside_changes`, on regaining focus and
+  before a save), also in a circuit with unsaved changes. `Document::take_from_disk` puts the
+  new text into the undo states that held the old, so undoing something else cannot revert it.
+- A file changed both there and here is asked about on saving (`overwrite_dialog`: Keep mine /
+  Use the other / Cancel, Cancel highlighted; "Use the other" is one undo step). A file that is
+  no longer text offers only Keep mine / Cancel. `save_to` returns false while asking; a close
+  or quit waiting behind it goes on after the answer, a Run or Build has to be pressed again.
+- Known and accepted: undoing one's own typing back past an outside change, then saving, writes
+  that older text.
+- `project::sync_from_disk` is gone.
+- *Unexplained:* on the user's first try no question appeared and the file ended up with
+  Dunbrec's text; whether Notepad's change had been saved to it is not known. A temporary test
+  of the same steps asked, and so did the user's clean second try. If it is reported again,
+  record the file's changes while the steps are repeated.
 
 **Saving while typing** (2026-11-28; tried by the user, who is happy with it).
 

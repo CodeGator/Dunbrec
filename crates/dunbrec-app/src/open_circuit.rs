@@ -9,7 +9,7 @@
 //! The caches are keyed on [`Document::generation`], which is unique across
 //! documents, so one can never be mistaken for another circuit's.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use dunbrec_core::{
@@ -91,6 +91,16 @@ pub struct DcTable {
     pub warnings: Vec<String>,
 }
 
+/// What the file at `path` holds: `None` if there is none, `Some(None)` if
+/// it cannot be read as text.
+fn on_disk(path: &Path) -> Option<Option<String>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Some(String::from_utf8(bytes).ok()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => Some(None),
+    }
+}
+
 /// The netlist of `doc`, without any program its chips may not run for the
 /// project in `root`.
 fn confined(doc: &Document, root: &Path) -> Netlist {
@@ -102,6 +112,13 @@ fn confined(doc: &Document, root: &Path) -> Netlist {
 pub struct OpenCircuit {
     /// The project folder its source files must be in; empty without one.
     root: PathBuf,
+    /// What each source file held when Dunbrec last read or wrote it, by
+    /// path; `None` for one that was not text. This is how a change made by
+    /// another program is told from one made here, so it is no part of the
+    /// undo history.
+    seen: BTreeMap<PathBuf, Option<String>>,
+    /// The generation of the document when new files were last noted.
+    noted: Option<u64>,
     /// Tells this circuit's tab from the others'; never reused in a session.
     pub id: u32,
     /// What to call it while it has no file (an example or an import).
@@ -145,6 +162,8 @@ impl OpenCircuit {
         let mut circuit = Self {
             id: 0,
             root: PathBuf::new(),
+            seen: BTreeMap::new(),
+            noted: None,
             title: None,
             node_map: (doc.generation(), node_map, tags),
             netlist: (doc.generation(), netlist),
@@ -169,6 +188,129 @@ impl OpenCircuit {
         self.root = root;
         self.rebuild_netlist();
         self.checked = (self.doc.generation(), self.used_paths());
+        self.noted = None;
+        self.note_files();
+    }
+
+    /// The source files the circuit may read and write: name and full path.
+    fn disk_files(&self) -> Vec<(String, PathBuf)> {
+        let Some(dir) = self.firmware_dir() else {
+            return Vec::new();
+        };
+        self.doc
+            .schematic()
+            .sources
+            .keys()
+            .filter(|name| project::is_file_source(name))
+            .filter_map(|name| {
+                let path = fence::source_path(&self.root, &dir, name).ok()?;
+                Some((name.clone(), path))
+            })
+            .collect()
+    }
+
+    /// Remember what is on the disk for any source file new to the circuit.
+    /// Called every frame; it looks only after the circuit has changed.
+    pub fn note_files(&mut self) {
+        if self.noted == Some(self.doc.generation()) {
+            return;
+        }
+        for (_, path) in self.disk_files() {
+            if !self.seen.contains_key(&path)
+                && let Some(now) = on_disk(&path)
+            {
+                self.seen.insert(path, now);
+            }
+        }
+        self.noted = Some(self.doc.generation());
+    }
+
+    /// Take up what other programs wrote to the source files that have not
+    /// been changed here since they were read. True if any text changed.
+    pub fn take_outside_changes(&mut self) -> bool {
+        let mut changed = false;
+        for (name, path) in self.disk_files() {
+            let Some(Some(disk)) = on_disk(&path) else {
+                continue;
+            };
+            let Some(mine) = self.doc.schematic().sources.get(&name) else {
+                continue;
+            };
+            if mine.text != disk {
+                let untouched =
+                    matches!(self.seen.get(&path), Some(Some(was)) if *was == mine.text);
+                if !untouched {
+                    continue;
+                }
+                self.doc.take_from_disk(&name, &disk);
+                changed = true;
+            }
+            self.seen.insert(path, Some(disk));
+        }
+        changed
+    }
+
+    /// The source files that saving would write over although another program
+    /// has changed them since they were read: each name with what it holds
+    /// now (`None` if that is not text).
+    pub fn changed_both_ways(&self) -> Vec<(String, Option<String>)> {
+        self.disk_files()
+            .into_iter()
+            // A file not yet written takes a free name instead.
+            .filter(|(name, _)| !self.unwritten.contains(name))
+            .filter_map(|(name, path)| {
+                let now = on_disk(&path)?;
+                let mine = &self.doc.schematic().sources.get(&name)?.text;
+                let safe = now.as_ref() == Some(mine) || self.seen.get(&path) == Some(&now);
+                (!safe).then_some((name, now))
+            })
+            .collect()
+    }
+
+    /// The user has chosen to write over `files` as they are now.
+    pub fn keep_mine(&mut self, files: &[(String, Option<String>)]) {
+        let paths = self.disk_files();
+        for (name, now) in files {
+            if let Some((_, path)) = paths.iter().find(|(n, _)| n == name) {
+                self.seen.insert(path.clone(), now.clone());
+            }
+        }
+    }
+
+    /// The user has chosen what the files hold over what is here. One undo
+    /// step brings the text typed here back.
+    pub fn use_theirs(&mut self, files: &[(String, Option<String>)]) {
+        self.keep_mine(files);
+        self.doc.edit(|s| {
+            for (name, now) in files {
+                if let (Some(file), Some(text)) = (s.sources.get_mut(name), now) {
+                    file.text.clone_from(text);
+                }
+            }
+        });
+    }
+
+    /// A file or folder was renamed: what is known of its files goes along.
+    pub fn files_moved(&mut self, from: &Path, to: &Path) {
+        self.seen = std::mem::take(&mut self.seen)
+            .into_iter()
+            .map(|(path, held)| match project::strip_prefix_ci(&path, from) {
+                Some(rest) if rest.as_os_str().is_empty() => (project::normalize(to), held),
+                Some(rest) => (project::normalize(&to.join(rest)), held),
+                None => (path, held),
+            })
+            .collect();
+        self.noted = None;
+    }
+
+    /// What is known of the file at `path`, given up to the circuit that takes
+    /// the file over.
+    pub fn give_up_file(&mut self, path: &Path) -> Option<Option<String>> {
+        self.seen.remove(&project::normalize(path))
+    }
+
+    pub fn take_over_file(&mut self, path: &Path, held: Option<String>) {
+        self.seen.insert(project::normalize(path), held);
     }
 
     /// Build the netlist again, for when something other than the schematic
@@ -521,6 +663,11 @@ impl OpenCircuit {
 
     /// Note that every source file the circuit has is now on the disk.
     pub fn sources_written(&mut self) {
+        for (name, path) in self.disk_files() {
+            if let Some(file) = self.doc.schematic().sources.get(&name) {
+                self.seen.insert(path, Some(file.text.clone()));
+            }
+        }
         for name in self.doc.schematic().sources.keys() {
             self.unwritten.remove(name);
         }

@@ -1070,26 +1070,6 @@ pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<Strin
     Ok(written)
 }
 
-/// Take up changes made to the source files elsewhere: reread each open
-/// file and keep its text from disk if that differs. Returns the names
-/// that changed.
-pub fn sync_from_disk(s: &mut Schematic, root: &Path, dir: &Path) -> Vec<String> {
-    let mut changed = Vec::new();
-    for (name, file) in &mut s.sources {
-        if !is_file_source(name) {
-            continue;
-        }
-        if let Ok(path) = fence::source_path(root, dir, name)
-            && let Ok(disk) = std::fs::read_to_string(path)
-            && disk != file.text
-        {
-            file.text = disk;
-            changed.push(name.clone());
-        }
-    }
-    changed
-}
-
 /// Point microcontrollers at a renamed or moved file. `dbr_dir_old` and
 /// `dbr_dir_new` are the folder of the schematic before and after (the
 /// same unless the schematic's own folder was renamed); `from` and `to` are
@@ -1473,11 +1453,6 @@ mod tests {
             },
         );
         assert_eq!(write_sources(&s, &root, &root).unwrap(), ["deep/er/x.ino"]);
-        // Changes made elsewhere are picked up.
-        std::fs::write(root.join("fw").join("main.asm"), "ldi r16, 1\n").unwrap();
-        assert_eq!(sync_from_disk(&mut s, &root, &root), ["fw/main.asm"]);
-        assert_eq!(s.sources["fw/main.asm"].text, "ldi r16, 1\n");
-        assert!(sync_from_disk(&mut s, &root, &root).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1645,8 +1620,6 @@ loop: rjmp loop
             },
         );
         assert!(write_sources(&s, &inner, &dir).is_err());
-        assert!(sync_from_disk(&mut s, &inner, &dir).contains(&"../shared.asm".to_string()));
-        assert_eq!(s.sources["../../secret.cpp"].text, "planted");
         // Nor may text kept inside a circuit be moved out to a file there.
         let mut old = Schematic::new();
         old.sources.insert(

@@ -187,6 +187,7 @@ pub struct DunbrecApp {
     file_tab_rects: Vec<(DocTab, egui::Rect)>,
     /// A circuit that shares a source file, waiting for the user's answer.
     shared_ask: Option<SharedAsk>,
+    overwrite_ask: Option<OverwriteAsk>,
     shared_edit: Option<SharedEdit>,
     assign_ask: Option<AssignAsk>,
     live_dc: bool,
@@ -406,6 +407,7 @@ impl DunbrecApp {
             #[cfg(test)]
             file_tab_rects: Vec::new(),
             shared_ask: None,
+            overwrite_ask: None,
             shared_edit: None,
             assign_ask: None,
             live_dc: true,
@@ -943,13 +945,22 @@ impl DunbrecApp {
             if i != index
                 && let Some(known) = other.source_at(file)
             {
-                held = other.doc.schematic_mut().sources.remove(&known);
+                let seen = other.give_up_file(file);
+                held = other
+                    .doc
+                    .schematic_mut()
+                    .sources
+                    .remove(&known)
+                    .map(|text| (text, seen));
             }
         }
         let root = self.project_root();
         let circuit_now = &mut self.circuits[index];
         let result = match held {
-            Some(text) => {
+            Some((text, seen)) => {
+                if let Some(seen) = seen {
+                    circuit_now.take_over_file(file, seen);
+                }
                 circuit_now
                     .doc
                     .schematic_mut()
@@ -1110,6 +1121,7 @@ impl DunbrecApp {
             || self.confirm_delete.is_some()
             || self.name_prompt.is_some()
             || self.shared_ask.is_some()
+            || self.overwrite_ask.is_some()
             || self.shared_edit.is_some()
             || self.assign_ask.is_some()
             || (self.circuit_open && self.active().canvas.has_label_request())
@@ -1270,6 +1282,25 @@ impl DunbrecApp {
             ));
             return false;
         }
+        // Nor may what other programs wrote to its files be written over.
+        // (Saved elsewhere, a file that differs takes another name above.)
+        let circuit = &mut self.circuits[index];
+        if let (Some(dir), Some(own)) = (path.parent(), circuit.firmware_dir())
+            && project::path_eq(dir, &own)
+        {
+            if circuit.take_outside_changes() && index == self.active {
+                self.debug_loaded = None;
+            }
+            let files = circuit.changed_both_ways();
+            if !files.is_empty() {
+                self.overwrite_ask = Some(OverwriteAsk {
+                    circuit: circuit.id,
+                    path,
+                    files,
+                });
+                return false;
+            }
+        }
         // Firmware source files are saved as files beside the schematic, and
         // the schematic itself keeps only the names.
         let mut written = Vec::new();
@@ -1333,6 +1364,7 @@ impl DunbrecApp {
         self.project = None;
         self.name_prompt = None;
         self.shared_ask = None;
+        self.overwrite_ask = None;
         self.shared_edit = None;
         self.assign_ask = None;
         self.close_all_circuits();
@@ -1700,6 +1732,9 @@ impl DunbrecApp {
                 self.settings.remember(&new);
             }
         }
+        for circuit in &mut self.circuits {
+            circuit.files_moved(from, to);
+        }
         self.refresh_project();
     }
 
@@ -1942,9 +1977,9 @@ impl DunbrecApp {
         }
     }
 
-    /// Rescan the project folder, and take up edits made to the open
-    /// circuits' source files elsewhere (except in a circuit with unsaved
-    /// changes, which win).
+    /// Rescan the project folder, and take up edits made elsewhere to the
+    /// open circuits' source files, except to those also changed here, which
+    /// are asked about on saving.
     fn refresh_project(&mut self) {
         if let Some(p) = &mut self.project
             && let Err(e) = p.reload()
@@ -1953,13 +1988,8 @@ impl DunbrecApp {
             p.refresh();
             self.message = Some(Message::error("Could not read the project file", e));
         }
-        let root = self.project_root();
         for (index, circuit) in self.circuits.iter_mut().enumerate() {
-            if !circuit.doc.is_dirty()
-                && let Some(dir) = circuit.firmware_dir()
-                && !project::sync_from_disk(circuit.doc.schematic_mut(), &root, &dir).is_empty()
-                && index == self.active
-            {
+            if circuit.take_outside_changes() && index == self.active {
                 // The debugger lists the new text.
                 self.debug_loaded = None;
             }
@@ -3309,7 +3339,74 @@ impl DunbrecApp {
         }
     }
 
+    /// Ask which version to keep of source files changed here and elsewhere.
+    fn overwrite_dialog(&mut self, ctx: &egui::Context) {
+        let Some(ask) = &self.overwrite_ask else {
+            return;
+        };
+        let Some(index) = self.index_of(ask.circuit) else {
+            self.overwrite_ask = None;
+            return;
+        };
+        // What is not text cannot be taken into the editor.
+        let readable = ask.files.iter().all(|(_, now)| now.is_some());
+        let buttons: &[&str] = if readable {
+            &["Keep mine", "Use the other", "Cancel"]
+        } else {
+            &["Keep mine", "Cancel"]
+        };
+        let cancel = buttons.len() - 1;
+        // Cancel is the highlighted button: Enter must not lose either.
+        let answer = Dialog {
+            id: "overwrite_source",
+            kind: dialog::Kind::Warning,
+            title: "Changed in another program",
+            buttons,
+            default: cancel,
+            cancel: Some(cancel),
+        }
+        .show(ctx, |ui| {
+            dialog::paragraph(
+                ui,
+                "Another program has changed this, and it has been changed here too:",
+            );
+            for (name, _) in &ask.files {
+                dialog::paragraph(ui, &format!("•  {name}"));
+            }
+            ui.add_space(4.0);
+            dialog::paragraph(
+                ui,
+                "Keep mine saves what is in Dunbrec over the other program’s changes.",
+            );
+            if readable {
+                dialog::paragraph(
+                    ui,
+                    "Use the other takes the other program’s text; Undo brings yours back.",
+                );
+            }
+        });
+        let Some(answer) = answer else { return };
+        let Some(ask) = self.overwrite_ask.take() else {
+            return;
+        };
+        if answer == cancel {
+            return;
+        }
+        if answer == 0 {
+            self.circuits[index].keep_mine(&ask.files);
+        } else {
+            self.circuits[index].use_theirs(&ask.files);
+            self.debug_loaded = None;
+        }
+        self.save_to(index, ask.path);
+    }
+
     fn dialogs(&mut self, ctx: &egui::Context) {
+        // Asked alone: a question that led to the save waits behind it.
+        if self.overwrite_ask.is_some() {
+            self.overwrite_dialog(ctx);
+            return;
+        }
         if let Some(action) = self.pending.clone() {
             let at_risk = self.at_risk(&action);
             let answer = match at_risk.as_slice() {
@@ -3921,6 +4018,15 @@ fn source_problems(problems: &[String]) -> Message {
     message
 }
 
+/// A save held back: source files it would write over were changed by
+/// another program as well as here.
+struct OverwriteAsk {
+    /// The circuit being saved, and where to.
+    circuit: u32,
+    path: PathBuf,
+    files: Vec<(String, Option<String>)>,
+}
+
 /// What the dock needs to draw each panel: the parts of the app they show
 /// or edit, borrowed for one frame.
 struct PaneViewer<'a> {
@@ -4330,6 +4436,7 @@ impl eframe::App for DunbrecApp {
         // A chip given a new source file gets its tab, the file is listed in
         // the project, and one another circuit uses is asked about.
         self.check_new_code();
+        self.circuits.iter_mut().for_each(OpenCircuit::note_files);
         self.list_used_files();
         let live_dc = self.live_dc;
         self.active_mut().refresh_netlist(live_dc);
@@ -6270,6 +6377,127 @@ mod tests {
         assert!(!f.rig.app.active().doc.is_dirty(), "the circuit is saved");
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "// MY OWN WORK");
         std::fs::remove_file(&victim).unwrap();
+    }
+
+    /// Another program writes the chip's file.
+    fn write_elsewhere(f: &Fixture, text: &str) {
+        std::fs::write(f.root.join("blink.asm"), text).unwrap();
+    }
+
+    #[test]
+    fn a_file_changed_only_elsewhere_is_taken_up_not_written_over() {
+        // Found by saving, with no return to the window in between.
+        let mut f = typing_fixture("outside-save");
+        f.add_a_resistor();
+        write_elsewhere(&f, "; theirs\n");
+        ctrl_s(&mut f.rig);
+        assert!(f.rig.app.overwrite_ask.is_none());
+        assert_eq!(blink_on_disk(&f), "; theirs\n");
+        assert_eq!(blink_shown(&f), "; theirs\n");
+        assert!(!f.rig.app.active().doc.is_dirty());
+
+        // Found on coming back, although the circuit has unsaved changes.
+        f.add_a_resistor();
+        write_elsewhere(&f, "; theirs again\n");
+        f.rig.app.refresh_project();
+        assert_eq!(blink_shown(&f), "; theirs again\n");
+        assert!(f.rig.app.active().doc.is_dirty());
+        // Undoing the other change does not bring the old text back.
+        assert!(f.rig.app.active_mut().doc.undo());
+        assert_eq!(blink_shown(&f), "; theirs again\n");
+        ctrl_s(&mut f.rig);
+        assert_eq!(blink_on_disk(&f), "; theirs again\n");
+    }
+
+    /// The chip's file changed here and elsewhere, and Ctrl+S pressed.
+    fn changed_both_ways(tag: &str) -> Fixture {
+        let mut f = typing_fixture(tag);
+        type_in_the_file(&mut f, "; mine");
+        write_elsewhere(&f, "; theirs\n");
+        f.rig.app.refresh_project();
+        assert!(blink_shown(&f).contains("; mine"), "kept for now");
+        ctrl_s(&mut f.rig);
+        assert!(f.rig.app.overwrite_ask.is_some(), "asked");
+        assert_eq!(blink_on_disk(&f), "; theirs\n", "nothing written yet");
+        assert!(shows(&f, "•  blink.asm"), "{:?}", f.rig.seen);
+        f
+    }
+
+    #[test]
+    fn a_file_changed_both_ways_is_asked_about() {
+        // Cancel loses nothing, and the next save asks again.
+        let mut f = changed_both_ways("both-cancel");
+        f.rig.click("Cancel");
+        assert!(f.rig.app.overwrite_ask.is_none());
+        assert_eq!(blink_on_disk(&f), "; theirs\n");
+        assert!(blink_shown(&f).contains("; mine"));
+        assert!(f.rig.app.active().doc.is_dirty());
+        ctrl_s(&mut f.rig);
+        assert!(f.rig.app.overwrite_ask.is_some());
+
+        let mut f = changed_both_ways("both-mine");
+        f.rig.click("Keep mine");
+        assert!(blink_on_disk(&f).contains("; mine"));
+        assert!(!f.rig.app.active().doc.is_dirty());
+
+        let mut f = changed_both_ways("both-theirs");
+        f.rig.click("Use the other");
+        assert_eq!(blink_shown(&f), "; theirs\n");
+        assert_eq!(blink_on_disk(&f), "; theirs\n");
+        assert!(!f.rig.app.active().doc.is_dirty());
+        assert!(f.rig.app.active_mut().doc.undo());
+        assert!(blink_shown(&f).contains("; mine"), "brought back");
+    }
+
+    #[test]
+    fn a_change_made_while_the_question_is_up_is_asked_about_again() {
+        let mut f = changed_both_ways("both-again");
+        write_elsewhere(&f, "; theirs, newer\n");
+        f.rig.click("Keep mine");
+        assert!(f.rig.app.overwrite_ask.is_some());
+        assert_eq!(blink_on_disk(&f), "; theirs, newer\n");
+    }
+
+    #[test]
+    fn what_is_not_text_is_not_written_over_unasked() {
+        let mut f = typing_fixture("both-binary");
+        f.add_a_resistor();
+        std::fs::write(f.root.join("blink.asm"), [0xff, 0xfe, 0x41, 0x00]).unwrap();
+        ctrl_s(&mut f.rig);
+        assert!(f.rig.app.overwrite_ask.is_some());
+        assert!(!shows(&f, "Use the other"));
+        assert_eq!(std::fs::read(f.root.join("blink.asm")).unwrap()[0], 0xff);
+    }
+
+    #[test]
+    fn closing_waits_for_the_answer_and_then_goes_on() {
+        let mut f = typing_fixture("both-close");
+        type_in_the_file(&mut f, "; mine");
+        write_elsewhere(&f, "; theirs\n");
+        let id = f.rig.app.active().id;
+        f.rig.app.request(Pending::CloseCircuit(id));
+        f.rig.settle();
+        f.rig.click("Save");
+        assert!(f.rig.app.overwrite_ask.is_some());
+        assert!(f.rig.app.index_of(id).is_some(), "still open");
+        f.rig.click("Keep mine");
+        f.rig.settle();
+        assert!(f.rig.app.index_of(id).is_none(), "closed");
+        assert!(blink_on_disk(&f).contains("; mine"));
+    }
+
+    #[test]
+    fn renaming_a_file_keeps_what_is_known_of_it() {
+        let mut f = typing_fixture("both-rename");
+        type_in_the_file(&mut f, "; mine");
+        write_elsewhere(&f, "; theirs\n");
+        let (from, to) = (f.root.join("blink.asm"), f.root.join("flash.asm"));
+        f.rig.app.rename_in_project(&from, &to);
+        f.rig.settle();
+        let index = f.rig.app.active;
+        assert!(!f.rig.app.save_circuit(index, false));
+        assert!(f.rig.app.overwrite_ask.is_some());
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "; theirs\n");
     }
 
     /// Change the active circuit's source file `name` as typing would.
