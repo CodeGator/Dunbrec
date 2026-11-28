@@ -390,14 +390,16 @@ impl OpenCircuit {
     }
 
     /// The source files the chips have started to run since the last call.
-    /// Those on the disk are opened, so that they have their tabs.
-    pub fn newly_used(&mut self) -> Vec<Use> {
+    /// Those on the disk are opened, so that they have their tabs; the second
+    /// list says what could not be.
+    pub fn newly_used(&mut self) -> (Vec<Use>, Vec<String>) {
+        let mut problems = Vec::new();
         if self.checked.0 == self.doc.generation() {
-            return Vec::new();
+            return (Vec::new(), problems);
         }
         let Some(code) = self.code() else {
             self.checked = (self.doc.generation(), BTreeSet::new());
-            return Vec::new();
+            return (Vec::new(), problems);
         };
         let new: Vec<Use> = code
             .uses
@@ -407,14 +409,17 @@ impl OpenCircuit {
         if let Some(dir) = self.firmware_dir() {
             for u in &new {
                 let open = self.doc.schematic().sources.contains_key(&u.name);
-                if !open && u.path.is_file() {
-                    // A file that cannot be read says so when it is run.
-                    let _ = project::attach(self.doc.schematic_mut(), &self.root, &dir, &u.name);
+                if !open
+                    && u.path.is_file()
+                    && let Err(e) =
+                        project::attach(self.doc.schematic_mut(), &self.root, &dir, &u.name)
+                {
+                    problems.push(e);
                 }
             }
         }
         self.checked = (self.doc.generation(), self.used_paths());
-        new
+        (new, problems)
     }
 
     /// The circuit's name, as its tab shows it: its file's name, or for one

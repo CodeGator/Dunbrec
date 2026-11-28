@@ -628,21 +628,25 @@ pub fn valid_name(name: &str) -> bool {
     {
         return false;
     }
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    !matches!(
-        stem.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-    )
+    let stem = name.split('.').next().unwrap_or("").trim_end();
+    !reserved(&stem.to_ascii_uppercase())
+}
+
+/// Whether Windows keeps the name `stem` (in capitals) for a device: the
+/// console, printer and null devices and the numbered serial and parallel ports.
+fn reserved(stem: &str) -> bool {
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    matches!(stem, "CON" | "PRN" | "AUX" | "NUL")
+        || port.is_some_and(|n| {
+            // Windows counts superscript one, two and three as digits too.
+            let mut digits = n.chars();
+            matches!(
+                (digits.next(), digits.next()),
+                (Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+            )
+        })
 }
 
 // ------------------------------------------- circuits and their code ---
@@ -1133,6 +1137,9 @@ pub fn rewrite_refs(
 pub struct Renamed {
     /// Schematic files rewritten on disk to follow the rename.
     pub rewritten: Vec<PathBuf>,
+    /// Schematic files that are there but could not be read, and so may still
+    /// refer to the old name.
+    pub unread: Vec<PathBuf>,
 }
 
 /// Rename `from` to `to` on the disk (in the same folder, or any other free
@@ -1171,6 +1178,10 @@ pub fn rename(
             dbr_new.parent().unwrap_or(none).to_path_buf(),
         );
         let Ok(mut s) = dunbrec_io::dbr::load(&dbr_new) else {
+            // One that is missing is marked as such in the project already.
+            if dbr_new.exists() {
+                out.unread.push(dbr_new);
+            }
             continue;
         };
         if rewrite_refs(&mut s, &old_dir, &new_dir, &from_n, &to_n) > 0 {
@@ -1388,6 +1399,17 @@ mod tests {
         ] {
             assert!(!valid_name(bad), "{bad:?}");
         }
+        // Every serial and parallel port Windows reserves.
+        for port in ["COM", "lpt"] {
+            for n in ["1", "4", "5", "9", "\u{b2}"] {
+                assert!(!valid_name(&format!("{port}{n}")), "{port}{n}");
+                assert!(!valid_name(&format!("{port}{n}.asm")), "{port}{n}.asm");
+            }
+            for fine in ["", "10", "x", "0"] {
+                assert!(valid_name(&format!("{port}{fine}")), "{port}{fine}");
+            }
+        }
+        assert!(!valid_name("aux .txt") && valid_name("console"));
         assert_eq!(with_extension("blink", "asm"), "blink.asm");
         assert_eq!(with_extension("Blink.ASM", "asm"), "Blink.ASM");
     }

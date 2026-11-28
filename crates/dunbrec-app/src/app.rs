@@ -874,7 +874,10 @@ impl DunbrecApp {
         if !self.circuit_open {
             return;
         }
-        let new = self.active_mut().newly_used();
+        let (new, problems) = self.active_mut().newly_used();
+        if !problems.is_empty() {
+            self.message = Some(source_problems(&problems));
+        }
         if new.is_empty() {
             return;
         }
@@ -1450,8 +1453,11 @@ impl DunbrecApp {
                     if first_time && let Err(e) = p.add_file(&path) {
                         self.message = Some(Message::error("Could not update the project file", e));
                     }
-                    if p.contains(&path) && !written.is_empty() {
-                        let _ = p.add_files(&written);
+                    if p.contains(&path)
+                        && !written.is_empty()
+                        && let Err(e) = p.add_files(&written)
+                    {
+                        self.message = Some(Message::error("Could not update the project file", e));
                     }
                     p.refresh();
                 }
@@ -1845,9 +1851,23 @@ impl DunbrecApp {
         let Some(project) = self.project.as_mut() else {
             return;
         };
-        if let Err(e) = project::rename(project, from, to, &open) {
-            self.message = Some(Message::error("Could not rename it", e));
-            return;
+        let unread = match project::rename(project, from, to, &open) {
+            Ok(renamed) => renamed.unread,
+            Err(e) => {
+                self.message = Some(Message::error("Could not rename it", e));
+                return;
+            }
+        };
+        if !unread.is_empty() {
+            let list: Vec<String> = unread.iter().map(|p| p.display().to_string()).collect();
+            let mut message = Message::info(
+                "Renamed, but not everywhere",
+                "These circuits could not be read, so any that used the old name still ask \
+                 for it.",
+            )
+            .with_detail(list.join("\n"));
+            message.kind = dialog::Kind::Warning;
+            self.message = Some(message);
         }
         // The open circuits follow in memory: their own files may have moved,
         // and their references to the renamed file change.
@@ -2173,6 +2193,7 @@ impl DunbrecApp {
             Ok(moved) if moved.is_empty() => {}
             Ok(moved) => {
                 self.active_mut().doc.edit(|s| *s = copy);
+                let mut unlisted = None;
                 if let Some(p) = &mut self.project
                     && self.circuits[self.active]
                         .doc
@@ -2180,7 +2201,7 @@ impl DunbrecApp {
                         .is_some_and(|d| p.contains(d))
                 {
                     let files: Vec<PathBuf> = moved.iter().map(|(_, f)| dir.join(f)).collect();
-                    let _ = p.add_files(&files);
+                    unlisted = p.add_files(&files).err();
                 }
                 let list: Vec<String> = moved
                     .iter()
@@ -2194,6 +2215,9 @@ impl DunbrecApp {
                     )
                     .with_detail(list.join("\n")),
                 );
+                if let Some(e) = unlisted {
+                    self.message = Some(Message::error("Could not update the project file", e));
+                }
                 self.refresh_project();
             }
             Err(e) => {
@@ -7016,6 +7040,28 @@ mod tests {
         f.rig.app.export_to(&out);
         assert!(f.rig.app.message.is_none());
         assert!(out.is_file());
+    }
+
+    #[test]
+    fn failures_with_files_are_reported() {
+        // A chip given a file that is not text.
+        let mut f = fixture("unread-source");
+        std::fs::write(f.root.join("odd.asm"), [0xff, 0xfe, 0x41]).unwrap();
+        f.open(&f.blink.clone());
+        set_firmware(&mut f, "odd.asm");
+        assert!(f.rig.app.message.is_some());
+
+        // A rename while another circuit cannot be read.
+        let mut f = blink_with_a_file("unread-circuit");
+        std::fs::write(&f.divider, "damaged").unwrap();
+        let (from, to) = (f.root.join("blink.asm"), f.root.join("flash.asm"));
+        f.rig.app.rename_in_project(&from, &to);
+        f.rig.settle();
+        assert!(to.is_file());
+        assert!(shows(&f, "Renamed, but not everywhere"), "{:?}", f.rig.seen);
+        let saved = dunbrec_io::dbr::load(&f.blink).unwrap();
+        let code = project::code_of(&saved, &f.blink, &f.root);
+        assert_eq!(code.chips[0].firmware, "flash.asm", "the rest follow");
     }
 
     #[test]

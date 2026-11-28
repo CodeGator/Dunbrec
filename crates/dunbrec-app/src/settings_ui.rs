@@ -286,7 +286,9 @@ impl SettingsDialog {
         if ai.provider == Provider::Ollama {
             ui.label(
                 RichText::new(
-                    "Context size is how much text the model reads at once. The circuit \n                     and firmware need several thousand tokens; larger values use more \n                     video memory and run slower.",
+                    "Context size is how much text the model reads at once. The circuit \
+                     and firmware need several thousand tokens; larger values use more \
+                     video memory and run slower.",
                 )
                 .weak(),
             );

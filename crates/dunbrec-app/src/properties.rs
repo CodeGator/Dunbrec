@@ -340,7 +340,12 @@ impl Properties {
                         ui.label("");
                         ui.label(
                             egui::RichText::new(
-                                "CD4066B quad bilateral switch, 3–18 V. Each switch passes                                  a signal either way between its two pins while its control                                  pin is above half of VDD, and blocks it below. Signals must                                  stay between VSS and VDD. The on resistance depends on the                                  supply: typically 470 Ω at 5 V, 180 Ω at 10 V, 125 Ω at 15 V.                                  Tie unused controls to VSS.",
+                                "CD4066B quad bilateral switch, 3–18 V. Each switch passes a \
+                                 signal either way between its two pins while its control pin \
+                                 is above half of VDD, and blocks it below. Signals must stay \
+                                 between VSS and VDD. The on resistance depends on the supply: \
+                                 typically 470 Ω at 5 V, 180 Ω at 10 V, 125 Ω at 15 V. Tie \
+                                 unused controls to VSS.",
                             )
                             .small()
                             .weak(),
@@ -423,10 +428,7 @@ impl Properties {
                             .show_ui(ui, |ui| {
                                 for name in schematic.sources.keys() {
                                     let reference = source_reference(name);
-                                    if ui
-                                        .selectable_label(*firmware == reference, name)
-                                        .clicked()
-                                    {
+                                    if ui.selectable_label(*firmware == reference, name).clicked() {
                                         *firmware = reference;
                                         changed = true;
                                     }
