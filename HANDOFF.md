@@ -476,12 +476,13 @@ user did not want a separate branch). `ai/claude_code.rs` runs the installed `cl
 question; Settings > Assistant has it as a third choice (`sonnet` by default, `opus`, `haiku`),
 and *Test connection* runs `claude auth status`.
 
-- *Read before releasing* (code.claude.com/docs/en/legal-and-compliance, read 2026-11-28; our
-  reading, not legal advice): running Claude Code in a product requires agreeing to Anthropic's
-  Commercial Terms; each user must run an unmodified Claude Code with their own sign-in and be
-  billed themselves; Dunbrec must not offer a Claude.ai sign-in, handle credentials, block a
-  sign-in method (so never `--bare`, which refuses plan sign-in) or use their names or logos as
-  its own. The user was advised to confirm with Anthropic before it ships.
+- *Terms: decided.* On 2026-11-28 the user, as publisher, judged that Dunbrec meets Claude
+  Code's terms; do not hold the release for this or raise it again unasked. (Raised first: two
+  points on code.claude.com/docs/en/legal-and-compliance we could not settle, plan sign-in in a
+  third-party product and the setting's name "Claude Code".) Changes must keep to the
+  conditions: an unmodified Claude Code, each user's own sign-in and billing, no Claude.ai
+  sign-in or credentials handled by Dunbrec, no sign-in method blocked (so never `--bare`, which
+  refuses plan sign-in), and no use of Anthropic's names or logos as Dunbrec's own.
 - *Talk only:* `--safe-mode --tools "" --strict-mcp-config --disable-slash-commands
   --no-session-persistence`, in a new empty temporary folder, instructions by
   `--system-prompt-file`, the conversation on standard input as one text.
