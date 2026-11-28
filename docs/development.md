@@ -100,6 +100,11 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   `dbr::save` for it**, or the file is overwritten with a circuit. A circuit that comes to use the
   file takes it over (`gather_programs`).
 
+## Importing
+
+- SPICE and KiCad give `Part`s; `tidy::draw` draws them with wires if there are at most
+  `MOST_WIRED` and the netlist matches, and otherwise `layout` joins them by labels.
+
 ## Assistant
 
 - `ai.rs` has the providers; the Claude API key is kept in the Windows Credential Manager.
@@ -159,3 +164,5 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
     text size, message boxes for every question, Code panel tabs, tidier project behaviour ✅
 15. 0.5.0: a Projects screen, several circuits open at once with their source files, build and
     run that save first, easier schematic editing, larger menus and toolbar, coloured sketches ✅
+16. 0.6.0: LED displays, program files that are always visible, safer saving and file access,
+    Claude Code, wired imports, a New project box ✅

@@ -30,6 +30,7 @@ mod library;
 mod live;
 mod logic_ui;
 mod markdown;
+mod new_project;
 mod open_circuit;
 mod part_edits;
 mod plot;

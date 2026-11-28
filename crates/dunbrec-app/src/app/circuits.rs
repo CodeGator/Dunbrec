@@ -428,6 +428,7 @@ impl DunbrecApp {
             || self.message.is_some()
             || self.confirm_delete.is_some()
             || self.name_prompt.is_some()
+            || self.new_project_box.is_some()
             || self.shared_ask.is_some()
             || self.overwrite_ask.is_some()
             || self.shared_edit.is_some()

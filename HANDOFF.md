@@ -16,11 +16,11 @@ quotes; git has those.
   leave a file half-written; "Open file location" in the project's menus; faulty KiCad files
   no longer crash the app; a SPICE import is limited to 5,000 parts; Stop works on a silent
   assistant; Arduino builds time out; releases run the checks first (the workflow has not run
-  yet); one unreadable setting no longer resets all.
+  yet); one unreadable setting no longer resets all;
+  imports are drawn with wires; New project is a message box that can give the project a folder.
 - **Not yet tried by the user:** formatted assistant answers, the new conversation on changing
   model, the bar display's bolder look, and several chains on neighbouring chip pins.
-- Releasing 0.6.0 has not been asked for.
-- 622 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 631 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -60,6 +60,9 @@ cargo fmt --all
 - Problems with a circuit's files are reported only once it is open.
 - Dropping a part keeps the Place tool. Releasing Ctrl drops an unfinished wire.
 - Build and Run save first.
+- A new project gets a folder of its own unless the user unticks it.
+- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept
+  (keeping it was offered for later).
 
 **Files**
 

@@ -584,6 +584,15 @@ impl DunbrecApp {
             }
         }
 
+        if let Some(ask) = &mut self.new_project_box
+            && let Some(answer) = ask.show(ctx)
+        {
+            self.new_project_box = None;
+            if let Some(choice) = answer {
+                self.make_project(choice);
+            }
+        }
+
         if let (Some(prompt), Some(project)) = (&mut self.name_prompt, &self.project) {
             match prompt.show(ctx, project) {
                 Some(Some(command)) => {

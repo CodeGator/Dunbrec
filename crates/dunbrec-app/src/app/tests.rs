@@ -2328,6 +2328,53 @@ fn failures_with_files_are_reported() {
 }
 
 #[test]
+fn a_new_project_is_made_from_its_message_box() {
+    let mut f = fixture("new-box");
+    // Somewhere for it to go, as if the last one had been put there.
+    let place = f.root.join("Projects");
+    std::fs::create_dir(&place).unwrap();
+    f.rig.app.settings.project_location = Some(place.clone());
+    f.rig.app.settings.no_project_folder = false;
+    f.rig
+        .app
+        .run_project_command(project_ui::Command::NewProject);
+    f.rig.settle();
+    assert!(f.rig.app.new_project_box.is_some());
+    f.rig.click("Cancel");
+    assert!(f.rig.app.new_project_box.is_none());
+    assert!(std::fs::read_dir(&place).unwrap().next().is_none());
+
+    // With a folder of its own, which is the suggestion.
+    f.rig.app.new_project();
+    f.rig.settle();
+    f.rig.click("Create");
+    let folder = place.join("My project");
+    let file = folder.join("My project.dbrproj");
+    assert!(file.is_file() && folder.join("Circuit 1.dbr").is_file());
+    assert_eq!(f.rig.app.project.as_ref().unwrap().file, file);
+
+    // The same name again cannot be made: the box stays, and says why.
+    f.rig.app.new_project();
+    f.rig.settle();
+    f.rig.click("Create");
+    assert!(f.rig.app.new_project_box.is_some());
+    assert!(
+        f.rig
+            .seen
+            .iter()
+            .any(|(text, _)| text.contains("already something called")),
+        "{:?}",
+        f.rig.seen
+    );
+    // Unticked: straight into the location, and remembered.
+    f.rig.click("Create a folder for the project");
+    f.rig.click("Create");
+    assert!(place.join("My project.dbrproj").is_file());
+    assert!(f.rig.app.settings.no_project_folder);
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+}
+
+#[test]
 fn the_j_key_is_listed_in_the_shortcuts() {
     assert!(SHORTCUTS.iter().any(|(key, _)| *key == "J"));
 }

@@ -107,6 +107,10 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     /// Project folders, most recent first.
     pub recent_projects: Vec<PathBuf>,
+    /// Where the last new project was put.
+    pub project_location: Option<PathBuf>,
+    /// The user does not want a new project in a folder of its own.
+    pub no_project_folder: bool,
     /// The language model behind the Assistant panel.
     pub ai: crate::ai::AiSettings,
 }
@@ -157,6 +161,8 @@ impl Settings {
         keep!(s.bar_size, text, bar_size);
         keep!(s.recent, text, recent);
         keep!(s.recent_projects, text, recent_projects);
+        keep!(s.project_location, text, project_location);
+        keep!(s.no_project_folder, text, no_project_folder);
         keep!(s.ai.provider, text, ai.provider);
         keep!(s.ai.ollama_url, text, ai.ollama_url);
         keep!(s.ai.ollama_model, text, ai.ollama_model);
@@ -175,6 +181,25 @@ impl Settings {
 
     pub fn forget(&mut self, path: &Path) {
         self.recent.retain(|p| p != path);
+    }
+
+    /// Where a new project is offered to go: where the last one was put,
+    /// else beside the folder of the latest project, else the user's
+    /// documents; empty if none of those is there.
+    pub fn new_project_location(&self) -> PathBuf {
+        let beside_latest = self
+            .recent_projects
+            .first()
+            .and_then(|file| file.parent()?.parent())
+            .map(Path::to_path_buf);
+        let documents = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(|home| PathBuf::from(home).join("Documents"));
+        [self.project_location.clone(), beside_latest, documents]
+            .into_iter()
+            .flatten()
+            .find(|folder| folder.is_dir())
+            .unwrap_or_default()
     }
 
     /// Put the project folder `path` at the top of the recent projects.
@@ -288,6 +313,8 @@ mod tests {
         };
         mine.remember(Path::new("a (1).dbr"));
         mine.remember_project(Path::new(r#"C:\My "work"\p"#));
+        mine.project_location = Some(PathBuf::from("projects"));
+        mine.no_project_folder = true;
         mine.ai.provider = crate::ai::Provider::Claude;
         mine.ai.ollama_url = "http://other:11434".into();
         mine.ai.ollama_model = "m".into();
@@ -327,6 +354,23 @@ mod tests {
         assert_eq!(loaded, expected);
         // Text that is nothing of the kind gives the defaults.
         assert_eq!(Settings::load("garbage"), Settings::default());
+    }
+
+    #[test]
+    fn a_new_project_is_offered_a_place_that_exists() {
+        let dir = std::env::temp_dir().join(format!("dunbrec-place-{}", std::process::id()));
+        let own = dir.join("Amp");
+        std::fs::create_dir_all(&own).unwrap();
+        let mut s = Settings::default();
+        // Beside the folder of the latest project.
+        s.remember_project(&own.join("Amp.dbrproj"));
+        assert_eq!(s.new_project_location(), dir);
+        // Where the last one was put, while that is there.
+        s.project_location = Some(own.clone());
+        assert_eq!(s.new_project_location(), own);
+        s.project_location = Some(dir.join("gone"));
+        assert_eq!(s.new_project_location(), dir);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

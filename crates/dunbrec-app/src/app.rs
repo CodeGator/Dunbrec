@@ -22,6 +22,7 @@ use crate::instruments_ui::{Bench, MeterSignal, Signals, Speed};
 use crate::leds::{LedMeter, Lights};
 use crate::library::{PaletteEntry, palette_groups};
 use crate::live::{Command, Event, LiveSim};
+use crate::new_project::{Choice, NewProject};
 use crate::open_circuit::{DcResults, DocTab, NewFile, OpenCircuit, source_title};
 use crate::project::{self, CircuitCode, Project};
 use crate::project_ui::{self, ProjectPanel};
@@ -217,6 +218,7 @@ pub struct DunbrecApp {
     confirm_delete: Option<DeleteAsk>,
     /// Asking for the name of a new project file or the new name of one.
     name_prompt: Option<project_ui::NamePrompt>,
+    new_project_box: Option<NewProject>,
     /// The screen shown while no project is open.
     projects_screen: crate::projects_screen::ProjectsScreen,
     /// A circuit is open (opened, made, or imported). With none open the
@@ -435,6 +437,7 @@ impl DunbrecApp {
             settings_dialog: Default::default(),
             confirm_delete: None,
             name_prompt: None,
+            new_project_box: None,
             projects_screen: Default::default(),
             circuit_open,
             waiting_circuit,

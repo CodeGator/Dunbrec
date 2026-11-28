@@ -59,19 +59,12 @@ impl DunbrecApp {
         }
     }
 
-    /// Make a project: the usual Save dialog (which can make a folder, or
-    /// pick any existing one) names the project file; a first circuit is made
-    /// beside it and both are opened.
+    /// Ask what a new project is called and where it goes.
     pub(super) fn new_project(&mut self) {
-        let Some(file) = rfd::FileDialog::new()
-            .set_title("New project")
-            .add_filter("Dunbrec project", &[project::EXTENSION])
-            .set_file_name("My project")
-            .save_file()
-        else {
-            return;
-        };
-        self.switch_project(ProjectTarget::Create(file));
+        self.new_project_box = Some(NewProject::new(
+            &self.settings.new_project_location(),
+            !self.settings.no_project_folder,
+        ));
     }
 
     /// Make a circuit in the open project: ask for its name, then list it and
@@ -83,29 +76,26 @@ impl DunbrecApp {
         }
     }
 
-    /// Make a project around the circuit file `circuit`: the usual Save
-    /// dialog names the project file (beside the circuit file to begin with).
-    /// The circuit file stays where it is and is listed by its path.
+    /// Ask the same for a project around the circuit file `circuit`, which
+    /// stays where it is and is listed by its path.
     pub(super) fn new_project_for(&mut self, circuit: &std::path::Path) {
-        let stem = circuit
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "My project".into());
-        let mut dialog = rfd::FileDialog::new()
-            .set_title(format!("New project for “{stem}”"))
-            .add_filter("Dunbrec project", &[project::EXTENSION])
-            .set_file_name(stem);
-        if let Some(dir) = circuit.parent() {
-            dialog = dialog.set_directory(dir);
-        }
-        let Some(file) = dialog.save_file() else {
+        self.new_project_box = Some(NewProject::around(circuit));
+    }
+
+    /// Make the project the user settled on in the new-project box.
+    pub(super) fn make_project(&mut self, choice: Choice) {
+        let Some(circuit) = choice.circuit else {
+            // Offer the same next time.
+            self.settings.project_location = Some(choice.location);
+            self.settings.no_project_folder = !choice.own_folder;
+            self.switch_project(ProjectTarget::Create(choice.file));
             return;
         };
-        match Project::create_for(&file, circuit) {
+        match make_folder(&choice.file).and_then(|()| Project::create_for(&choice.file, &circuit)) {
             Ok(project) => {
                 self.waiting_circuit = None;
                 self.show_project(project);
-                self.request(Pending::OpenPath(circuit.to_path_buf()));
+                self.request(Pending::OpenPath(circuit));
             }
             Err(e) => self.message = Some(Message::error("Could not make the project", e)),
         }
@@ -168,14 +158,16 @@ impl DunbrecApp {
     pub(super) fn go_to_project(&mut self, to: ProjectTarget) {
         match to {
             ProjectTarget::Open(file) => self.open_project(&file),
-            ProjectTarget::Create(file) => match Project::create(&file) {
-                // The first circuit is made and listed, but it is not opened:
-                // no circuit is shown until the user opens one.
-                Ok((project, _first)) => self.show_project(project),
-                Err(e) => {
-                    self.message = Some(Message::error("Could not create the project", e));
+            ProjectTarget::Create(file) => {
+                match make_folder(&file).and_then(|()| Project::create(&file)) {
+                    // The first circuit is made and listed, but it is not opened:
+                    // no circuit is shown until the user opens one.
+                    Ok((project, _first)) => self.show_project(project),
+                    Err(e) => {
+                        self.message = Some(Message::error("Could not create the project", e));
+                    }
                 }
-            },
+            }
         }
     }
 
@@ -758,4 +750,12 @@ impl DunbrecApp {
             }
         }
     }
+}
+
+/// Make the folder the new project file `file` goes in, if it is not there.
+fn make_folder(file: &std::path::Path) -> Result<(), String> {
+    let Some(folder) = file.parent() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(folder).map_err(|e| format!("cannot create {}: {e}", folder.display()))
 }
