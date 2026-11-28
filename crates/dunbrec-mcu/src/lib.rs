@@ -32,6 +32,7 @@ pub mod firmware;
 pub mod hex;
 pub mod isa;
 mod periph;
+pub mod process;
 pub mod programs;
 
 pub use avr::{

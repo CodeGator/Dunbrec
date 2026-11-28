@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Instant;
 
+use dunbrec_mcu::process;
 use serde_json::Value;
 
 use super::{ChatMessage, Delta, Event, Request, Role, SILENCE, TICK};
@@ -36,8 +37,7 @@ const NOT_SIGNED_IN: &str = "Claude Code is not signed in. Run “claude” in a
 const BREAK: char = '\u{200b}';
 /// Claude Code's program, if it is installed.
 pub fn find() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut folders: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    let mut folders = process::search_folders();
     // Where its installers put it, in case the search path lacks it.
     if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
         folders.push(PathBuf::from(home).join(".local").join("bin"));
@@ -45,7 +45,7 @@ pub fn find() -> Option<PathBuf> {
     if let Some(data) = std::env::var_os("APPDATA") {
         folders.push(PathBuf::from(data).join("npm"));
     }
-    find_in(&folders)
+    find_in(&process::full_paths(folders))
 }
 
 /// The first of `folders` that holds Claude Code, and the program there.
@@ -94,14 +94,8 @@ impl Drop for WorkFolder {
 }
 
 fn command(program: &Path, folder: &Path) -> Command {
-    let mut command = Command::new(program);
+    let mut command = process::command(program);
     command.current_dir(folder);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // No console window flashing up from a graphical program.
-        command.creation_flags(0x0800_0000);
-    }
     command
 }
 

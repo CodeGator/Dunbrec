@@ -20,13 +20,22 @@
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+use crate::process;
 
 /// The board every sketch is built for.
 pub const FQBN: &str = "arduino:avr:uno";
+
+/// The longest a build may take. The first one after installing compiles the
+/// Arduino core too, and takes a minute or so.
+const BUILD_LIMIT: Duration = Duration::from_secs(300);
 
 /// What to tell someone who has no tool, in plain words.
 pub const SETUP_HELP: &str = "The Arduino command-line tool is needed to build sketches. \
@@ -134,15 +143,11 @@ pub fn find_cli(configured: Option<&Path>) -> Option<PathBuf> {
     {
         return Some(p.to_path_buf());
     }
-    if let Some(paths) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&paths) {
-            let candidate = dir.join(exe_name());
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    usual_places().into_iter().find(|p| p.is_file())
+    process::search_folders()
+        .into_iter()
+        .map(|folder| folder.join(exe_name()))
+        .chain(process::full_paths(usual_places()))
+        .find(|p| p.is_file())
 }
 
 // ---------------------------------------------------------------------------
@@ -213,19 +218,50 @@ fn sketch_name(name: &str) -> String {
     }
 }
 
-fn run(cli: &Path, args: &[&std::ffi::OsStr]) -> std::io::Result<(bool, String)> {
-    let mut command = Command::new(cli);
-    command.args(args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // No console window flashing up from a graphical program.
-        command.creation_flags(0x0800_0000);
+/// Run `command` to its end: whether it succeeded, and what it printed. One
+/// still going after `limit` is stopped, with the error `TimedOut`.
+fn run(mut command: Command, limit: Duration) -> std::io::Result<(bool, String)> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Each pipe is read on a thread of its own, so that neither fills up.
+    let printed = child.stdout.take().map(read_all);
+    let complained = child.stderr.take().map(read_all);
+    let deadline = Instant::now() + limit;
+    let too_long = || std::io::Error::from(std::io::ErrorKind::TimedOut);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            process::stop(&mut child);
+            return Err(too_long());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut log = String::new();
+    for pipe in [printed, complained].into_iter().flatten() {
+        // A program it left running could hold a pipe open.
+        let left = deadline
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_secs(5));
+        let bytes = pipe.recv_timeout(left).map_err(|_| too_long())?;
+        log.push_str(&String::from_utf8_lossy(&bytes));
     }
-    let output = command.output()?;
-    let mut log = String::from_utf8_lossy(&output.stdout).into_owned();
-    log.push_str(&String::from_utf8_lossy(&output.stderr));
-    Ok((output.status.success(), log))
+    Ok((status.success(), log))
+}
+
+/// Everything `pipe` gives, sent once it closes.
+fn read_all(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = pipe.read_to_end(&mut all);
+        let _ = tx.send(all);
+    });
+    rx
 }
 
 /// Build `source` as an Arduino sketch called `name` with the tool at
@@ -262,20 +298,20 @@ fn build_in(
     std::fs::write(folder.join(&file_name), source)
         .map_err(|e| other("cannot write the sketch", e))?;
 
-    let (ok, log) = run(
-        cli,
-        &[
-            "compile".as_ref(),
-            "--no-color".as_ref(),
-            "--fqbn".as_ref(),
-            FQBN.as_ref(),
-            "--output-dir".as_ref(),
-            out.as_os_str(),
-            folder.as_os_str(),
-        ],
-    )
-    .map_err(|e| {
-        BuildError::NoToolchain(format!("cannot run {}: {e}. {SETUP_HELP}", cli.display()))
+    let mut compile = process::command(cli);
+    compile
+        .args(["compile", "--no-color", "--fqbn", FQBN, "--output-dir"])
+        .arg(&out)
+        .arg(&folder);
+    let (ok, log) = run(compile, BUILD_LIMIT).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::TimedOut {
+            BuildError::Other(format!(
+                "the build had not finished after {} minutes, and was stopped",
+                BUILD_LIMIT.as_secs() / 60
+            ))
+        } else {
+            BuildError::NoToolchain(format!("cannot run {}: {e}. {SETUP_HELP}", cli.display()))
+        }
     })?;
     let diagnostics = parse_diagnostics(&log, &file_name);
     if !ok {
@@ -306,7 +342,8 @@ fn build_in(
 // ---------------------------------------------------------------------------
 // Remembering builds
 
-fn hash_of(source: &str) -> u64 {
+/// A number that changes when the text does.
+pub fn hash_of(source: &str) -> u64 {
     let mut h = DefaultHasher::new();
     source.hash(&mut h);
     h.finish()
@@ -411,6 +448,24 @@ Error during build: exit status 1
         remember("some sketch", vec![1, 2, 3]);
         assert_eq!(cached_image("some sketch"), Some(vec![1, 2, 3]));
         assert_eq!(cached_image("some sketch "), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_that_does_not_finish_is_stopped() {
+        // A shell that starts another program, which runs for half a minute
+        // and holds the shell's output open.
+        let mut slow = process::command("cmd");
+        slow.args(["/C", "ping -n 30 127.0.0.1"]);
+        let started = Instant::now();
+        let err = run(slow, Duration::from_millis(500)).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(10));
+        // One that does finish gives what it printed.
+        let mut quick = process::command("cmd");
+        quick.args(["/C", "echo done"]);
+        let (ok, log) = run(quick, Duration::from_secs(20)).unwrap();
+        assert!(ok && log.contains("done"), "{log}");
     }
 
     // The tests below run the real tool, and do nothing on a machine
