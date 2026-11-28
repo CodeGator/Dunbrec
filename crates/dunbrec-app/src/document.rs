@@ -65,6 +65,17 @@ impl Document {
         &mut self.schematic
     }
 
+    /// Mutable access to go on with a change that has its undo checkpoint
+    /// already: more typing, the next step of a drag. If the document was
+    /// saved since, this is a new change with a checkpoint of its own, or
+    /// it would count as saved when it is not.
+    pub fn continue_edit(&mut self) -> &mut Schematic {
+        if !self.is_dirty() {
+            self.checkpoint();
+        }
+        self.schematic_mut()
+    }
+
     /// Record the current state for undo before a change.
     pub fn checkpoint(&mut self) {
         self.undo.push((self.schematic.clone(), self.state_id));
@@ -156,6 +167,27 @@ impl Document {
 mod tests {
     use super::*;
     use dunbrec_core::{ComponentKind, Point};
+
+    #[test]
+    fn a_change_carried_on_past_a_save_is_unsaved() {
+        let mut doc = Document::default();
+        add_resistor(&mut doc);
+        // Carrying on before any save adds no undo step.
+        doc.continue_edit()
+            .add_wire(Point::new(0, 0), Point::new(1, 0));
+        assert!(doc.is_dirty());
+        doc.mark_saved("a.dbr".into());
+        let saved = doc.schematic().clone();
+        doc.continue_edit()
+            .add_wire(Point::new(2, 0), Point::new(3, 0));
+        assert!(doc.is_dirty());
+        doc.continue_edit()
+            .add_wire(Point::new(4, 0), Point::new(5, 0));
+        // One step takes back all since the save.
+        assert!(doc.undo());
+        assert_eq!(doc.schematic(), &saved);
+        assert!(!doc.is_dirty());
+    }
 
     fn add_resistor(doc: &mut Document) {
         doc.edit(|s| {

@@ -87,7 +87,7 @@ impl Properties {
         }
         if let Some(f) = edit {
             if self.continuous {
-                f(doc.schematic_mut());
+                f(doc.continue_edit());
             } else {
                 doc.edit(f);
             }

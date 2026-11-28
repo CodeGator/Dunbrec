@@ -822,7 +822,7 @@ impl CodeEditor {
                 doc.checkpoint();
                 self.typing = Some(name.to_string());
             }
-            if let Some(f) = doc.schematic_mut().sources.get_mut(name) {
+            if let Some(f) = doc.continue_edit().sources.get_mut(name) {
                 f.text = text;
             }
         }

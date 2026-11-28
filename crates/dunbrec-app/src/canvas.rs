@@ -1967,7 +1967,7 @@ impl Canvas {
                     doc.checkpoint();
                     joined_to(doc.schematic(), &self.selection)
                 });
-                move_items(doc.schematic_mut(), &self.selection, joined, d);
+                move_items(doc.continue_edit(), &self.selection, joined, d);
                 *last = now;
             }
         }
@@ -1979,7 +1979,7 @@ impl Canvas {
                 doc.checkpoint();
                 joined_at(doc.schematic(), *at)
             });
-            move_vertex(doc.schematic_mut(), joined, now);
+            move_vertex(doc.continue_edit(), joined, now);
             *at = now;
         }
         if response.drag_stopped() {
@@ -2758,6 +2758,30 @@ mod tests {
         assert_eq!(rig.canvas.tool, Tool::Wire);
         assert_eq!(rig.canvas.wire_start, Some(Point::new(2, 2)));
         assert!(rig.doc.schematic().wires.is_empty());
+    }
+
+    #[test]
+    fn a_drag_carried_on_past_a_save_is_unsaved() {
+        let mut s = Schematic::new();
+        let id = s.add_component(
+            ComponentKind::Resistor { resistance: 1e3 },
+            Point::new(10, 10),
+        );
+        let mut rig = Rig::new(s);
+        let (from, half, to) = (rig.at(10, 10), rig.at(14, 12), rig.at(18, 14));
+        rig.frame(NO_KEY, vec![egui::Event::PointerMoved(from)]);
+        rig.press(NO_KEY, from, PointerButton::Primary, true);
+        rig.frame(NO_KEY, vec![egui::Event::PointerMoved(half)]);
+        rig.frame(NO_KEY, vec![egui::Event::PointerMoved(half)]);
+        assert!(rig.doc.is_dirty(), "the drag has begun");
+        // Saved with the button still down, as Ctrl+S would, and dragged on.
+        rig.doc.mark_saved("a.dbr".into());
+        rig.frame(NO_KEY, vec![egui::Event::PointerMoved(to)]);
+        rig.press(NO_KEY, to, PointerButton::Primary, false);
+        rig.settle();
+        let moved = rig.doc.schematic().component(id).unwrap().position;
+        assert_eq!(moved, Point::new(18, 14));
+        assert!(rig.doc.is_dirty(), "moved since it was saved");
     }
 
     #[test]

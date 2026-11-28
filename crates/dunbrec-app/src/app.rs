@@ -2000,12 +2000,21 @@ impl DunbrecApp {
         if step != 0 && self.circuit_open && !self.asking() {
             self.cycle_circuits(step);
         }
-        if ctx.wants_keyboard_input() {
-            return;
-        }
         let cmd = |key| KeyboardShortcut::new(Modifiers::COMMAND, key);
         let cmd_shift = |key| KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, key);
         let pressed = |s: KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(&s));
+        // So does saving. The other keys belong to the text being typed.
+        if self.circuit_open && !self.asking() {
+            if pressed(cmd_shift(Key::S)) {
+                self.save(true);
+            }
+            if pressed(cmd(Key::S)) {
+                self.save(false);
+            }
+        }
+        if ctx.wants_keyboard_input() {
+            return;
+        }
         if !self.circuit_open {
             if pressed(cmd(Key::O)) {
                 self.request(Pending::Open);
@@ -2024,12 +2033,6 @@ impl DunbrecApp {
         }
         if pressed(cmd(Key::Z)) {
             self.active_mut().doc.undo();
-        }
-        if pressed(cmd_shift(Key::S)) {
-            self.save(true);
-        }
-        if pressed(cmd(Key::S)) {
-            self.save(false);
         }
         if pressed(cmd(Key::O)) {
             self.request(Pending::Open);
@@ -6118,6 +6121,80 @@ mod tests {
         for tool in [Tool::Wire, Tool::Label, Tool::Probe, junction_tool()] {
             assert!(tool_hint(&tool).is_some_and(|h| h.ends_with("Esc to stop.")));
         }
+    }
+
+    fn ctrl_s(rig: &mut Rig) {
+        let modifiers = Modifiers {
+            ctrl: true,
+            command: true,
+            ..Default::default()
+        };
+        for pressed in [true, false] {
+            rig.frame(vec![egui::Event::Key {
+                key: Key::S,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            }]);
+        }
+        rig.settle();
+    }
+
+    /// "Blink" with its chip's program in a file, saved, that file's tab in
+    /// front.
+    fn typing_fixture(tag: &str) -> Fixture {
+        let mut f = fixture(tag);
+        f.open_both();
+        f.rig.click_circuit("Blink");
+        f.give_the_chip_a_file();
+        let index = f.rig.app.active;
+        assert!(f.rig.app.save_circuit(index, false));
+        f.rig.settle();
+        f
+    }
+
+    /// Put the cursor in the file in front, and type.
+    fn type_in_the_file(f: &mut Fixture, text: &str) {
+        f.rig
+            .click_at(egui::pos2(700.0, 400.0), egui::PointerButton::Primary);
+        assert!(f.rig.ctx.wants_keyboard_input(), "typing");
+        f.rig.frame(vec![egui::Event::Text(text.into())]);
+        f.rig.settle();
+    }
+
+    fn blink_shown(f: &Fixture) -> String {
+        let s = f.rig.app.active().doc.schematic();
+        s.sources["blink.asm"].text.clone()
+    }
+
+    fn blink_on_disk(f: &Fixture) -> String {
+        std::fs::read_to_string(f.root.join("blink.asm")).unwrap()
+    }
+
+    #[test]
+    fn ctrl_s_saves_while_typing_and_later_text_is_unsaved() {
+        let mut f = typing_fixture("save-typing");
+        type_in_the_file(&mut f, "; first");
+        ctrl_s(&mut f.rig);
+        assert!(blink_on_disk(&f).contains("; first"));
+        assert!(!f.rig.app.active().doc.is_dirty());
+        // The cursor stays, and typing goes on.
+        assert!(f.rig.ctx.wants_keyboard_input(), "still typing");
+        f.rig.frame(vec![egui::Event::Text("; second".into())]);
+        f.rig.settle();
+        assert!(f.rig.app.active().doc.is_dirty(), "not saved yet");
+        // Coming back from another window keeps it.
+        f.rig.app.refresh_project();
+        assert!(blink_shown(&f).contains("; second"), "{}", blink_shown(&f));
+        // Undo goes back to what was saved, and so to nothing unsaved.
+        assert!(f.rig.app.active_mut().doc.undo());
+        assert!(!f.rig.app.active().doc.is_dirty());
+        assert_eq!(blink_shown(&f), blink_on_disk(&f));
+        assert!(f.rig.app.active_mut().doc.redo());
+        ctrl_s(&mut f.rig);
+        assert!(blink_on_disk(&f).contains("; second"));
+        assert!(!f.rig.app.active().doc.is_dirty());
     }
 
     /// Change the active circuit's source file `name` as typing would.
