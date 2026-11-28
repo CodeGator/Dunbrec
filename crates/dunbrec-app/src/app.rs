@@ -342,8 +342,8 @@ impl DunbrecApp {
     ) -> Self {
         let settings: Settings = cc
             .storage
-            .and_then(|s| eframe::get_value(s, STORAGE_KEY))
-            .unwrap_or_default();
+            .and_then(|s| s.get_string(STORAGE_KEY))
+            .map_or_else(Settings::default, |text| Settings::load(&text));
         cc.egui_ctx.set_fonts(crate::fonts::definitions());
         cc.egui_ctx.set_theme(settings.theme.preference());
         cc.egui_ctx.set_zoom_factor(settings.text_size.factor());

@@ -111,7 +111,61 @@ pub struct Settings {
     pub ai: crate::ai::AiSettings,
 }
 
+/// One setting of `$text`, read by itself: `None` if it is not there or this
+/// version cannot read it. The others are passed over.
+macro_rules! one {
+    ($text:expr, $name:ident) => {{
+        #[derive(Deserialize)]
+        struct One<T> {
+            $name: T,
+        }
+        ron::from_str::<One<_>>($text).ok().map(|one| one.$name)
+    }};
+    ($text:expr, ai . $name:ident) => {{
+        #[derive(Deserialize)]
+        struct Ai<T> {
+            $name: T,
+        }
+        #[derive(Deserialize)]
+        struct One<T> {
+            ai: Ai<T>,
+        }
+        ron::from_str::<One<_>>($text).ok().map(|one| one.ai.$name)
+    }};
+}
+
+/// Replace `$setting` with the value in `$text`, if it can be read.
+macro_rules! keep {
+    ($setting:expr, $($from:tt)*) => {
+        if let Some(value) = one!($($from)*) {
+            $setting = value;
+        }
+    };
+}
+
 impl Settings {
+    /// The settings in `text`, as they were stored. A value this version does
+    /// not know (a choice a newer Dunbrec saved, say) costs that setting
+    /// alone, which starts at its default; the others are kept.
+    pub fn load(text: &str) -> Settings {
+        if let Ok(all) = ron::from_str(text) {
+            return all;
+        }
+        let mut s = Settings::default();
+        keep!(s.theme, text, theme);
+        keep!(s.text_size, text, text_size);
+        keep!(s.bar_size, text, bar_size);
+        keep!(s.recent, text, recent);
+        keep!(s.recent_projects, text, recent_projects);
+        keep!(s.ai.provider, text, ai.provider);
+        keep!(s.ai.ollama_url, text, ai.ollama_url);
+        keep!(s.ai.ollama_model, text, ai.ollama_model);
+        keep!(s.ai.ollama_context, text, ai.ollama_context);
+        keep!(s.ai.claude_model, text, ai.claude_model);
+        keep!(s.ai.claude_code_model, text, ai.claude_code_model);
+        s
+    }
+
     /// Put `path` at the top of the recent-files list.
     pub fn remember(&mut self, path: &Path) {
         self.recent.retain(|p| p != path);
@@ -221,6 +275,58 @@ mod tests {
         assert_eq!(s.theme, Theme::Dark);
         assert_eq!(s.text_size, TextSize::Normal);
         assert!(s.recent.is_empty());
+    }
+
+    #[test]
+    fn a_value_from_a_newer_version_costs_only_that_setting() {
+        // Every setting changed from its default, stored as eframe does.
+        let mut mine = Settings {
+            theme: Theme::Dark,
+            text_size: TextSize::Huge,
+            bar_size: BarSize::Large,
+            ..Settings::default()
+        };
+        mine.remember(Path::new("a (1).dbr"));
+        mine.remember_project(Path::new(r#"C:\My "work"\p"#));
+        mine.ai.provider = crate::ai::Provider::Claude;
+        mine.ai.ollama_url = "http://other:11434".into();
+        mine.ai.ollama_model = "m".into();
+        mine.ai.ollama_context = 4096;
+        mine.ai.claude_model = "c".into();
+        mine.ai.claude_code_model = "opus".into();
+        let stored = ron::ser::to_string(&mine).unwrap();
+        assert_eq!(Settings::load(&stored), mine);
+
+        let newer = |old: &str, new: &str| {
+            assert!(stored.contains(old), "{stored}");
+            stored.replace(old, new)
+        };
+        // An unknown theme: it alone goes back to the default.
+        let loaded = Settings::load(&newer("theme:Dark", "theme:Sepia"));
+        let expected = Settings {
+            theme: Theme::System,
+            ..mine.clone()
+        };
+        assert_eq!(loaded, expected);
+        // An unknown provider, even one holding values: the rest of the
+        // assistant's settings stay.
+        for provider in ["provider:Elsewhere", "provider:Elsewhere(url:\"x\")"] {
+            let loaded = Settings::load(&newer("provider:Claude", provider));
+            let mut expected = mine.clone();
+            expected.ai.provider = Default::default();
+            assert_eq!(loaded, expected, "{provider}");
+        }
+        // Two at once.
+        let both = newer("bar_size:Large", "bar_size:Enormous").replace("Huge", "Vast");
+        let loaded = Settings::load(&both);
+        let expected = Settings {
+            bar_size: BarSize::default(),
+            text_size: TextSize::default(),
+            ..mine.clone()
+        };
+        assert_eq!(loaded, expected);
+        // Text that is nothing of the kind gives the defaults.
+        assert_eq!(Settings::load("garbage"), Settings::default());
     }
 
     #[test]
