@@ -1,6 +1,7 @@
 //! Opening, importing, exporting and saving.
 
 use super::*;
+use dunbrec_io::tidy;
 
 impl DunbrecApp {
     // ------------------------------------------------------- files ---
@@ -133,7 +134,7 @@ impl DunbrecApp {
         };
         let result = match action {
             Pending::ImportKicad => dunbrec_io::kicad::import(&text)
-                .map(|imp| (imp.to_schematic(), imp.warnings))
+                .map(|imp| (imp.draw(), imp.parts.len(), imp.warnings))
                 .map_err(|e| e.to_string()),
             _ => dunbrec_io::spice::import(&text)
                 .map(|imp| {
@@ -144,12 +145,12 @@ impl DunbrecApp {
                             imp.directives.join("; ")
                         ));
                     }
-                    (imp.to_schematic(), notes)
+                    (imp.draw(), imp.parts.len(), notes)
                 })
                 .map_err(|e| e.to_string()),
         };
         match result {
-            Ok((schematic, notes)) => {
+            Ok(((schematic, wired), parts, notes)) => {
                 let mut doc = Document::new(schematic, None);
                 // A fresh import is unsaved work.
                 doc.checkpoint();
@@ -159,12 +160,20 @@ impl DunbrecApp {
                 let name = path
                     .file_name()
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                let how = if wired {
+                    "It is drawn with wires".to_string()
+                } else if parts > tidy::MOST_WIRED {
+                    format!(
+                        "It has more than {} parts, so they are joined by net labels",
+                        tidy::MOST_WIRED
+                    )
+                } else {
+                    "It could not be drawn with wires, so its parts are joined by net labels"
+                        .to_string()
+                };
                 let mut message = Message::info(
                     "Import complete",
-                    format!(
-                        "Imported “{name}”. Parts are connected by net labels; rearrange \
-                         them as you like."
-                    ),
+                    format!("Imported “{name}”. {how}; rearrange it as you like."),
                 );
                 if !notes.is_empty() {
                     let mut detail = String::new();

@@ -5,8 +5,8 @@
 //! continuation lines and comments. Analysis commands are kept as text.
 //! Anything else is skipped with a warning rather than failing the import.
 //!
-//! The result is a list of [`Part`]s plus models, which
-//! [`layout`](crate::layout::layout) turns into a schematic.
+//! The result is a list of [`Part`]s plus models, which [`draw`] turns into a
+//! schematic.
 
 use std::collections::HashMap;
 
@@ -16,7 +16,8 @@ use dunbrec_core::{
 };
 use thiserror::Error;
 
-use crate::layout::{Part, layout};
+use crate::layout::Part;
+use crate::tidy::draw;
 
 /// The most parts an import makes: far more than can usefully be drawn.
 const MAX_PARTS: usize = 5000;
@@ -45,9 +46,15 @@ pub struct SpiceImport {
 }
 
 impl SpiceImport {
-    /// Lay the parts out as a schematic.
+    /// The parts as a schematic, and whether they are drawn with wires (see
+    /// [`draw`]). A source drawing's own arrangement is not kept.
+    pub fn draw(&self) -> (Schematic, bool) {
+        draw(&self.parts, self.models.clone())
+    }
+
+    /// The parts as a schematic.
     pub fn to_schematic(&self) -> Schematic {
-        layout(&self.parts, self.models.clone())
+        self.draw().0
     }
 }
 

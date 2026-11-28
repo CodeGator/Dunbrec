@@ -22,9 +22,9 @@
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
-use dunbrec_core::{ComponentKind, ModelLibrary, Point, Rotation, Schematic};
+use dunbrec_core::{ComponentKind, ModelLibrary, Point, Rotation, Schematic, build_netlist};
 
-use crate::layout::{MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, outward};
+use crate::layout::{MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, layout, outward};
 
 /// Clear columns between neighbouring columns.
 const GAP: i32 = 6;
@@ -323,6 +323,53 @@ fn body_cells(pins: &[Point]) -> Vec<Point> {
     }
     out.retain(|c| !pins.contains(c));
     out
+}
+
+/// The most parts an imported circuit is drawn with wires: more make a strip
+/// too wide to follow, and take long to route.
+pub const MOST_WIRED: usize = 60;
+
+/// Draw the parts of an imported circuit: with wires if there are few enough
+/// and the drawing joins exactly what they say, and otherwise joined by net
+/// labels. Returns the drawing and whether it is the wired one.
+pub fn draw(parts: &[Part], models: ModelLibrary) -> (Schematic, bool) {
+    if parts.len() <= MOST_WIRED
+        && let Some(s) = tidy(parts, models.clone())
+        && joins_as(&s, parts)
+    {
+        return (s, true);
+    }
+    (layout(parts, models), false)
+}
+
+/// Whether `s` has every one of `parts`, with two pins on one net exactly when
+/// the parts put them there, and each net under its name.
+fn joins_as(s: &Schematic, parts: &[Part]) -> bool {
+    let netlist = build_netlist(s);
+    // The node each net came to, and the net each node stands for.
+    let mut node_of = HashMap::new();
+    let mut net_of = HashMap::new();
+    parts.iter().all(|part| {
+        let mut named = netlist
+            .elements
+            .iter()
+            .filter(|e| e.designator == part.designator);
+        let (Some(element), None) = (named.next(), named.next()) else {
+            return false;
+        };
+        element.nodes.len() == part.nets.len()
+            && part.nets.iter().zip(&element.nodes).all(|(net, &node)| {
+                let net = if is_ground(net) { "0" } else { net.as_str() };
+                let named_so = if net == "0" {
+                    node.0 == 0
+                } else {
+                    netlist.nodes[node.0].name == net
+                };
+                named_so
+                    && *node_of.entry(net).or_insert(node) == node
+                    && *net_of.entry(node).or_insert(net) == net
+            })
+    })
 }
 
 /// Draw `parts` with wires, or `None` if they cannot be laid out that way.
@@ -770,4 +817,63 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
         s.add_label(name.clone(), shift(*at));
     }
     Some(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spice::import;
+
+    fn parts(netlist: &str) -> Vec<Part> {
+        import(&format!("t\n{netlist}")).unwrap().parts
+    }
+
+    #[test]
+    fn an_imported_circuit_is_drawn_with_wires() {
+        let amplifier = parts(
+            "V1 vcc 0 12\nVIN in 0 SIN(0 10m 1k)\nC1 in b 10u\nR1 vcc b 47k\nR2 b 0 10k\n\
+             RC vcc c 4.7k\nRE e 0 1k\nC2 e 0 100u\nQ1 c b e QN\nC3 c out 10u\nRL out 0 100k\n\
+             .model QN NPN\n",
+        );
+        let (s, wired) = draw(&amplifier, ModelLibrary::new());
+        assert!(wired);
+        assert!(joins_as(&s, &amplifier));
+        // Far fewer labels than the one for each pin of the labelled drawing.
+        assert!(s.labels.len() < layout(&amplifier, ModelLibrary::new()).labels.len() / 2);
+    }
+
+    #[test]
+    fn a_drawing_that_joins_something_else_is_not_accepted() {
+        let wanted = parts("V1 in 0 5\nR1 in a 1k\nR2 a 0 1k\n");
+        let right = draw(&wanted, ModelLibrary::new()).0;
+        assert!(joins_as(&right, &wanted));
+        for other in [
+            // Two nets joined, one split, a part missing, a net renamed.
+            "V1 in 0 5\nR1 in in2 1k\nR2 in2 0 1k\n",
+            "V1 in 0 5\nR1 in a 1k\nR2 b 0 1k\n",
+            "V1 in 0 5\nR1 in a 1k\n",
+            "V1 in 0 5\nR1 in a 1k\nR2 a in 1k\n",
+        ] {
+            let drawn = layout(&parts(other), ModelLibrary::new());
+            assert!(!joins_as(&drawn, &wanted), "{other}");
+        }
+    }
+
+    #[test]
+    fn large_or_awkward_circuits_are_joined_by_labels() {
+        let chain = |n: usize| {
+            let text: String = (0..n)
+                .map(|i| format!("R{i} n{i} n{} 1k\n", i + 1))
+                .collect();
+            parts(&text)
+        };
+        assert!(draw(&chain(MOST_WIRED), ModelLibrary::new()).1);
+        let many = chain(MOST_WIRED + 1);
+        let (s, wired) = draw(&many, ModelLibrary::new());
+        assert!(!wired && joins_as(&s, &many));
+        // A part with both pins on one net cannot be drawn that way.
+        let shorted = parts("R1 a a 1k\nR2 a 0 1k\n");
+        let (s, wired) = draw(&shorted, ModelLibrary::new());
+        assert!(!wired && joins_as(&s, &shorted));
+    }
 }

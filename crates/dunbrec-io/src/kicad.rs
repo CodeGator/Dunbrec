@@ -2,9 +2,9 @@
 //!
 //! Connectivity is computed from KiCad's own drawing: symbol pins (from the
 //! `lib_symbols` embedded in every schematic), wires, junctions, labels and
-//! power symbols, with the same rules as Dunbrec's netlister. Parts are then
-//! placed at their KiCad positions and connected with net-label stubs
-//! ([`layout`]), since Dunbrec's symbols differ in size from KiCad's.
+//! power symbols, with the same rules as Dunbrec's netlister. The parts are
+//! then drawn afresh ([`draw`]), since Dunbrec's symbols differ in size from
+//! KiCad's.
 //!
 //! Parts are recognised by their library symbol (`Device:R`, `Device:Q_NPN_BCE`,
 //! `Simulation_SPICE:VSIN`, ...) or by KiCad's simulation fields (`Sim.Device`,
@@ -20,8 +20,9 @@ use dunbrec_core::{
 };
 use thiserror::Error;
 
-use crate::layout::{Part, layout};
+use crate::layout::Part;
 use crate::sexpr::{self, Sexp};
+use crate::tidy::draw;
 
 #[derive(Debug, Clone, PartialEq, Error)]
 #[error("KiCad import: {0}")]
@@ -35,8 +36,15 @@ pub struct KicadImport {
 }
 
 impl KicadImport {
+    /// The parts as a schematic, and whether they are drawn with wires (see
+    /// [`draw`]). A source drawing's own arrangement is not kept.
+    pub fn draw(&self) -> (Schematic, bool) {
+        draw(&self.parts, self.models.clone())
+    }
+
+    /// The parts as a schematic.
     pub fn to_schematic(&self) -> Schematic {
-        layout(&self.parts, self.models.clone())
+        self.draw().0
     }
 }
 
