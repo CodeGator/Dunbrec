@@ -9,8 +9,8 @@
 use std::io::{BufRead, BufReader};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -212,7 +212,8 @@ pub fn start(request: Request, repaint: impl Fn() + Send + 'static) -> Chat {
     std::thread::spawn(move || {
         let result = match request.settings.provider {
             Provider::ClaudeCode => claude_code::run(&request, &tx, &flag, &repaint),
-            Provider::Ollama | Provider::Claude => run(&request, &tx, &flag, &repaint),
+            Provider::Ollama => run(Web::Ollama, &request, &tx, &flag, &repaint),
+            Provider::Claude => run(Web::Claude, &request, &tx, &flag, &repaint),
         };
         let _ = tx.send(match result {
             Ok(()) => Event::Done,
@@ -228,65 +229,113 @@ fn agent() -> ureq::Agent {
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(10)))
         // A local model can take a while to load before the first word.
-        .timeout_recv_response(Some(Duration::from_secs(300)))
+        .timeout_recv_response(Some(SILENCE))
+        // Longer than any answer: it only ends a connection left behind.
+        .timeout_recv_body(Some(Duration::from_secs(1800)))
         .build()
         .into()
 }
 
+/// The longest wait for the next thing a model says.
+const SILENCE: Duration = Duration::from_secs(300);
+/// How often to look whether the user pressed Stop.
+const TICK: Duration = Duration::from_millis(100);
+
+/// A provider reached over the web.
+#[derive(Debug, Clone, Copy)]
+enum Web {
+    Ollama,
+    Claude,
+}
+
+impl Web {
+    fn name(self) -> &'static str {
+        match self {
+            Web::Ollama => Provider::Ollama.name(),
+            Web::Claude => Provider::Claude.name(),
+        }
+    }
+
+    /// What one line of the reply says.
+    fn parse_line(self, line: &str) -> Delta {
+        match self {
+            Web::Ollama => parse_ollama_line(line),
+            Web::Claude => parse_claude_line(line),
+        }
+    }
+}
+
+/// A request ready to be sent.
+struct Post {
+    url: String,
+    headers: Vec<(&'static str, String)>,
+    body: String,
+}
+
 fn run(
+    web: Web,
     request: &Request,
     tx: &Sender<Event>,
     cancel: &AtomicBool,
     repaint: &dyn Fn(),
 ) -> Result<(), String> {
-    let agent = agent();
-    let settings = &request.settings;
-    let (url, headers, body) = match settings.provider {
-        Provider::Ollama => (
-            format!(
+    let post = match web {
+        Web::Ollama => Post {
+            url: format!(
                 "{}/api/chat",
-                settings.ollama_url.trim().trim_end_matches('/')
+                request.settings.ollama_url.trim().trim_end_matches('/')
             ),
-            Vec::new(),
-            ollama_body(request),
-        ),
-        Provider::Claude => {
-            let key = key::get().ok_or("No Claude API key is saved.")?;
-            (
-                format!("{CLAUDE_URL}/v1/messages"),
-                vec![
-                    ("x-api-key", key),
-                    ("anthropic-version", CLAUDE_VERSION.to_string()),
-                ],
-                claude_body(request),
-            )
-        }
-        Provider::ClaudeCode => return Err("Claude Code is not reached over the web.".into()),
+            headers: Vec::new(),
+            body: ollama_body(request).to_string(),
+        },
+        Web::Claude => Post {
+            url: format!("{CLAUDE_URL}/v1/messages"),
+            headers: vec![
+                (
+                    "x-api-key",
+                    key::get().ok_or("No Claude API key is saved.")?,
+                ),
+                ("anthropic-version", CLAUDE_VERSION.to_string()),
+            ],
+            body: claude_body(request).to_string(),
+        },
     };
-    let mut post = agent.post(&url).header("content-type", "application/json");
-    for (name, value) in &headers {
-        post = post.header(*name, value);
-    }
-    let mut response = post
-        .send(body.to_string())
-        .map_err(|e| format!("Could not reach {}: {e}", settings.provider.name()))?;
-    let status = response.status().as_u16();
-    if status != 200 {
-        let text = response.body_mut().read_to_string().unwrap_or_default();
-        return Err(http_error(status, &text));
-    }
-    let reader = BufReader::new(response.into_body().into_reader());
-    for line in reader.lines() {
+    converse(web, post, SILENCE, tx, cancel, repaint)
+}
+
+/// Send `post` and report the reply as it comes. The connection has a thread
+/// of its own, so that Stop is noticed however long the server is silent; a
+/// thread left waiting goes when the server speaks or its time is up.
+fn converse(
+    web: Web,
+    post: Post,
+    silence: Duration,
+    tx: &Sender<Event>,
+    cancel: &AtomicBool,
+    repaint: &dyn Fn(),
+) -> Result<(), String> {
+    let (line_tx, lines) = channel();
+    std::thread::spawn(move || {
+        if let Err(e) = fetch(web, post, &line_tx) {
+            let _ = line_tx.send(Err(e));
+        }
+    });
+    let mut heard = Instant::now();
+    loop {
         if cancel.load(Ordering::Relaxed) {
             return Ok(());
         }
-        let line = line.map_err(|e| format!("The connection was interrupted: {e}"))?;
-        let delta = match settings.provider {
-            Provider::Ollama => parse_ollama_line(&line),
-            Provider::Claude => parse_claude_line(&line),
-            Provider::ClaudeCode => Delta::Nothing,
+        let line = match lines.recv_timeout(TICK) {
+            Ok(line) => line?,
+            Err(RecvTimeoutError::Timeout) if heard.elapsed() < silence => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(format!("{} stopped replying.", web.name()));
+            }
+            // The reply ended.
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
         };
-        match delta {
+        heard = Instant::now();
+        match web.parse_line(&line) {
             Delta::Text(t) => {
                 if tx.send(Event::Text(t)).is_err() {
                     return Ok(());
@@ -296,6 +345,32 @@ fn run(
             Delta::Finished => return Ok(()),
             Delta::Error(e) => return Err(e),
             Delta::Nothing => {}
+        }
+    }
+}
+
+/// Send `post` and pass on each line of the reply, until it ends or no one
+/// is listening.
+fn fetch(web: Web, post: Post, lines: &Sender<Result<String, String>>) -> Result<(), String> {
+    let mut sending = agent()
+        .post(&post.url)
+        .header("content-type", "application/json");
+    for (name, value) in &post.headers {
+        sending = sending.header(*name, value);
+    }
+    let mut response = sending
+        .send(post.body)
+        .map_err(|e| format!("Could not reach {}: {e}", web.name()))?;
+    let status = response.status().as_u16();
+    if status != 200 {
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        return Err(http_error(status, &text));
+    }
+    let reader = BufReader::new(response.into_body().into_reader());
+    for line in reader.lines() {
+        let line = line.map_err(|e| format!("The connection was interrupted: {e}"))?;
+        if lines.send(Ok(line)).is_err() {
+            break;
         }
     }
     Ok(())
@@ -581,6 +656,62 @@ mod tests {
         assert!(parse_ollama_models(r#"{"x":1}"#).is_err());
         let c = parse_claude_models(r#"{"data":[{"id":"claude-sonnet-5-5"}]}"#).unwrap();
         assert_eq!(c, ["claude-sonnet-5-5"]);
+    }
+
+    /// A server on this computer that sends `reply` to one request and then
+    /// says nothing more, keeping the connection open.
+    fn stalling_server(reply: &'static str) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut connection, _) = listener.accept().unwrap();
+            let _ = connection.read(&mut [0; 4096]);
+            let _ = connection.write_all(reply.as_bytes());
+            std::thread::sleep(Duration::from_secs(60));
+        });
+        url
+    }
+
+    /// The head of a reply, and one piece of an answer.
+    const STARTED: &str = "HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n\
+                           {\"message\":{\"content\":\"Hi\"},\"done\":false}\n";
+
+    #[test]
+    fn stop_works_while_the_server_is_silent() {
+        // Silent after part of an answer, and silent from the start.
+        for reply in [STARTED, ""] {
+            let mut asking = request();
+            asking.settings.ollama_url = stalling_server(reply);
+            let chat = start(asking, || {});
+            let next = || chat.events.recv_timeout(Duration::from_secs(10));
+            if !reply.is_empty() {
+                assert!(matches!(next(), Ok(Event::Text(t)) if t == "Hi"));
+            }
+            let pressed = Instant::now();
+            chat.cancel();
+            assert!(matches!(next(), Ok(Event::Done)));
+            assert!(pressed.elapsed() < Duration::from_secs(5));
+        }
+    }
+
+    #[test]
+    fn a_server_that_falls_silent_is_given_up_on() {
+        let post = Post {
+            url: stalling_server(STARTED),
+            headers: Vec::new(),
+            body: String::new(),
+        };
+        let (tx, _events) = channel();
+        let result = converse(
+            Web::Ollama,
+            post,
+            Duration::from_millis(500),
+            &tx,
+            &AtomicBool::new(false),
+            &|| {},
+        );
+        assert_eq!(result, Err("Ollama stopped replying.".to_string()));
     }
 
     #[test]

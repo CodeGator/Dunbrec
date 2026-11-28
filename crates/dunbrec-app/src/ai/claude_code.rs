@@ -17,11 +17,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::Value;
 
-use super::{ChatMessage, Delta, Event, Request, Role};
+use super::{ChatMessage, Delta, Event, Request, Role, SILENCE, TICK};
 
 /// The model names offered in Settings.
 pub const MODELS: [&str; 3] = ["sonnet", "opus", "haiku"];
@@ -34,11 +34,6 @@ const NOT_SIGNED_IN: &str = "Claude Code is not signed in. Run “claude” in a
 
 /// Zero-width space.
 const BREAK: char = '\u{200b}';
-/// The longest wait for the next thing Claude Code says.
-const SILENCE: Duration = Duration::from_secs(300);
-/// How often to look whether the user pressed Stop.
-const TICK: Duration = Duration::from_millis(100);
-
 /// Claude Code's program, if it is installed.
 pub fn find() -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
