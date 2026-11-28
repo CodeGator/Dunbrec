@@ -657,12 +657,32 @@ impl DunbrecApp {
         if path.extension().is_none() {
             path.set_extension("cir");
         }
+        self.export_to(&path);
+    }
+
+    /// Write the active circuit to `path` as a SPICE netlist, or say why not.
+    fn export_to(&mut self, path: &std::path::Path) {
+        use dunbrec_io::spice_export::{ExportError, export};
         let title = self.active().name();
-        let result = dunbrec_io::spice_export::export(self.active().doc.schematic(), &title, &[])
-            .map_err(|_| "Fix the problems listed under Checks first.".to_string())
-            .and_then(|text| dunbrec_io::safe::write(&path, text).map_err(|e| e.to_string()));
-        if let Err(e) = result {
-            self.message = Some(Message::file_error("Could not export the file", &path, e));
+        let text = match export(self.active().doc.schematic(), &title, &[]) {
+            Ok(text) => text,
+            Err(e) => {
+                let why = match e {
+                    ExportError::Netlist(_) => {
+                        "Fix the problems listed under Checks first.".to_string()
+                    }
+                    ExportError::Digital(parts) => format!(
+                        "Logic parts, microcontrollers, 555 timers and CD4066 switches cannot \
+                         be written to a SPICE netlist. This circuit has: {}.",
+                        parts.join(", ")
+                    ),
+                };
+                self.message = Some(Message::error("Could not export the circuit", why));
+                return;
+            }
+        };
+        if let Err(e) = dunbrec_io::safe::write(path, text) {
+            self.message = Some(Message::file_error("Could not export the file", path, e));
         }
     }
 
@@ -1653,6 +1673,11 @@ impl DunbrecApp {
                 Err(e) => self.message = Some(Message::error("Could not create it", e)),
             },
             C::AddExisting => self.add_existing_files(),
+            C::ShowInFolder(path) => {
+                if let Err(e) = crate::projects_screen::show_in_folder(&path) {
+                    self.message = Some(Message::error("Could not show the folder", e));
+                }
+            }
             C::RemoveFromProject(path) => self.ask_remove(path),
             C::Rename { from, to } => self.rename_in_project(&from, &to),
             C::AskCircuit(dir) => {
@@ -5745,6 +5770,7 @@ mod tests {
             menu_of(&mut f, row);
             for item in [
                 "Open",
+                "Open file location",
                 "Rename…",
                 "Remove from project",
                 "Delete from disk…",
@@ -6966,6 +6992,30 @@ mod tests {
         assert!(!spare.exists());
         assert!(f.rig.open_names().is_empty());
         assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+    }
+
+    #[test]
+    fn a_refused_export_says_why() {
+        let mut f = fixture("export");
+        let out = f.root.join("out.cir");
+        // A microcontroller has no SPICE form, though nothing is wrong.
+        f.open(&f.blink.clone());
+        f.rig.app.export_to(&out);
+        f.rig.settle();
+        assert!(!out.exists());
+        assert!(
+            f.rig
+                .seen
+                .iter()
+                .any(|(text, _)| text.ends_with("This circuit has: U1, LED1.")),
+            "{:?}",
+            f.rig.seen
+        );
+        f.rig.click("OK");
+        f.open(&f.divider.clone());
+        f.rig.app.export_to(&out);
+        assert!(f.rig.app.message.is_none());
+        assert!(out.is_file());
     }
 
     #[test]

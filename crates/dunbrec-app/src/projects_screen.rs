@@ -487,9 +487,14 @@ impl ProjectsScreen {
 /// Show `path`'s folder in the system's file browser.
 pub fn show_in_folder(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    let result = std::process::Command::new("explorer")
-        .arg(format!("/select,{}", path.display()))
-        .spawn();
+    let result = {
+        use std::os::windows::process::CommandExt;
+        // Explorer reads its command line its own way: the quotes must be
+        // round the path alone, so they are not left to `arg`.
+        std::process::Command::new("explorer")
+            .raw_arg(select_argument(path))
+            .spawn()
+    };
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open")
         .arg("-R")
@@ -502,6 +507,14 @@ pub fn show_in_folder(path: &Path) -> Result<(), String> {
     result.map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// What tells Explorer to show the folder of `path` with it selected. No
+/// Windows file name can hold a quote.
+#[cfg(target_os = "windows")]
+fn select_argument(path: &Path) -> String {
+    // Explorer does not take forward slashes.
+    format!("/select,\"{}\"", crate::project::normalize(path).display())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -512,6 +525,16 @@ mod tests {
 
     fn stems(list: &[PathBuf]) -> Vec<String> {
         list.iter().map(|p| stem_of(p)).collect()
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn explorer_is_given_the_path_quoted_with_its_own_slashes() {
+        let path = Path::new(r"C:\My Work\Project 1").join("fw/blink, two.ino");
+        assert_eq!(
+            select_argument(&path),
+            r#"/select,"C:\My Work\Project 1\fw\blink, two.ino""#
+        );
     }
 
     #[test]

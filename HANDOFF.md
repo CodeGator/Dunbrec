@@ -8,16 +8,16 @@ quotes; git has those.
 
 ## Status (2026-11-28)
 
-- **0.5.0** is released and published. **0.6.0** is in progress on branch `0.6.0`, pushed up to
-  `9803e2b`; later commits are not pushed.
+- **0.5.0** is released and published. **0.6.0** is in progress on branch `0.6.0`.
 - New in 0.6.0: LED, bar and 7-segment displays; every chip's program is a visible file; the
   assistant adds every part, works through Claude Code too and formats its answers; Ctrl+S works
   while typing; source files stay inside the project folder; saving does not write over other
-  programs' changes; program files no chip runs open in tabs of their own.
+  programs' changes; program files no chip runs open in tabs of their own; a failed save cannot
+  leave a file half-written; "Open file location" in the project's menus.
 - **Not yet tried by the user:** formatted assistant answers, the new conversation on changing
   model, the bar display's bolder look, and several chains on neighbouring chip pins.
 - Releasing 0.6.0 has not been asked for.
-- 600 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 608 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -96,8 +96,7 @@ cargo fmt --all
 6. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
    expressions, EXP/SFFM sources.
-7. **Projects:** no multi-file C++ builds, build cache, "reveal in Explorer" or search; a chip's
-   program list shows only files its circuit already has; the installer's project-file
+7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows only files its circuit already has; the installer's project-file
    association is untried.
 8. **Small faults, not fixed:** runs of spaces in the CD4066 hint (`properties.rs`) and context
    size hint (`settings_ui.rs`); source text boxes take their id from the file name alone, so

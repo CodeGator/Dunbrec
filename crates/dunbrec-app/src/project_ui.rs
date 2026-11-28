@@ -99,6 +99,8 @@ pub enum Command {
         from: PathBuf,
         to: PathBuf,
     },
+    /// Show a file or folder in the system's file browser.
+    ShowInFolder(PathBuf),
     /// Take a file or folder out of the project, leaving it on the disk.
     RemoveFromProject(PathBuf),
     /// The user asked to delete a file or folder from the disk; the app
@@ -172,7 +174,7 @@ impl ProjectPanel {
                 project.file.display()
             ))
             .context_menu(|ui| {
-                if let Some(command) = root_menu(ui, &project.root) {
+                if let Some(command) = root_menu(ui, project) {
                     out = Some(command);
                 }
             });
@@ -191,7 +193,7 @@ impl ProjectPanel {
                 {
                     out = Some(Command::Refresh);
                 }
-                ui.menu_button("＋ Add", |ui| {
+                ui.menu_button("+ Add", |ui| {
                     if let Some(command) = add_menu(ui, &project.root) {
                         out = Some(command);
                     }
@@ -230,7 +232,7 @@ impl ProjectPanel {
             egui::Sense::click(),
         )
         .context_menu(|ui| {
-            if let Some(command) = root_menu(ui, &project.root) {
+            if let Some(command) = root_menu(ui, project) {
                 out = Some(command);
             }
         });
@@ -442,8 +444,8 @@ impl ProjectPanel {
     }
 }
 
-/// The menu of a circuit, file or folder: the same four for each, with those
-/// that cannot be done greyed. `there` is false for one the disk has lost.
+/// The menu of a circuit, file or folder: the same for each, with what
+/// cannot be done greyed. `there` is false for one the disk has lost.
 /// Nothing outside the project's folder, `root`, is deleted.
 fn item_menu(
     ui: &mut Ui,
@@ -459,6 +461,9 @@ fn item_menu(
     {
         out = open;
         ui.close();
+    }
+    if let Some(command) = location_item(ui, root, path, there) {
+        out = Some(command);
     }
     ui.separator();
     if ui
@@ -511,10 +516,28 @@ fn add_menu(ui: &mut Ui, dir: &Path) -> Option<Command> {
     out
 }
 
+/// "Open file location", for what is at `path`. A path to another computer
+/// or a device is followed only inside the project's folder, `root`.
+fn location_item(ui: &mut Ui, root: &Path, path: &Path, there: bool) -> Option<Command> {
+    let may = !fence::is_remote(&path.to_string_lossy()) || fence::inside(root, path);
+    let clicked = ui
+        .add_enabled(there && may, egui::Button::new("Open file location"))
+        .on_hover_text("Show it in its folder")
+        .clicked();
+    if !clicked {
+        return None;
+    }
+    ui.close();
+    Some(Command::ShowInFolder(path.to_path_buf()))
+}
+
 /// The menu of the project's name and of empty space.
-fn root_menu(ui: &mut Ui, root: &Path) -> Option<Command> {
-    let mut out = add_menu(ui, root);
+fn root_menu(ui: &mut Ui, project: &Project) -> Option<Command> {
+    let mut out = add_menu(ui, &project.root);
     ui.separator();
+    if let Some(command) = location_item(ui, &project.root, &project.file, true) {
+        out = Some(command);
+    }
     if ui.button("Close project").clicked() {
         out = Some(Command::CloseProject);
         ui.close();
