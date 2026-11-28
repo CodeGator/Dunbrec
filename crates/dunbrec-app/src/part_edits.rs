@@ -2,7 +2,9 @@
 //!
 //! The assistant lists parts with the net each pin joins, in pin order. A
 //! part with many pins may instead name just the pins it uses, and a pin of
-//! a part already there may stand for its net (`U1.D13`):
+//! a part already there may stand for its net (`U1.D13`; for a
+//! microcontroller's pin the chip's name may be left off when there is only
+//! one chip):
 //!
 //! ````text
 //! ```dunbrec-add
@@ -812,6 +814,9 @@ pub fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<String>, St
     // A pin of a part already there stands for the net it is on, and a pin
     // of another new part for the net that one is given.
     let mut parts = parts.to_vec();
+    let unshown = crate::assistant::unshown_nets(s, &before);
+    set_apart(&before, &unshown, &mut parts);
+    name_chips(&before, &mut parts)?;
     join_new_pins(&mut parts);
     for net in parts.iter_mut().flat_map(|p| &mut p.nets) {
         if let Some(name) = net_of_pin(&before, net) {
@@ -852,10 +857,122 @@ pub fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<String>, St
     Ok(notes)
 }
 
+/// Rename any net of the new parts that has one of the `unshown` names, so
+/// that it is a net of their own. Left alone it would join them to whatever
+/// pin happens to have that automatic name.
+fn set_apart(before: &Netlist, unshown: &[String], parts: &mut [NewPart]) {
+    let mut taken: HashSet<String> = before
+        .nodes
+        .iter()
+        .map(|n| &n.name)
+        .chain(parts.iter().flat_map(|p| &p.nets))
+        .map(|n| n.to_ascii_uppercase())
+        .collect();
+    let mut renamed: HashMap<String, String> = HashMap::new();
+    for net in parts.iter_mut().flat_map(|p| &mut p.nets) {
+        if !unshown.iter().any(|u| u.eq_ignore_ascii_case(net)) {
+            continue;
+        }
+        let new = renamed.entry(net.to_ascii_uppercase()).or_insert_with(|| {
+            let mut new = format!("NET_{net}");
+            while !taken.insert(new.to_ascii_uppercase()) {
+                new.push('x');
+            }
+            new
+        });
+        net.clone_from(new);
+    }
+}
+
+/// What a model may put between a part and its pin: `U1.D9`, `U1:D9`.
+const PIN_MARKS: [char; 2] = ['.', ':'];
+
+/// A net that reads like a microcontroller's pin means that pin, and is
+/// rewritten as `DESIGNATOR.PIN`: taken as a new net, the parts on it would
+/// look joined to the chip without being so. That is `U1:D9`, `U1_D9` or
+/// `U1-D9`, and a pin alone (`D9`, `A0`). A net the circuit already has by
+/// that name keeps it. A pin alone also stays a net if the circuit has no
+/// chip, or a new part uses it for its own pin of that name (`A1=A1` on a LED
+/// bar) or a new chip is on it; with more than one chip there is no telling
+/// which is meant.
+fn name_chips(before: &Netlist, parts: &mut [NewPart]) -> Result<(), String> {
+    let is_chip = |kind: &K| matches!(kind, K::Mcu { .. });
+    let chips: Vec<String> = before
+        .elements
+        .iter()
+        .filter(|e| is_chip(&e.kind))
+        .map(|e| e.designator.clone())
+        .chain(
+            parts
+                .iter()
+                .filter(|p| is_chip(&p.kind))
+                .map(|p| p.designator.clone()),
+        )
+        .collect();
+    let Some(chip) = chips.first() else {
+        return Ok(());
+    };
+    let chip_pins = K::Mcu {
+        firmware: String::new(),
+        clock: DEFAULT_MCU_CLOCK,
+    }
+    .pins();
+    let existing = |net: &str| {
+        before
+            .nodes
+            .iter()
+            .any(|n| n.name.eq_ignore_ascii_case(net))
+    };
+    for net in parts.iter_mut().flat_map(|p| &mut p.nets) {
+        let Some((designator, pin)) = net.split_once(['.', ':', '_', '-']) else {
+            continue;
+        };
+        let chip = chips.iter().find(|c| c.eq_ignore_ascii_case(designator));
+        let pin = chip_pins.iter().find(|p| p.name.eq_ignore_ascii_case(pin));
+        if let (Some(chip), Some(pin)) = (chip, pin)
+            && !existing(net)
+        {
+            *net = format!("{chip}.{}", pin.name);
+        }
+    }
+    let is_real_net = |net: &str| {
+        existing(net)
+            || parts.iter().any(|p| {
+                p.kind
+                    .pins()
+                    .iter()
+                    .zip(&p.nets)
+                    .any(|(pin, n)| n == net && (is_chip(&p.kind) || pin.name == net))
+            })
+    };
+    let bare: HashSet<String> = parts
+        .iter()
+        .flat_map(|p| &p.nets)
+        .filter(|net| {
+            chip_pins.iter().any(|p| p.name.eq_ignore_ascii_case(net)) && !is_real_net(net)
+        })
+        .cloned()
+        .collect();
+    if chips.len() > 1
+        && let Some(net) = bare.iter().min()
+    {
+        return Err(format!(
+            "“{net}” could be a pin of {}: write it with the chip’s name, such as {chip}.{net}.",
+            chips.join(" or ")
+        ));
+    }
+    for net in parts.iter_mut().flat_map(|p| &mut p.nets) {
+        if bare.contains(net) {
+            *net = format!("{chip}.{net}");
+        }
+    }
+    Ok(())
+}
+
 /// The part and pin that `net` refers to, if it reads `DESIGNATOR.PIN` for
 /// one of the new parts.
 fn new_pin(parts: &[NewPart], net: &str) -> Option<(usize, usize)> {
-    let (designator, pin) = net.split_once('.')?;
+    let (designator, pin) = net.split_once(PIN_MARKS)?;
     let part = parts
         .iter()
         .position(|p| p.designator.eq_ignore_ascii_case(designator))?;
@@ -892,7 +1009,7 @@ fn net_of_pin(before: &Netlist, net: &str) -> Option<String> {
     {
         return None;
     }
-    let (designator, pin) = net.split_once('.')?;
+    let (designator, pin) = net.split_once(PIN_MARKS)?;
     let element = before
         .elements
         .iter()
@@ -2559,6 +2676,102 @@ C1 capacitor 10u INPUT BASE
             Point::new(0, 0),
         );
         s
+    }
+
+    /// The net of a chip's pin, by the names of both.
+    fn chip_net(s: &Schematic, chip: &str, pin: &str) -> NodeId {
+        let n = build_netlist(s);
+        let e = n.element(chip).unwrap();
+        let at = e.kind.pins().iter().position(|p| p.name == pin);
+        e.nodes[at.unwrap()]
+    }
+
+    #[test]
+    fn a_chip_pin_named_without_its_chip_is_that_pin() {
+        let mut s = crate::examples::arduino_blink();
+        let parts = parse_add("R1 resistor 330 d9 LEDA\nLED2 led red LEDA 0").unwrap();
+        let notes = add_parts(&mut s, &parts).unwrap();
+        assert!(notes[0].contains("with wires next to"), "{notes:?}");
+        let n = build_netlist(&s);
+        assert_eq!(n.element("R1").unwrap().nodes[0], chip_net(&s, "U1", "D9"));
+        assert!(!s.labels.iter().any(|l| l.name.eq_ignore_ascii_case("D9")));
+        // A net the circuit has keeps its meaning.
+        let parts = parse_add("R2 resistor 330 D13 0").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        assert_eq!(n.element("R2").unwrap().nodes[0], chip_net(&s, "U1", "D13"));
+    }
+
+    #[test]
+    fn a_pin_is_understood_however_it_is_joined_to_its_part() {
+        for pin in ["U1:D9", "u1:d9", "U1_D9", "U1-D9", "U1.D9"] {
+            let mut s = crate::examples::arduino_blink();
+            let text = format!("R1 resistor 330 {pin} LED2:A\nLED2 led red LED2:A 0");
+            let notes = add_parts(&mut s, &parse_add(&text).unwrap()).unwrap();
+            assert!(notes[0].contains("with wires next to"), "{pin}: {notes:?}");
+            let n = build_netlist(&s);
+            let (r, led) = (n.element("R1").unwrap(), n.element("LED2").unwrap());
+            assert_eq!(r.nodes[0], chip_net(&s, "U1", "D9"), "{pin}");
+            assert_eq!(r.nodes[1], led.nodes[0], "{pin}");
+        }
+    }
+
+    #[test]
+    fn a_bare_pin_of_a_new_chip_joins_it() {
+        let mut s = divider();
+        let parts =
+            parse_add("U1 atmega328p none D2=SIG\nR9 resistor 220 D5 0\nR8 resistor 1k SIG 0")
+                .unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        assert_eq!(n.element("R9").unwrap().nodes[0], chip_net(&s, "U1", "D5"));
+        assert_eq!(n.element("R8").unwrap().nodes[0], chip_net(&s, "U1", "D2"));
+    }
+
+    #[test]
+    fn a_net_may_still_be_named_like_a_pin() {
+        // Of its own pin, on a part other than the chip.
+        let mut s = lone_chip();
+        let parts = parse_add("DS1 ledbar red A1=A1 K1=0\nR1 resistor 220 U1.D2 A1").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        let anode = n.element("DS1").unwrap().nodes[0];
+        assert_eq!(n.element("R1").unwrap().nodes[1], anode);
+        assert_ne!(anode, chip_net(&s, "U1", "A1"));
+        // With no chip at all.
+        let mut s = divider();
+        let parts = parse_add("R9 resistor 1k D9 0\nR8 resistor 1k VOUT D9").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        assert_eq!(node_of(&s, "R9", 0), node_of(&s, "R8", 1));
+    }
+
+    #[test]
+    fn a_bare_pin_is_refused_when_two_chips_have_it() {
+        let mut s = lone_chip();
+        let parts = parse_add("U2 atmega328p none D2=SIG\nR1 resistor 220 D9 0").unwrap();
+        let e = add_parts(&mut s, &parts).unwrap_err();
+        assert!(e.contains("U1 or U2") && e.contains("U1.D9"), "{e}");
+    }
+
+    #[test]
+    fn an_automatic_name_the_model_was_not_told_is_a_new_net() {
+        // N001 is what the netlist calls the unconnected pin D0.
+        let mut s = crate::examples::arduino_blink();
+        let before = build_netlist(&s);
+        assert_eq!(chip_net(&s, "U1", "D0"), NodeId(1));
+        assert_eq!(before.nodes[1].name, "N001");
+        let parts = parse_add("R1 resistor 330 D9 N001\nLED2 led red n001 0").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        let (r, led) = (n.element("R1").unwrap(), n.element("LED2").unwrap());
+        assert_eq!(r.nodes[0], chip_net(&s, "U1", "D9"));
+        assert_eq!(r.nodes[1], led.nodes[0]);
+        assert_ne!(r.nodes[1], chip_net(&s, "U1", "D0"));
+        // The pin can still be asked for by its own name.
+        let parts = parse_add("R2 resistor 330 U1.D0 0").unwrap();
+        add_parts(&mut s, &parts).unwrap();
+        let n = build_netlist(&s);
+        assert_eq!(n.element("R2").unwrap().nodes[0], chip_net(&s, "U1", "D0"));
     }
 
     /// Fail if any part is drawn over another, or the netlist has anything to

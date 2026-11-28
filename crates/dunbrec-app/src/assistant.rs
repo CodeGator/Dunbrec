@@ -84,10 +84,13 @@ exist is drawn beside them with real wires; any other part goes below the drawin
 by net labels.
 
 To join a pin of a part already in the circuit, whether or not its net has a name, write \
-DESIGNATOR.PIN as the net, such as U1.D13. A part with many pins names only the pins it \
-uses, as PIN=NET, and leaves the rest unconnected:
+DESIGNATOR.PIN as the net: U1.D5 is pin D5 of U1. When the user names a pin, use exactly \
+that pin, even if nothing is connected to it yet, and never another one because it is \
+already in use or appears in an example. Always write a chip's pin with the chip's name \
+(U1.D5, not D5). A part with many pins names only the pins it uses, as PIN=NET, and \
+leaves the rest unconnected. The pins in this example are only an illustration:
 ```dunbrec-add
-R1 resistor 220 U1.D13 LEDA
+R1 resistor 220 U1.D5 LEDA
 LED1 led red LEDA 0
 DS1 7seg-cathode red a=SEGA b=SEGB COM=0
 R2 resistor 220 U1.D2 SEGA
@@ -172,19 +175,11 @@ pub fn build_system_prompt(
     );
 
     out.push_str("## Circuit\n\n");
-    // SPICE has other names for LEDs and displays, and none for logic parts
-    // or chips: those circuits are listed part by part.
-    let has_leds = netlist
-        .elements
-        .iter()
-        .any(|e| matches!(e.kind, ComponentKind::Led { .. }) || e.kind.led_segments().is_some());
     if schematic.components.is_empty() {
         out.push_str("(empty schematic)\n");
     } else {
-        match dunbrec_io::spice_export::export(schematic, title, &[]) {
-            Ok(spice) if !has_leds => out.push_str(&limited(&spice, CONTEXT_LIMIT / 2)),
-            _ => out.push_str(&limited(&parts_list(netlist), CONTEXT_LIMIT / 2)),
-        }
+        let circuit = as_spice(title, schematic, netlist).unwrap_or_else(|| parts_list(netlist));
+        out.push_str(&limited(&circuit, CONTEXT_LIMIT / 2));
     }
 
     out.push_str("\n## Checks\n\n");
@@ -210,13 +205,55 @@ pub fn build_system_prompt(
     out
 }
 
-/// Each part with what it is, and the net on each of its pins that is joined
-/// to anything.
-fn parts_list(netlist: &Netlist) -> String {
+/// The circuit as SPICE, if the model is to be given it that way. SPICE has
+/// other names for LEDs and displays, and none for logic parts or chips:
+/// `None` for those circuits, which are listed part by part.
+fn as_spice(title: &str, schematic: &Schematic, netlist: &Netlist) -> Option<String> {
+    let has_leds = netlist
+        .elements
+        .iter()
+        .any(|e| matches!(e.kind, ComponentKind::Led { .. }) || e.kind.led_segments().is_some());
+    if has_leds {
+        return None;
+    }
+    dunbrec_io::spice_export::export(schematic, title, &[]).ok()
+}
+
+/// For each net, whether a parts list names it: ground, a labelled net, or one
+/// that joins pins.
+fn listed_nets(netlist: &Netlist) -> Vec<bool> {
     let mut pins_on = vec![0; netlist.nodes.len()];
     for node in netlist.elements.iter().flat_map(|e| &e.nodes) {
         pins_on[node.0] += 1;
     }
+    netlist
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, net)| i == 0 || net.labelled || pins_on[i] > 1)
+        .collect()
+}
+
+/// The names of nets the circuit has that a model is never told: the automatic
+/// names of the nets a parts list leaves out. A model that writes one has made
+/// it up, and does not mean that net.
+pub fn unshown_nets(schematic: &Schematic, netlist: &Netlist) -> Vec<String> {
+    if as_spice("", schematic, netlist).is_some() {
+        return Vec::new();
+    }
+    netlist
+        .nodes
+        .iter()
+        .zip(listed_nets(netlist))
+        .filter(|(_, listed)| !listed)
+        .map(|(net, _)| net.name.clone())
+        .collect()
+}
+
+/// Each part with what it is, and the net on each of its pins that is joined
+/// to anything.
+fn parts_list(netlist: &Netlist) -> String {
+    let listed = listed_nets(netlist);
     let mut out = String::from(
         "Parts, each as designator, kind and value, then PIN=NET for every connected pin \
          (net 0 is ground; pins not listed are unconnected):\n",
@@ -229,11 +266,18 @@ fn parts_list(netlist: &Netlist) -> String {
             out.push_str(&format!(", {value}"));
         }
         out.push(':');
+        let mut free = Vec::new();
         for (pin, node) in e.kind.pins().iter().zip(&e.nodes) {
             let net = &netlist.nodes[node.0];
-            if node.is_ground() || net.labelled || pins_on[node.0] > 1 {
+            if listed[node.0] {
                 out.push_str(&format!(" {}={}", pin.name, net.name));
+            } else {
+                free.push(pin.name);
             }
+        }
+        // A chip's spare pins are named, so that one can be asked for.
+        if matches!(e.kind, ComponentKind::Mcu { .. }) && !free.is_empty() {
+            out.push_str(&format!(" (unconnected: {})", free.join(" ")));
         }
         out.push('\n');
     }
@@ -313,6 +357,7 @@ impl Assistant {
     fn poll(&mut self) {
         let Some(chat) = &self.chat else { return };
         let mut finished = false;
+        let stopped = chat.cancelled();
         while let Ok(event) = chat.events.try_recv() {
             match event {
                 Event::Text(t) => {
@@ -337,6 +382,10 @@ impl Assistant {
                 .is_some_and(|m| m.role == Role::Assistant && m.text.is_empty())
             {
                 self.messages.pop();
+                // Say so, or it looks as if nothing happened.
+                if self.error.is_none() && !stopped {
+                    self.error = Some("The model gave no answer. Ask again.".into());
+                }
             }
         }
     }
@@ -498,7 +547,8 @@ fn show_message(
     };
     ui.label(RichText::new(who).strong().color(color));
     if message.text.is_empty() {
-        ui.label(RichText::new("…").weak());
+        // A model may reason for a minute before its first word.
+        ui.label("Thinking…");
         return None;
     }
     let mut command = None;
@@ -855,6 +905,7 @@ mod tests {
         for line in [
             "U1, Microcontroller (ATmega328P), no firmware",
             "D13=LA",
+            "(unconnected: D0 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 D12 A0",
             "R1, Resistor, 220 Ω: p=LA n=LB",
             "LED1, LED, red: A=LB K=0",
         ] {
@@ -864,6 +915,43 @@ mod tests {
             !circuit.contains("DLED1") && !circuit.contains("D12="),
             "{circuit}"
         );
+    }
+
+    /// An assistant that has asked a question and had back `events`.
+    fn answered(events: Vec<Event>, stop: bool) -> Assistant {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for e in events {
+            tx.send(e).unwrap();
+        }
+        let chat = crate::ai::Chat::from_events(rx);
+        if stop {
+            chat.cancel();
+        }
+        let mut a = Assistant {
+            chat: Some(chat),
+            ..Assistant::default()
+        };
+        for (role, text) in [(Role::User, "hi"), (Role::Assistant, "")] {
+            a.messages.push(ChatMessage {
+                role,
+                text: text.into(),
+            });
+        }
+        a.poll();
+        a
+    }
+
+    #[test]
+    fn an_empty_answer_is_reported_unless_it_was_stopped() {
+        let a = answered(vec![Event::Done], false);
+        assert_eq!(a.messages.len(), 1);
+        assert!(a.error.unwrap().contains("no answer"));
+        // The reason the worker gives is not replaced.
+        let a = answered(vec![Event::Failed("out of room".into())], false);
+        assert_eq!(a.error.as_deref(), Some("out of room"));
+        assert!(answered(vec![Event::Done], true).error.is_none());
+        let a = answered(vec![Event::Text("Yes".into()), Event::Done], false);
+        assert!(a.error.is_none() && a.messages.len() == 2);
     }
 
     #[test]

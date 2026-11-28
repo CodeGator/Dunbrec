@@ -169,6 +169,19 @@ impl Chat {
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
+
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    /// A chat fed by hand, for tests.
+    #[cfg(test)]
+    pub fn from_events(events: Receiver<Event>) -> Chat {
+        Chat {
+            events,
+            cancel: Arc::default(),
+        }
+    }
 }
 
 /// Start `request` on a worker thread. `repaint` is called whenever
@@ -307,6 +320,11 @@ enum Delta {
     Nothing,
 }
 
+/// What to say when a model stops because its context is full.
+const OUT_OF_ROOM: &str = "The model ran out of room before finishing its answer \
+                           (its reasoning takes room too). Ask again, or raise the \
+                           context size in Settings.";
+
 /// One line of Ollama's reply: a JSON object per line.
 fn parse_ollama_line(line: &str) -> Delta {
     let Ok(v) = serde_json::from_str::<Value>(line) else {
@@ -316,7 +334,10 @@ fn parse_ollama_line(line: &str) -> Delta {
         return Delta::Error(e.to_string());
     }
     if v.get("done").and_then(Value::as_bool) == Some(true) {
-        return Delta::Finished;
+        return match v.get("done_reason").and_then(Value::as_str) {
+            Some("length") => Delta::Error(OUT_OF_ROOM.into()),
+            _ => Delta::Finished,
+        };
     }
     match v.pointer("/message/content").and_then(Value::as_str) {
         Some(t) if !t.is_empty() => Delta::Text(t.to_string()),
@@ -484,6 +505,14 @@ mod tests {
         assert_eq!(
             parse_ollama_line(r#"{"message":{"content":""},"done":true}"#),
             Delta::Finished
+        );
+        assert_eq!(
+            parse_ollama_line(r#"{"message":{"content":""},"done":true,"done_reason":"stop"}"#),
+            Delta::Finished
+        );
+        assert_eq!(
+            parse_ollama_line(r#"{"message":{"content":""},"done":true,"done_reason":"length"}"#),
+            Delta::Error(OUT_OF_ROOM.into())
         );
         assert_eq!(
             parse_ollama_line(r#"{"error":"model not found"}"#),
