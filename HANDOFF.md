@@ -8,13 +8,16 @@ quotes; git has those.
 
 ## Status (2026-11-29)
 
-- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`: more parts. Done so far:
-  transformers (plain and centre-tapped) with a power supply example, the question that saves new
-  circuits into the project, and the menu bar on the Projects screen.
+- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`, committed locally and not
+  pushed.
+- **Done in 0.7.0:** transformers (plain and centre-tapped) with a power supply example, the
+  question that saves new circuits into the project, and the menu bar on the Projects screen.
+- **Next:** more parts; which one is not chosen.
 - **Not yet tried by the user:** that menu bar, formatted assistant answers, the new conversation
   on changing model, the bar display's bolder look, and several chains on neighbouring chip pins.
-  Transformers have had only a first try.
-- All tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+  Of transformers, only the power supply example is known to work for them: not the
+  centre-tapped one, editing or importing.
+- 656 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -90,19 +93,21 @@ cargo fmt --all
 ## Open items
 
 1. **ngspice cross-check:** reference results for fixture circuits (about 0.1 % DC, bounded RMS
-   error for transients), including the exported 741. Needs ngspice installed.
+   error for transients), including the exported 741 and transformers (so far checked only
+   against hand calculation). Needs ngspice installed.
 2. **Real Arduino firmware tests** do not cover `attachInterrupt` and `Timer1` interrupts,
    `tone()`, `pulseIn` or `shiftOut`.
-3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only; no rewiring; it
-   cannot create a program file, and replacing one can overwrite a file of that name; no logic
-   analyser data in its context. Local models are weak at explaining circuits (untried idea: give
-   them each net with everything on it).
+3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only;
+   no rewiring; it cannot create a program file, and replacing one can overwrite a file of that
+   name; no logic analyser data in its context. Local models are weak at explaining circuits
+   (untried idea: give them each net with everything on it).
 4. **More chips:** LM358, TL072, LM393, TLC555.
 5. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
 6. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
-   expressions, EXP/SFFM sources.
+   expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
+   Dunbrec has, and KiCad transformers with a split primary or two secondaries.
 7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
    only files its circuit already has; the installer's project-file association is untried.
 8. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
@@ -111,6 +116,8 @@ cargo fmt --all
    it did not happen again. If it does, record the file's changes while repeating the steps.
 10. **Responsiveness:** the DC operating point and the project's files are read on the interface
     thread. Moving them off it is a redesign: only if sluggishness shows, and agreed first.
+11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
+    as "singular", as transformers did before they were guarded (see the development notes).
 
 ## Offered, not agreed (ask first)
 
@@ -119,3 +126,5 @@ cargo fmt --all
 - Fan chains on neighbouring pins into evenly spaced rows.
 - Crash recovery: keep a copy of unsaved work.
 - Keep KiCad's own arrangement when importing.
+- A second power supply example, using the centre-tapped transformer and two diodes.
+- Ask to add a circuit file opened from outside the project (today it is not asked about).
