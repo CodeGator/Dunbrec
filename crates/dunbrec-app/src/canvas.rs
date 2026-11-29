@@ -964,7 +964,17 @@ pub fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::OpAmp { part } => part.clone(),
         ComponentKind::Timer555 => "NE555".into(),
         ComponentKind::Lm386 => "LM386".into(),
+        ComponentKind::Lm7805 => "7805".into(),
+        ComponentKind::Lm317 => "LM317".into(),
         ComponentKind::Speaker { impedance } => format_value(*impedance, "Ω"),
+        ComponentKind::Microphone {
+            amplitude,
+            frequency,
+        } => format!(
+            "{}, {}",
+            format_value(*frequency, "Hz"),
+            format_value(*amplitude, "A")
+        ),
         ComponentKind::Cd4066 { .. } => "CD4066B".into(),
     }
 }

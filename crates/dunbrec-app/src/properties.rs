@@ -356,6 +356,22 @@ impl Properties {
                         ui.end_row();
                         changed
                     }
+                    ComponentKind::Microphone {
+                        amplitude,
+                        frequency,
+                    } => {
+                        let mut changed = self.value(ui, id, "Frequency", "Hz", frequency);
+                        changed |= self.value(ui, id, "Signal", "A", amplitude);
+                        help_row(
+                            ui,
+                            "Power it through a resistor, usually 2.2 kΩ from 3 to 10 V from \
+                             + to the supply, with − to ground, and take the sound from + \
+                             through a capacitor. It draws about 0.4 mA. The sound it hears is \
+                             a sine wave: Signal is the peak change in its current, and 10 µA \
+                             gives 22 mV peak across 2.2 kΩ. Set it to 0 for silence.",
+                        );
+                        changed
+                    }
                     ComponentKind::Speaker { impedance } => {
                         ui.label("Impedance");
                         let before = *impedance;
@@ -375,6 +391,27 @@ impl Properties {
                                  voltage: couple it through a capacitor where there is one.",
                         );
                         *impedance != before
+                    }
+                    ComponentKind::Lm7805 => {
+                        help_row(
+                            ui,
+                            "7805: holds OUT at 5 V above GND, up to about 1.5 A. IN must \
+                             be about 2 V higher than that, 7 to 35 V. The current is \
+                             limited, to less when much voltage stands across the chip. Heat \
+                             is not simulated. Add 330 nF at IN and 100 nF at OUT.",
+                        );
+                        false
+                    }
+                    ComponentKind::Lm317 => {
+                        help_row(
+                            ui,
+                            "LM317: holds OUT at 1.25 V above ADJ. With R1 from OUT to ADJ \
+                             and R2 from ADJ to ground, the output is 1.25 V × (1 + R2 / R1) \
+                             plus 50 µA × R2; R1 is usually 240 Ω, which also draws the 4 mA \
+                             the chip needs to regulate. IN must be about 2 V above OUT. \
+                             Heat is not simulated.",
+                        );
+                        false
                     }
                     ComponentKind::Lm386 => {
                         help_row(
@@ -1024,7 +1061,9 @@ pub fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::OpAmp { .. } => "Operational amplifier",
         ComponentKind::Timer555 => "555 timer",
         ComponentKind::Lm386 => "Audio power amplifier",
+        ComponentKind::Lm7805 | ComponentKind::Lm317 => "Voltage regulator",
         ComponentKind::Speaker { .. } => "Loudspeaker",
+        ComponentKind::Microphone { .. } => "Electret microphone",
         ComponentKind::Cd4066 { .. } => "CD4066 analog switch",
     }
 }

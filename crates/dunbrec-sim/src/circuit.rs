@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use dunbrec_core::{ComponentKind, Element, ModelLibrary, Netlist, NodeId, Polarity, Severity};
+use dunbrec_core::{
+    ComponentKind, Element, MICROPHONE_CURRENT, ModelLibrary, Netlist, NodeId, Polarity, Severity,
+};
 
 use crate::device::StampContext;
 use crate::device::{
@@ -14,9 +16,10 @@ use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, TIMER555_EDGE, TIMER555_PORTS, TIMER555_R_OFF,
-    TIMER555_R_ON, cd4066, led_display, lm386, opamp, speaker, timer555,
+    TIMER555_R_ON, cd4066, led_display, lm317, lm386, lm7805, opamp, speaker, timer555,
 };
 use crate::mcu::{McuPin, McuSpec};
+use crate::microphone::Microphone;
 use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
 use crate::stamp::{BranchId, Stamper, node_rows};
 
@@ -579,6 +582,28 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         }
         ComponentKind::Timer555 => Box::new(Composite::new(name, timer555(), &e.nodes)?),
         ComponentKind::Lm386 => Box::new(Composite::new(name, lm386(), &e.nodes)?),
+        ComponentKind::Lm7805 => Box::new(Composite::new(name, lm7805(), &e.nodes)?),
+        ComponentKind::Lm317 => Box::new(Composite::new(name, lm317(), &e.nodes)?),
+        &ComponentKind::Microphone {
+            amplitude,
+            frequency,
+        } => {
+            let frequency = check_positive(e, "frequency", frequency)?;
+            if !(0.0..=MICROPHONE_CURRENT).contains(&amplitude) {
+                return Err(invalid(
+                    e,
+                    "the signal must be from nothing to 400 µA, all the microphone draws",
+                ));
+            }
+            Box::new(Microphone {
+                name,
+                plus: node(0),
+                minus: node(1),
+                amplitude,
+                frequency,
+                time: 0.0,
+            })
+        }
         ComponentKind::Speaker { impedance } => {
             let impedance = check_positive(e, "impedance", *impedance)?;
             Box::new(Composite::new(name, speaker(impedance), &e.nodes)?)

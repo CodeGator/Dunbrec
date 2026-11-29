@@ -203,8 +203,9 @@ fn write_netlist(
                 }
                 None => format!("* {d}: no SPICE model for op-amp '{part}'"),
             },
-            K::Lm386 => {
-                let (name, text) = dunbrec_core::schematic::lm386_subckt();
+            K::Lm386 | K::Lm7805 | K::Lm317 => {
+                let (name, text) =
+                    dunbrec_core::schematic::chip_subckt(&e.kind).expect("a chip with a model");
                 if !subckts.contains(&text) {
                     subckts.push(text);
                 }
@@ -281,6 +282,20 @@ fn write_netlist(
                 }
                 text
             }
+            // SPICE has no microphone: its current is written as a source,
+            // which does not fall away when starved of voltage.
+            K::Microphone {
+                amplitude,
+                frequency,
+            } => format!(
+                "* {d}: a microphone, written as the current it draws when powered\n{} {} {} SIN({} {} {})",
+                element_name('I', d),
+                n[0],
+                n[1],
+                num(dunbrec_core::MICROPHONE_CURRENT),
+                num(*amplitude),
+                num(*frequency)
+            ),
             // A loudspeaker is written as its coil's resistance and
             // inductance.
             K::Speaker { impedance } => {
@@ -667,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn exported_audio_chips_behave_as_the_built_in_ones() {
+    fn exported_chips_behave_as_the_built_in_ones() {
         use dunbrec_core::Waveform;
         let source = |volts| K::VoltageSource {
             waveform: Waveform::Dc(volts),
@@ -703,10 +718,25 @@ mod tests {
             ),
             (r(1e3), vec!["out", "gnd"]),
         ]);
+        // The supply is V1, so that its ripple is what is measured.
+        let fixed = bench(vec![
+            (source(9.0), vec!["in", "gnd"]),
+            (K::Lm7805, vec!["in", "gnd", "out"]),
+            (r(100.0), vec!["out", "gnd"]),
+        ]);
+        let adjustable = bench(vec![
+            (source(12.0), vec!["in", "gnd"]),
+            (K::Lm317, vec!["adj", "out", "in"]),
+            (r(240.0), vec!["out", "adj"]),
+            (r(720.0), vec!["adj", "gnd"]),
+            (r(100.0), vec!["out", "gnd"]),
+        ]);
         for (name, original) in [
             ("TL072", amplifier("TL072")),
             ("NE5532", amplifier("NE5532")),
             ("LM386", power),
+            ("LM7805", fixed),
+            ("LM317", adjustable),
         ] {
             let text = export(&original, name, &[]).unwrap();
             assert!(text.contains(&format!(".subckt {name} ")), "{text}");
@@ -729,6 +759,17 @@ mod tests {
                 assert!((a - b).abs() < 1e-3 * a, "{name}: {gain:?} {gain_back:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_microphone_is_written_as_a_current_source() {
+        let kind = K::Microphone {
+            amplitude: 10e-6,
+            frequency: 1e3,
+        };
+        let text = export(&lone_part(kind, &["a", "b"]), "mic", &[]).unwrap();
+        assert!(text.contains("IMK1 0 b SIN(4e-4 1e-5 1e3)\n"), "{text}");
+        assert_eq!(import(&text).unwrap().parts.len(), 1);
     }
 
     #[test]

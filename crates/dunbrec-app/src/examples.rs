@@ -155,6 +155,18 @@ pub fn examples() -> &'static [Example] {
             about: "A tone through a volume control to a speaker: run it to see the power",
             build: speaker_amplifier,
         },
+        Example {
+            name: "Microphone preamplifier",
+            category: Category::Amplifiers,
+            about: "A microphone through a TL072 and an LM386 to a speaker",
+            build: microphone_preamplifier,
+        },
+        Example {
+            name: "Regulated power supply",
+            category: Category::Power,
+            about: "Mains to a steady 5 V: transformer, bridge and 7805",
+            build: regulated_supply,
+        },
     ]
 }
 
@@ -274,6 +286,127 @@ pub fn speaker_amplifier() -> Schematic {
     s.add_label("VIN", Point::new(-25, 2));
     s.add_label("VOUT", Point::new(7, 0));
     s.add_label("SPK", Point::new(13, 0));
+    s
+}
+
+/// An electret microphone hearing a 440 Hz tone, powered through 2.2 kΩ from
+/// a filtered part of the 12 V supply; a TL072 amplifier of gain 11, resting
+/// at half the supply; then a volume control, an LM386 and an 8 Ω speaker.
+/// About 22 mV from the microphone, 240 mV after the TL072 and 2 V at the
+/// speaker. Scope MIC, PRE and SPK.
+pub fn microphone_preamplifier() -> Schematic {
+    let mut s = Schematic::new();
+    // The microphone: + (-29,3), - (-29,5).
+    let microphone = K::Microphone {
+        amplitude: 10e-6,
+        frequency: 440.0,
+    };
+    place(&mut s, microphone, -32, 4, Rotation::R0);
+    place(&mut s, K::Ground, -29, 6, Rotation::R0);
+    wire(&mut s, &[(-29, 5), (-29, 6)]);
+    wire(&mut s, &[(-29, 3), (-26, 3), (-26, 1)]);
+    // Its resistor, from a supply kept quiet by 15 kΩ and 100 µF.
+    place(&mut s, r(2.2e3), -26, -4, Rotation::R90); // (-26,-6) (-26,-2)
+    wire(&mut s, &[(-26, -2), (-26, 1)]);
+    wire(&mut s, &[(-26, -6), (-26, -9)]);
+    place(&mut s, r(15e3), -30, -9, Rotation::R0); // (-32,-9) (-28,-9)
+    wire(&mut s, &[(-28, -9), (-26, -9)]);
+    wire(&mut s, &[(-33, -9), (-32, -9)]);
+    s.add_label("+12V", Point::new(-33, -9));
+    place(&mut s, c(100e-6), -20, -6, Rotation::R90); // (-20,-8) (-20,-4)
+    wire(&mut s, &[(-26, -9), (-20, -9), (-20, -8)]);
+    place(&mut s, K::Ground, -20, -3, Rotation::R0);
+    wire(&mut s, &[(-20, -4), (-20, -3)]);
+    // Into the amplifier: in+ (-3,1), in- (-3,-1), out (3,0).
+    place(&mut s, c(1e-6), -18, 1, Rotation::R0); // (-20,1) (-16,1)
+    wire(&mut s, &[(-26, 1), (-20, 1)]);
+    wire(&mut s, &[(-16, 1), (-3, 1)]);
+    let opamp = K::OpAmp {
+        part: "TL072".into(),
+    };
+    place(&mut s, opamp, 0, 0, Rotation::R0);
+    wire(&mut s, &[(0, -3), (0, -4)]);
+    s.add_label("+12V", Point::new(0, -4));
+    place(&mut s, K::Ground, 0, 4, Rotation::R0);
+    wire(&mut s, &[(0, 3), (0, 4)]);
+    // Gain 1 + 10k / 1k; the capacitor leaves it 1 for the steady voltage.
+    place(&mut s, r(10e3), 0, -7, Rotation::R0); // (-2,-7) (2,-7)
+    wire(&mut s, &[(-3, -1), (-4, -1), (-4, -7), (-2, -7)]);
+    wire(&mut s, &[(2, -7), (5, -7), (5, 0)]);
+    place(&mut s, r(1e3), -8, -7, Rotation::R0); // (-10,-7) (-6,-7)
+    wire(&mut s, &[(-6, -7), (-4, -7)]);
+    place(&mut s, c(10e-6), -12, -5, Rotation::R90); // (-12,-7) (-12,-3)
+    wire(&mut s, &[(-12, -7), (-10, -7)]);
+    place(&mut s, K::Ground, -12, -2, Rotation::R0);
+    wire(&mut s, &[(-12, -3), (-12, -2)]);
+    // Half the supply, for the input to rest at.
+    place(&mut s, r(100e3), -8, 4, Rotation::R90); // (-8,2) (-8,6)
+    wire(&mut s, &[(-8, 1), (-8, 2)]);
+    wire(&mut s, &[(-8, 6), (-8, 9)]);
+    place(&mut s, r(10e3), -14, 9, Rotation::R0); // (-16,9) (-12,9)
+    wire(&mut s, &[(-12, 9), (-8, 9)]);
+    wire(&mut s, &[(-17, 9), (-16, 9)]);
+    s.add_label("+12V", Point::new(-17, 9));
+    place(&mut s, r(10e3), -8, 12, Rotation::R90); // (-8,10) (-8,14)
+    wire(&mut s, &[(-8, 9), (-8, 10)]);
+    place(&mut s, K::Ground, -8, 15, Rotation::R0);
+    wire(&mut s, &[(-8, 14), (-8, 15)]);
+    place(&mut s, c(10e-6), -3, 12, Rotation::R90); // (-3,10) (-3,14)
+    wire(&mut s, &[(-8, 9), (-3, 9), (-3, 10)]);
+    place(&mut s, K::Ground, -3, 15, Rotation::R0);
+    wire(&mut s, &[(-3, 14), (-3, 15)]);
+    // The volume control: A (14,1), B (14,5), W (16,3).
+    place(&mut s, c(1e-6), 10, 0, Rotation::R0); // (8,0) (12,0)
+    wire(&mut s, &[(3, 0), (8, 0)]);
+    wire(&mut s, &[(12, 0), (14, 0), (14, 1)]);
+    let volume = K::Potentiometer {
+        resistance: 10e3,
+        wiper: 0.5,
+    };
+    place(&mut s, volume, 14, 3, Rotation::R90);
+    place(&mut s, K::Ground, 14, 6, Rotation::R0);
+    wire(&mut s, &[(14, 5), (14, 6)]);
+    // G1 (24,-4), IN- (19,-1), IN+ (19,3), GND (22,6), OUT (29,1),
+    // VS (22,-4), BYP (24,6), G8 (26,-4).
+    place(&mut s, K::Lm386, 24, 1, Rotation::R0);
+    wire(&mut s, &[(16, 3), (19, 3)]);
+    place(&mut s, K::Ground, 18, 0, Rotation::R0);
+    wire(&mut s, &[(19, -1), (18, -1), (18, 0)]);
+    place(&mut s, K::Ground, 22, 8, Rotation::R0);
+    wire(&mut s, &[(22, 6), (22, 8)]);
+    wire(&mut s, &[(22, -4), (22, -6)]);
+    s.add_label("+12V", Point::new(22, -6));
+    // The gain switch, from pin 1 to pin 8: open for a gain of 20.
+    place(&mut s, c(10e-6), 27, -11, Rotation::R0); // (25,-11) (29,-11)
+    let gain = K::Switch {
+        closed: false,
+        r_on: SWITCH_R_ON,
+        r_off: SWITCH_R_OFF,
+        momentary: false,
+    };
+    place(&mut s, gain, 34, -11, Rotation::R0); // (32,-11) (36,-11)
+    wire(&mut s, &[(24, -4), (24, -11), (25, -11)]);
+    wire(&mut s, &[(29, -11), (32, -11)]);
+    wire(
+        &mut s,
+        &[(36, -11), (37, -11), (37, -7), (26, -7), (26, -4)],
+    );
+    place(&mut s, c(10e-6), 28, 10, Rotation::R90); // (28,8) (28,12)
+    wire(&mut s, &[(24, 6), (24, 7), (28, 7), (28, 8)]);
+    place(&mut s, K::Ground, 28, 13, Rotation::R0);
+    wire(&mut s, &[(28, 12), (28, 13)]);
+    // Out to the speaker: + (39,1), - (39,3).
+    place(&mut s, c(220e-6), 34, 1, Rotation::R0); // (32,1) (36,1)
+    wire(&mut s, &[(29, 1), (32, 1)]);
+    place(&mut s, K::Speaker { impedance: 8.0 }, 42, 2, Rotation::R0);
+    wire(&mut s, &[(36, 1), (39, 1)]);
+    place(&mut s, K::Ground, 39, 6, Rotation::R0);
+    wire(&mut s, &[(39, 3), (39, 6)]);
+    supply(&mut s, -39, 12.0, false, "+12V");
+    s.add_label("MIC", Point::new(-24, 1));
+    s.add_label("PRE", Point::new(6, 0));
+    s.add_label("VOUT", Point::new(31, 1));
+    s.add_label("SPK", Point::new(37, 1));
     s
 }
 
@@ -670,7 +803,45 @@ pub fn zener_regulator() -> Schematic {
 /// little ripple. Scope VOUT, and AC1 and AC2, the two ends of the secondary.
 pub fn transformer_supply() -> Schematic {
     let mut s = Schematic::new();
-    place(&mut s, sine(325.0, 50.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    rectified_mains(&mut s, 22, 22);
+    place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
+    across_the_rails(&mut s, 22);
+    s.add_label("VOUT", Point::new(19, -8));
+    s
+}
+
+/// The rectifier of [`transformer_supply`] feeding a 7805, with the
+/// capacitors its data sheet asks for, and 50 Ω drawing 100 mA from it: a
+/// steady 5 V from about 14 V with 2 V of ripple. Scope VDC and VOUT.
+pub fn regulated_supply() -> Schematic {
+    let mut s = Schematic::new();
+    // IN (27,-8), GND (32,-4), OUT (37,-8).
+    rectified_mains(&mut s, 27, 48);
+    place(&mut s, c(330e-9), 22, 0, Rotation::R90); // (22,-2) (22,2)
+    place(&mut s, K::Lm7805, 32, -8, Rotation::R0);
+    wire(&mut s, &[(32, -4), (32, 8)]);
+    wire(&mut s, &[(37, -8), (48, -8)]);
+    place(&mut s, c(100e-9), 42, 0, Rotation::R90); // (42,-2) (42,2)
+    place(&mut s, r(50.0), 48, 0, Rotation::R90); // (48,-2) (48,2)
+    for x in [22, 42, 48] {
+        across_the_rails(&mut s, x);
+    }
+    s.add_label("VDC", Point::new(19, -8));
+    s.add_label("VOUT", Point::new(45, -8));
+    s
+}
+
+/// Join the upright part at `x` to the rails above and below it.
+fn across_the_rails(s: &mut Schematic, x: i32) {
+    wire(s, &[(x, -8), (x, -2)]);
+    wire(s, &[(x, 2), (x, 8)]);
+}
+
+/// Mains stepped down and rectified by a bridge, smoothed by 470 µF at
+/// x = 16, onto a positive rail at y = -8 that reaches `top` and a ground
+/// rail at y = 8 that reaches `bottom`.
+fn rectified_mains(s: &mut Schematic, top: i32, bottom: i32) {
+    place(s, sine(325.0, 50.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
     let mut transformer = K::transformer(false);
     if let K::Transformer {
         ratio,
@@ -682,10 +853,10 @@ pub fn transformer_supply() -> Schematic {
         (*ratio, *primary_resistance, *secondary_resistance) = (20.0, 40.0, 0.2);
     }
     // P1 (-8,-2) P2 (-8,2) S1 (-2,-2) S2 (-2,2).
-    place(&mut s, transformer, -5, 0, Rotation::R0);
-    place(&mut s, K::Ground, -13, 2, Rotation::R0);
-    wire(&mut s, &[(-18, -2), (-8, -2)]);
-    wire(&mut s, &[(-18, 2), (-8, 2)]);
+    place(s, transformer, -5, 0, Rotation::R0);
+    place(s, K::Ground, -13, 2, Rotation::R0);
+    wire(s, &[(-18, -2), (-8, -2)]);
+    wire(s, &[(-18, 2), (-8, 2)]);
     // The bridge: two columns of diodes, all pointing up, between the output
     // (y = -8) and ground (y = 8), with a secondary end to each middle.
     for x in [4, 10] {
@@ -693,28 +864,22 @@ pub fn transformer_supply() -> Schematic {
             let diode = K::Diode {
                 model: GENERIC_DIODE.into(),
             };
-            place(&mut s, diode, x, y, Rotation::R270); // K (x,y-2) A (x,y+2)
+            place(s, diode, x, y, Rotation::R270); // K (x,y-2) A (x,y+2)
         }
-        wire(&mut s, &[(x, -3), (x, 3)]);
-        wire(&mut s, &[(x, -7), (x, -8)]);
-        wire(&mut s, &[(x, 7), (x, 8)]);
+        wire(s, &[(x, -3), (x, 3)]);
+        wire(s, &[(x, -7), (x, -8)]);
+        wire(s, &[(x, 7), (x, 8)]);
     }
-    wire(&mut s, &[(-2, -2), (4, -2)]);
-    wire(&mut s, &[(-2, 2), (10, 2)]);
-    wire(&mut s, &[(4, -8), (22, -8)]);
-    wire(&mut s, &[(4, 8), (22, 8)]);
-    place(&mut s, c(470e-6), 16, 0, Rotation::R90); // (16,-2) (16,2)
-    place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
-    for x in [16, 22] {
-        wire(&mut s, &[(x, -8), (x, -2)]);
-        wire(&mut s, &[(x, 2), (x, 8)]);
-    }
-    place(&mut s, K::Ground, 13, 8, Rotation::R0);
+    wire(s, &[(-2, -2), (4, -2)]);
+    wire(s, &[(-2, 2), (10, 2)]);
+    wire(s, &[(4, -8), (top, -8)]);
+    wire(s, &[(4, 8), (bottom, 8)]);
+    place(s, c(470e-6), 16, 0, Rotation::R90); // (16,-2) (16,2)
+    across_the_rails(s, 16);
+    place(s, K::Ground, 13, 8, Rotation::R0);
     s.add_label("VIN", Point::new(-14, -2));
     s.add_label("AC1", Point::new(0, -2));
     s.add_label("AC2", Point::new(0, 2));
-    s.add_label("VOUT", Point::new(19, -8));
-    s
 }
 
 /// A complementary MOSFET pair. Use Instruments → DC transfer on VIN.
@@ -946,6 +1111,16 @@ mod tests {
                 "RC low-pass filter" | "Half-wave rectifier" | "Transformer power supply" => {
                     assert!(vout.abs() < 1e-6, "{vout}")
                 }
+                "Regulated power supply" => assert!(vout.abs() < 0.05, "{vout}"),
+                // The microphone is powered, and both amplifiers rest at half
+                // the supply.
+                "Microphone preamplifier" => {
+                    let at = |net: &str| op.voltage_by_name(net).unwrap();
+                    assert!((4.0..6.0).contains(&at("MIC")), "{}", at("MIC"));
+                    assert!((at("PRE") - 6.0).abs() < 0.1, "{}", at("PRE"));
+                    assert!((vout - 6.0).abs() < 0.2, "{vout}");
+                    assert!(at("SPK").abs() < 1e-3);
+                }
                 "Zener regulator" => assert!(vout > 4.4 && vout < 4.9, "VOUT = {vout}"),
                 "CMOS inverter" => assert!(vout > 0.0 && vout < 5.0, "VOUT = {vout}"),
                 // Sine input at 0 V: only the input offset shows.
@@ -959,6 +1134,49 @@ mod tests {
                 other => panic!("no expectation for {other}"),
             }
         }
+    }
+
+    /// Run `schematic` for `seconds` and give the least and most of each of
+    /// the `nets` from `after` on.
+    fn swings<const N: usize>(
+        schematic: &Schematic,
+        seconds: f64,
+        after: f64,
+        nets: [&str; N],
+    ) -> [(f64, f64); N] {
+        use dunbrec_sim::{TransientOptions, transient};
+        let netlist = build_netlist(schematic);
+        let circuit = Circuit::from_netlist(&netlist, &schematic.models).unwrap();
+        let options = TransientOptions::new(seconds).with_max_step(50e-6);
+        let result = transient(circuit, options).unwrap();
+        let from = result.times.iter().position(|&t| t > after).unwrap();
+        nets.map(|net| {
+            result.voltage(net).unwrap()[from..]
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)))
+        })
+    }
+
+    #[test]
+    fn the_microphone_is_heard_at_the_speaker() {
+        let nets = ["MIC", "PRE", "SPK"];
+        let [mic, pre, speaker] = swings(&microphone_preamplifier(), 60e-3, 50e-3, nets);
+        let peak = |(low, high): (f64, f64)| (high - low) / 2.0;
+        assert!((peak(mic) - 0.022).abs() < 0.002, "{mic:?}");
+        assert!((peak(pre) - 0.236).abs() < 0.025, "{pre:?}");
+        assert!((1.7..2.7).contains(&peak(speaker)), "{speaker:?}");
+        assert!((speaker.0 + speaker.1).abs() < 0.3, "{speaker:?}");
+    }
+
+    #[test]
+    fn the_regulated_supply_holds_5_volts_through_the_ripple() {
+        let nets = ["VDC", "VOUT"];
+        let [raw, out] = swings(&regulated_supply(), 0.12, 0.08, nets);
+        assert!(raw.0 > 8.0 && raw.1 - raw.0 > 1.0, "{raw:?}");
+        assert!(
+            (out.0 - 5.0).abs() < 0.05 && (out.1 - 5.0).abs() < 0.05,
+            "{out:?}"
+        );
     }
 
     /// Times at which `v` crosses `level` upwards.

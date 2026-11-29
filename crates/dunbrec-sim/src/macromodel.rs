@@ -13,7 +13,8 @@
 //!   library — two NPN input transistors, a gain stage with Miller
 //!   compensation, output resistance, current limit and supply clamps; the
 //!   others are built from [`dunbrec_core::chips`];
-//! * the LM386 audio power amplifier ([`lm386`]), from the same place;
+//! * the LM386 audio power amplifier ([`lm386`]), from the same place, and
+//!   the 7805 and LM317 regulators ([`lm7805`], [`lm317`]);
 //! * the 555 timer ([`timer555`]): its analog half (the 5 kΩ divider, the
 //!   output-high drop, supply current). Its comparators, latch and switches
 //!   are wired up by the circuit builder through the digital engine.
@@ -130,6 +131,16 @@ pub fn opamp(part: &str) -> Option<MacroModel> {
 /// The LM386 audio power amplifier.
 pub fn lm386() -> MacroModel {
     dunbrec_core::lm386_circuit().into()
+}
+
+/// The 7805 5 V regulator.
+pub fn lm7805() -> MacroModel {
+    dunbrec_core::lm7805_circuit().into()
+}
+
+/// The LM317 adjustable regulator.
+pub fn lm317() -> MacroModel {
+    dunbrec_core::lm317_circuit().into()
 }
 
 /// The uA741 Boyle macromodel. Ports: in+, in-, V+, V-, out (SPICE nodes 1

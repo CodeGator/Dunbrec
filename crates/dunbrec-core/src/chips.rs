@@ -425,6 +425,179 @@ pub fn lm386_circuit() -> ChipCircuit {
     c
 }
 
+// ----- the voltage regulators -----
+
+/// Pins of the 7805 in package order, as its circuit names them: `com` is
+/// its ground pin.
+const LM7805_PORTS: &[&str] = &["in", "com", "out"];
+/// Pins of the LM317 in package order.
+const LM317_PORTS: &[&str] = &["adj", "out", "in"];
+
+/// What sets one series regulator apart from the other.
+struct RegulatorFigures {
+    name: &'static str,
+    title: &'static str,
+    ports: &'static [&'static str],
+    /// The pin the output is held above.
+    reference_pin: &'static str,
+    /// How far above it (V). A few millivolts more than the output, which the
+    /// error amplifier falls short by.
+    reference: f64,
+    /// Where the chip's own supply current goes.
+    quiescent_to: &'static str,
+    /// The resistor that sets that current (Ω).
+    quiescent_resistor: f64,
+    /// Current out of the adjustment pin (A).
+    adjust_current: Option<f64>,
+    /// Resistance that makes the output sag with load (Ω).
+    output_resistance: f64,
+    /// The chip's own divider from its output to its reference pin (Ω), for a
+    /// fixed regulator.
+    divider: Option<f64>,
+    /// Input to output voltage above which the current limit folds back (V),
+    /// and the resistor that sets how fast (Ω).
+    foldback: (f64, f64),
+    /// Names of its models: diode, zener, the limiter's diode, and the pass
+    /// and small transistors.
+    models: [&'static str; 5],
+}
+
+/// TI SNOSBT0 (LM340 / LM7805).
+const LM7805: RegulatorFigures = RegulatorFigures {
+    name: "LM7805",
+    title: "LM7805 5 V regulator (Dunbrec's model)",
+    ports: LM7805_PORTS,
+    reference_pin: "com",
+    reference: 5.006,
+    quiescent_to: "com",
+    quiescent_resistor: 118.0,
+    adjust_current: None,
+    output_resistance: 0.007,
+    divider: Some(5e3),
+    foldback: (9.0, 48e3),
+    models: ["D7805", "Z7805", "DL7805", "QP7805", "QS7805"],
+};
+
+/// TI SLVS044 (LM317).
+const LM317: RegulatorFigures = RegulatorFigures {
+    name: "LM317",
+    title: "LM317 adjustable regulator (Dunbrec's model)",
+    ports: LM317_PORTS,
+    reference_pin: "adj",
+    reference: 1.252,
+    quiescent_to: "out",
+    quiescent_resistor: 140.0,
+    adjust_current: Some(50e-6),
+    // The divider on the output multiplies what this takes away.
+    output_resistance: 0.0008,
+    divider: None,
+    foldback: (12.5, 46e3),
+    models: ["D317", "Z317", "DL317", "QP317", "QS317"],
+};
+
+/// The LM7805 5 V regulator. Ports: its pins 1 to 3, IN, GND and OUT.
+pub fn lm7805_circuit() -> ChipCircuit {
+    regulator(&LM7805)
+}
+
+/// The LM317 adjustable regulator, which holds its output 1.25 V above its
+/// adjustment pin. Ports: its pins 1 to 3, ADJ, OUT and IN.
+pub fn lm317_circuit() -> ChipCircuit {
+    regulator(&LM317)
+}
+
+/// A series regulator: an error amplifier holds the output at the reference
+/// by driving a pass transistor from the input. The drive cannot come closer
+/// to the input than a transistor needs, which makes the dropout voltage; nor
+/// go far above the output, which limits the current, sooner when much
+/// voltage stands across the chip.
+fn regulator(f: &RegulatorFigures) -> ChipCircuit {
+    use ComponentKind as K;
+    let [d, z, limit, pass, small] = f.models;
+    let com = f.reference_pin;
+    let (above, folding) = f.foldback;
+    let mut c = ChipCircuit {
+        name: f.name,
+        title: f.title,
+        ports: f.ports,
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new(d, ModelKind::Diode)
+                .with("IS", 1e-14)
+                .with("RS", 20.0),
+            DeviceModel::new(z, ModelKind::Diode)
+                .with("IS", 1e-14)
+                .with("BV", above)
+                .with("RS", 10.0),
+            DeviceModel::new(limit, ModelKind::Diode)
+                .with("IS", 1e-14)
+                .with("RS", 1.0),
+            DeviceModel::new(pass, ModelKind::Npn)
+                .with("IS", 1e-13)
+                .with("BF", 20e3),
+            DeviceModel::new(small, ModelKind::Npn)
+                .with("IS", 1e-14)
+                .with("BF", 1e3),
+        ],
+    };
+    // The error amplifier: a gain of 1000, falling from 1 kHz and level
+    // again from 3 kHz, which keeps it steady with any output capacitor.
+    c.v("VREF", "ref", com, f.reference);
+    let transconductance = 1e-3;
+    c.add(
+        "GERR",
+        K::Vccs { transconductance },
+        &[com, "g", "ref", "e2"],
+    );
+    c.r("RG", "g", com, 1e6);
+    c.r("RZ", "g", "z", 330e3);
+    c.c("CZ", "z", com, 160e-12);
+    // Its output stops short of the input, and not far below the reference
+    // pin.
+    let copy = || K::Vcvs { gain: 1.0 };
+    c.add("EIN", copy(), &["cin", com, "in", com]);
+    c.v("VHI", "cin", "hi", 1.5);
+    c.diode("DHI", "g", "hi", d);
+    c.v("VLO", com, "lo", 2.0);
+    c.diode("DLO", "lo", "g", d);
+    // The base drive. What it takes comes from the input, not through the
+    // reference pin.
+    c.add("EDRV", copy(), &["drv", com, "g", com]);
+    c.add("FDRV", K::Cccs { gain: 1.0 }, &["in", com, "drv", "bs"]);
+    c.r("RB", "bs", "b", 1e3);
+    // The pass transistor, the resistor that senses its current, and the one
+    // behind the sensed output that makes the load regulation.
+    c.bjt("QPASS", Polarity::N, ["in", "b", "e1"], pass);
+    c.r("RSENSE", "e1", "e2", 0.3);
+    c.r("ROUT", "e2", "out", f.output_resistance);
+    // The current limit: the base is held no further above the output than
+    // 0.74 V and a diode drop, which about 2.2 A uses up in the transistor
+    // and the sense resistor.
+    c.v("VLIM", "ls", "e2", 0.74);
+    c.r("RLIM", "ls", "lk", 1e3);
+    c.add("ELIM", copy(), &["lim", "e2", "lk", "e2"]);
+    c.diode("DLIM", "b", "lim", limit);
+    // Folding back: past the zener's voltage across the chip, a current
+    // lowers that limit.
+    c.r("RFB", "in", "fz", folding);
+    c.diode("DZ", "fa", "fz", z);
+    c.add("FFB", K::Cccs { gain: 1.0 }, &["lk", "e2", "fa", "e2"]);
+    if let Some(ohms) = f.divider {
+        c.r("RDIV", "out", com, ohms);
+    }
+    // The chip's own supply current: a current sink, off with no input.
+    let sink = f.quiescent_to;
+    c.r("RQB", "in", "qb", 220e3);
+    c.diode("DQ1", "qb", "qm", d);
+    c.diode("DQ2", "qm", sink, d);
+    c.bjt("QQ", Polarity::N, ["in", "qb", "qe"], small);
+    c.r("RQE", "qe", sink, f.quiescent_resistor);
+    if let Some(amps) = f.adjust_current {
+        c.i("IADJ", "in", com, amps);
+    }
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,6 +608,8 @@ mod tests {
             opamp_circuit("TL072").unwrap(),
             opamp_circuit("NE5532").unwrap(),
             lm386_circuit(),
+            lm7805_circuit(),
+            lm317_circuit(),
         ];
         for c in &circuits {
             let text = c.spice();

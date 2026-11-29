@@ -12,19 +12,21 @@ quotes; git has those.
   `0.8.0`.
 - **Done in 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
   LM386 audio amplifier, a speaker (silent: it shows the power reaching it), an LM386 speaker
-  example, and a window for choosing examples by category.
-- **Next:** not chosen. Candidates: voltage regulators (7805, LM317), LM358, LM393.
+  example, and a window for choosing examples by category. Then the 7805 and LM317 regulators
+  and an electret microphone, with examples "Microphone preamplifier" and "Regulated power
+  supply" (not committed).
+- **Next:** not chosen.
 - **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 676 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 692 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–17
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–19
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -90,6 +92,7 @@ cargo fmt --all
 - Transformers are two coupled coils: no saturating core, no ideal version.
 - Dual op-amps are placed one triangle per amplifier: no 8-pin package, no linked U1A/U1B.
 - Noise and distortion are not analysed.
+- The microphone is an electret that hears a sine wave. No live input, no sound files.
 - The speaker makes no sound, for now: live sound is wanted over a play button, and is not
   worth the faster solver it needs yet (measurements in the development notes).
 
@@ -109,7 +112,7 @@ cargo fmt --all
    no rewiring; it cannot create a program file, and replacing one can overwrite a file of that
    name; no logic analyser data in its context. Local models are weak at explaining circuits
    (untried idea: give them each net with everything on it).
-4. **More chips:** 7805, LM317, LM358, LM393, TLC555.
+4. **More chips:** LM358, LM393, TLC555.
 5. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
 6. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,

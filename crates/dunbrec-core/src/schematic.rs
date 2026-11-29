@@ -372,8 +372,16 @@ const TIMER555: &[PinDef] = &[
     pin("VCC", -1, -6),
 ];
 
+/// Microphone pins, both on the right; it faces left.
+const MICROPHONE: &[PinDef] = &[pin("+", 3, -1), pin("-", 3, 1)];
+
 /// Loudspeaker pins, both on the left; the cone faces right.
 const SPEAKER: &[PinDef] = &[pin("+", -3, -1), pin("-", -3, 1)];
+
+/// 7805 pins in package order (pin 1 to pin 3).
+const LM7805: &[PinDef] = &[pin("IN", -5, 0), pin("GND", 0, 4), pin("OUT", 5, 0)];
+/// LM317 pins in package order (pin 1 to pin 3).
+const LM317: &[PinDef] = &[pin("ADJ", 0, 4), pin("OUT", 5, 0), pin("IN", -5, 0)];
 
 /// LM386 pins in package order (pin 1 to pin 8): `G1` and `G8` set the gain
 /// and `BYP` takes a capacitor that keeps supply noise out.
@@ -791,6 +799,11 @@ pub enum ComponentKind {
     /// LM386 audio power amplifier, on a single supply, with a gain of 20
     /// that parts on pins 1 and 8 raise to as much as 200.
     Lm386,
+    /// 7805 voltage regulator: 5 V from 7 V or more, up to about 1.5 A.
+    Lm7805,
+    /// LM317 adjustable regulator: its output is 1.25 V above its adjustment
+    /// pin.
+    Lm317,
     /// CD4066B quad bilateral switch. Each of its four switches joins its
     /// two signal pins, in either direction, while its control pin is high
     /// (above half the supply). `r_on` is the closed resistance, which on
@@ -839,6 +852,14 @@ pub enum ComponentKind {
     /// ([`SPEAKER_COIL`]).
     Speaker {
         impedance: f64,
+    },
+
+    /// An electret microphone, powered through a resistor: it draws
+    /// [`MICROPHONE_CURRENT`], and its sound is a sine wave of `amplitude`
+    /// amps peak at `frequency` hertz on top of that.
+    Microphone {
+        amplitude: f64,
+        frequency: f64,
     },
 
     // ---- Lights ----
@@ -902,6 +923,8 @@ pub const OPAMP_PARTS: &[&str] = &["uA741", "TL072", "NE5532"];
 static TL072_SUBCKT: LazyLock<String> = LazyLock::new(|| built_subckt("TL072"));
 static NE5532_SUBCKT: LazyLock<String> = LazyLock::new(|| built_subckt("NE5532"));
 static LM386_SUBCKT: LazyLock<String> = LazyLock::new(|| crate::chips::lm386_circuit().spice());
+static LM7805_SUBCKT: LazyLock<String> = LazyLock::new(|| crate::chips::lm7805_circuit().spice());
+static LM317_SUBCKT: LazyLock<String> = LazyLock::new(|| crate::chips::lm317_circuit().spice());
 
 fn built_subckt(part: &str) -> String {
     crate::chips::opamp_circuit(part)
@@ -909,10 +932,16 @@ fn built_subckt(part: &str) -> String {
         .spice()
 }
 
-/// SPICE subcircuit of the LM386 model: (subcircuit name, definition). Ports:
-/// the chip's pins 1 to 8.
-pub fn lm386_subckt() -> (&'static str, &'static str) {
-    ("LM386", LM386_SUBCKT.as_str())
+/// SPICE subcircuit of a chip that has just the one model: (subcircuit
+/// name, definition), its ports the chip's pins in order. `None` for any
+/// other part.
+pub fn chip_subckt(kind: &ComponentKind) -> Option<(&'static str, &'static str)> {
+    match kind {
+        ComponentKind::Lm386 => Some(("LM386", LM386_SUBCKT.as_str())),
+        ComponentKind::Lm7805 => Some(("LM7805", LM7805_SUBCKT.as_str())),
+        ComponentKind::Lm317 => Some(("LM317", LM317_SUBCKT.as_str())),
+        _ => None,
+    }
 }
 
 /// SPICE subcircuit of a built-in op-amp model: (subcircuit name,
@@ -967,6 +996,10 @@ vln 0 92 dc 40
 .model qx NPN(Is=800.0E-18 Bf=93.75)
 .ends UA741
 ";
+
+/// What a powered electret microphone draws with no sound (A), and so the
+/// most its signal can be.
+pub const MICROPHONE_CURRENT: f64 = 0.4e-3;
 
 /// The impedances loudspeakers are commonly sold with (Ω).
 pub const SPEAKER_IMPEDANCES: [f64; 3] = [4.0, 8.0, 16.0];
@@ -1057,7 +1090,10 @@ impl ComponentKind {
             ComponentKind::OpAmp { .. } => OPAMP,
             ComponentKind::Timer555 => TIMER555,
             ComponentKind::Lm386 => LM386,
+            ComponentKind::Lm7805 => LM7805,
+            ComponentKind::Lm317 => LM317,
             ComponentKind::Speaker { .. } => SPEAKER,
+            ComponentKind::Microphone { .. } => MICROPHONE,
             ComponentKind::Cd4066 { .. } => CD4066_PINS,
         }
     }
@@ -1078,6 +1114,7 @@ impl ComponentKind {
             ComponentKind::Potentiometer { .. } => "RV",
             ComponentKind::Transformer { .. } => "T",
             ComponentKind::Speaker { .. } => "LS",
+            ComponentKind::Microphone { .. } => "MK",
             ComponentKind::Vcvs { .. } => "E",
             ComponentKind::Vccs { .. } => "G",
             ComponentKind::Ccvs { .. } => "H",
@@ -1090,6 +1127,8 @@ impl ComponentKind {
             | ComponentKind::OpAmp { .. }
             | ComponentKind::Timer555
             | ComponentKind::Lm386
+            | ComponentKind::Lm7805
+            | ComponentKind::Lm317
             | ComponentKind::Cd4066 { .. } => "U",
             ComponentKind::Clock { .. } => "CLK",
             ComponentKind::LogicSwitch { .. } => "SW",

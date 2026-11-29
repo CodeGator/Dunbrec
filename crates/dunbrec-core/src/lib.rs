@@ -15,7 +15,9 @@ pub mod parts;
 pub mod schematic;
 pub mod units;
 
-pub use chips::{ChipCircuit, ChipElement, lm386_circuit, opamp_circuit};
+pub use chips::{
+    ChipCircuit, ChipElement, lm317_circuit, lm386_circuit, lm7805_circuit, opamp_circuit,
+};
 pub use models::{DeviceModel, ModelKind, ModelLibrary};
 pub use netlist::{
     Diagnostic, Element, Netlist, NetlistBuilder, Node, NodeId, Severity, build_netlist,
@@ -23,7 +25,7 @@ pub use netlist::{
 pub use schematic::{
     CD4066_DEFAULT_R_ON, CD4066_PINS, CD4066_R_ON, CD4066_SWITCHES, CommonPin, Component,
     ComponentId, ComponentKind, DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, GateOp, LabelId, LedColour,
-    NetLabel, OPAMP_PARTS, PinDomain, Point, Polarity, Rotation, SOURCE_PREFIX, SPEAKER_COIL,
-    SPEAKER_IMPEDANCES, Schematic, SourceFile, SourceLanguage, SwitchForm, Waveform, Winding, Wire,
-    WireId, source_language_of,
+    MICROPHONE_CURRENT, NetLabel, OPAMP_PARTS, PinDomain, Point, Polarity, Rotation, SOURCE_PREFIX,
+    SPEAKER_COIL, SPEAKER_IMPEDANCES, Schematic, SourceFile, SourceLanguage, SwitchForm, Waveform,
+    Winding, Wire, WireId, source_language_of,
 };

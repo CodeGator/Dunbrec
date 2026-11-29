@@ -40,8 +40,8 @@ use std::collections::{HashMap, HashSet};
 use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
     CD4066_DEFAULT_R_ON, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
-    DEFAULT_MCU_CLOCK, GateOp, LedColour, ModelKind, ModelLibrary, Netlist, NodeId, OPAMP_PARTS,
-    Point, Polarity, Rotation, Schematic, SwitchForm, Waveform, build_netlist,
+    DEFAULT_MCU_CLOCK, GateOp, LedColour, MICROPHONE_CURRENT, ModelKind, ModelLibrary, Netlist,
+    NodeId, OPAMP_PARTS, Point, Polarity, Rotation, Schematic, SwitchForm, Waveform, build_netlist,
 };
 use dunbrec_io::layout::{
     self, MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, pin_direction,
@@ -195,6 +195,11 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("inductor", "1m", "henries"),
     ("potentiometer", "10k", "total ohms"),
     ("speaker", "8", "its impedance in ohms: 4, 8 or 16"),
+    (
+        "microphone",
+        "10u@1k",
+        "its sine signal, peak amps@hertz, or default; power it from a supply through a resistor",
+    ),
     ("switch", "open", "open or closed"),
     ("transformer", "10:1", TURNS),
     ("transformer-ct", "10:1", TURNS),
@@ -226,6 +231,8 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("opamp", "TL072", OPAMPS),
     ("timer555", "default", "the word default"),
     ("lm386", "default", "the word default"),
+    ("lm7805", "default", "the word default"),
+    ("lm317", "default", "the word default"),
     ("and", "default", "default, or a delay such as 10n"),
     ("or", "default", "default, or a delay such as 10n"),
     ("nand", "default", "default, or a delay such as 10n"),
@@ -309,6 +316,9 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "ind" => "inductor",
         "pot" => "potentiometer",
         "loudspeaker" => "speaker",
+        "mic" | "electret" => "microphone",
+        "7805" => "lm7805",
+        "317" => "lm317",
         "xfmr" => "transformer",
         "transformer_ct" | "centre-tapped-transformer" | "center-tapped-transformer" => {
             "transformer-ct"
@@ -360,6 +370,35 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
                     wiper: 0.5,
                 },
                 format!("potentiometer {}", format_value(v, "Ω")),
+            )
+        }
+        "microphone" => {
+            let value = if value.eq_ignore_ascii_case("default") {
+                "10u@1k"
+            } else {
+                value
+            };
+            let (amp, freq) = value
+                .split_once('@')
+                .ok_or("write the value as amps@frequency, such as 10u@1k.")?;
+            let amplitude = parse_eng(amp).map_err(|e| e.to_string())?;
+            let frequency = parse_eng(freq).map_err(|e| e.to_string())?;
+            if !((0.0..=MICROPHONE_CURRENT).contains(&amplitude)
+                && frequency > 0.0
+                && frequency.is_finite())
+            {
+                return Err("the signal is 0 to 400u amps and the frequency above zero.".into());
+            }
+            (
+                K::Microphone {
+                    amplitude,
+                    frequency,
+                },
+                format!(
+                    "microphone, {} at {}",
+                    format_value(amplitude, "A"),
+                    format_value(frequency, "Hz")
+                ),
             )
         }
         "speaker" => {
@@ -518,6 +557,8 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         }
         "timer555" => (K::Timer555, "555 timer".to_string()),
         "lm386" => (K::Lm386, "LM386 audio amplifier".to_string()),
+        "lm7805" => (K::Lm7805, "7805 regulator".to_string()),
+        "lm317" => (K::Lm317, "LM317 regulator".to_string()),
         "and" | "or" | "nand" | "nor" | "xor" | "xnor" => {
             let op = match word {
                 "and" => GateOp::And,
@@ -2356,6 +2397,19 @@ mod tests {
             help.contains("- lm386:") && help.contains("G1 IN- IN+ GND OUT VS BYP G8"),
             "{help}"
         );
+        assert!(
+            help.contains("- microphone:") && build_kind("mic", "default").is_ok(),
+            "{help}"
+        );
+        assert!(build_kind("microphone", "1m@1k").is_err());
+        assert!(
+            help.contains("- lm7805: value is the word default; pins in order: IN GND OUT"),
+            "{help}"
+        );
+        assert!(
+            help.contains("- lm317: value is the word default; pins in order: ADJ OUT IN"),
+            "{help}"
+        );
         assert!(help.contains("- npn:") && help.contains("C B E"), "{help}");
         assert!(
             help.contains("- dff:") && help.contains("D CLK Q QN"),
@@ -2526,6 +2580,25 @@ C2 capacitor 220u OUT SPK
 LS1 speaker 8 SPK 0
                  C3 capacitor 10u BYP 0",
                 vec![("U1", 0, "G1"), ("U1", 4, "OUT"), ("C1", 1, "G8")],
+            ),
+            (
+                "microphone",
+                "V1 vsource 5 VCC 0
+R1 resistor 2.2k VCC MIC
+MK1 microphone default MIC 0
+                 C1 capacitor 1u MIC OUT
+R2 resistor 100k OUT 0",
+                vec![("MK1", 0, "MIC"), ("C1", 1, "OUT")],
+            ),
+            (
+                "regulators",
+                "V1 vsource 12 VIN 0
+U1 7805 default VIN 0 FIVE
+C1 capacitor 100n FIVE 0
+U2 lm317 default ADJ VAR VIN
+                 R1 resistor 240 VAR ADJ
+R2 resistor 720 ADJ 0",
+                vec![("U1", 2, "FIVE"), ("U2", 0, "ADJ"), ("U2", 1, "VAR")],
             ),
         ] {
             let mut s = Schematic::new();
