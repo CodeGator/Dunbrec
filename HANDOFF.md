@@ -8,15 +8,13 @@ quotes; git has those.
 
 ## Status (2026-11-29)
 
-- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`.
-- **Done in 0.7.0:** transformers (plain and centre-tapped) with a power supply example, the
-  question that saves new circuits into the project, the menu bar on the Projects screen, and a
-  release workflow rewritten from Adua's, to remove copied material (no release made with it yet).
+- **0.7.0** is released and published; the user tested its installer. **0.8.0** is on branch
+  `0.8.0`, with only the version bumped.
 - **Next:** more parts; which one is not chosen.
-- **Not yet tried by the user:** that menu bar, formatted assistant answers, the new conversation
-  on changing model, the bar display's bolder look, and several chains on neighbouring chip pins.
-  Of transformers, only the power supply example is known to work for them: not the
-  centre-tapped one, editing or importing.
+- **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
+  assistant answers, the new conversation on changing model, the bar display's bolder look, and
+  several chains on neighbouring chip pins. Of transformers, only the power supply example is known
+  to work for them: not the centre-tapped one, editing or importing.
 - 656 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
@@ -40,6 +38,8 @@ cargo fmt --all
 
 - egui/eframe and our own Rust engine; ngspice is a development reference only, never shipped.
 - Publisher CodeGator; GPL-3.0-only. Own AVR emulator, ATmega328P first.
+- Nothing is copied from the `storytold` organisation's repositories (copyright). The one copied
+  file, the release workflow, was rewritten in 0.7.0; older commits and tags still hold it.
 - Explain technical options in plain terms, recommend one, and get agreement before planning it.
 - The README stays a summary with screenshots. No user guide yet.
 - Don't search the user's personal folders, or drive their mouse or keyboard, without asking.
