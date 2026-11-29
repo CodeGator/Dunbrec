@@ -43,6 +43,13 @@ impl DunbrecApp {
         }
         self.settings.remember_project(&project.file);
         self.project = Some(project);
+        // A circuit given at start was opened before there was a project.
+        if self.circuit_open {
+            let root = self.project_root();
+            for circuit in &mut self.circuits {
+                circuit.set_root(root.clone());
+            }
+        }
         dock::open(&mut self.dock, Pane::Project);
         if let Some(at) = self.dock.find_tab(&Pane::Project) {
             self.dock.set_active_tab(at);
@@ -125,9 +132,6 @@ impl DunbrecApp {
                     self.message = Some(Message::error("Could not show the folder", e));
                 }
             }
-            S::Settings => self.settings_dialog.open(),
-            // No project is open, so nothing can be unsaved.
-            S::Quit => self.allow_close = true,
             S::ProjectForWaiting => {
                 if let Some(circuit) = self.waiting_circuit.clone() {
                     self.new_project_for(&circuit);
@@ -203,6 +207,11 @@ impl DunbrecApp {
                 }
                 Err(e) => self.message = Some(Message::error("Could not create it", e)),
             },
+            C::SaveNew { circuit, path } => {
+                if let Some(index) = self.index_of(circuit) {
+                    self.save_to(index, path);
+                }
+            }
             C::AddExisting => self.add_existing_files(),
             C::ShowInFolder(path) => {
                 if let Err(e) = crate::projects_screen::show_in_folder(&path) {
@@ -231,6 +240,32 @@ impl DunbrecApp {
             C::ForgetProject(path) => self.settings.forget_project(&path),
             C::ClearRecentProjects => self.settings.clear_recent_projects(),
         }
+    }
+
+    /// Ask the user to save a circuit that has no file, which is not in the
+    /// project until it has one: when it is first opened, and when it is given
+    /// a source file. The circuit in front is asked about first.
+    pub(super) fn offer_to_save(&mut self) {
+        if self.project.is_none() || self.asking() || self.settings_dialog.open {
+            return;
+        }
+        let found = std::iter::once(self.active)
+            .chain(0..self.open_ids().len())
+            .filter(|_| self.circuit_open)
+            .find_map(|i| Some((i, self.circuits[i].unasked()?)));
+        let Some((index, new)) = found else {
+            return;
+        };
+        self.switch_to(index);
+        let root = self.project_root();
+        let circuit = &mut self.circuits[index];
+        circuit.mark_asked();
+        self.name_prompt = Some(project_ui::NamePrompt::save_new(
+            &root,
+            circuit.id,
+            &circuit.name(),
+            new,
+        ));
     }
 
     /// Pick files that exist and list them in the project.

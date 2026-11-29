@@ -10,13 +10,16 @@
 //! `Simulation_SPICE:VSIN`, ...) or by KiCad's simulation fields (`Sim.Device`,
 //! `Sim.Type`, `Sim.Params`, `Sim.Pins`). Anything else (connectors, ICs) is
 //! skipped with a warning. Hierarchical sheets are not supported yet.
+//!
+//! Of the transformers, `Transformer_1P_1S` and `Transformer_1P_SS` are read.
+//! Their symbols show no polarity and give no inductance.
 
 use std::collections::{BTreeMap, HashMap};
 
 use dunbrec_core::{
     ComponentKind as K, DeviceModel, ModelKind, ModelLibrary, Point, Polarity, Rotation, Schematic,
     Waveform,
-    units::{parse_eng, parse_spice},
+    units::{parse_eng, parse_ratio, parse_spice},
 };
 use thiserror::Error;
 
@@ -382,6 +385,14 @@ fn classify(inst: &Instance) -> Option<(K, &'static [&'static str])> {
             &["1", "3", "2"],
         ));
     }
+    // The pins of a secondary are numbered from the bottom up. The symbols
+    // have no dots, so the top ends are taken to be in phase.
+    if name == "TRANSFORMER_1P_1S" {
+        return Some((K::transformer(false), &["1", "2", "4", "3"]));
+    }
+    if name == "TRANSFORMER_1P_SS" {
+        return Some((K::transformer(true), &["1", "2", "5", "4", "3"]));
+    }
     if lib == "SWITCH" && (starts("SW_SPST") || starts("SW_PUSH")) {
         return Some((
             K::Switch {
@@ -536,6 +547,18 @@ fn apply_value(kind: &mut K, inst: &Instance, warnings: &mut Vec<String>) {
         },
         K::VoltageSource { waveform } | K::CurrentSource { waveform } => {
             *waveform = source_waveform(inst, warnings);
+        }
+        K::Transformer { ratio, .. } => {
+            // Only a value written as a ratio is one: "230" may be volts.
+            match parse_ratio(&inst.value).filter(|_| inst.value.contains(':')) {
+                Some(v) => *ratio = v,
+                None => warn_value("a turns ratio such as 10:1"),
+            }
+            warnings.push(format!(
+                "{}: the symbol gives no polarity or inductance: the top ends of its windings \
+                 are taken to be in phase, and Dunbrec's usual values used",
+                inst.reference
+            ));
         }
         _ => {}
     }

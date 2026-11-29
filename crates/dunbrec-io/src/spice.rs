@@ -2,13 +2,15 @@
 //!
 //! Supported: R, C, L (with `IC=`), V and I sources (DC, SIN, PULSE, PWL),
 //! D, Q, M (level 1), E, F, G, H, `.model`, `.subckt`/`X` (flattened),
-//! continuation lines and comments. Analysis commands are kept as text.
+//! continuation lines and comments. Inductors coupled by `K` lines become a
+//! transformer, where they make one Dunbrec has: two windings, or a primary
+//! and a centre-tapped secondary. Analysis commands are kept as text.
 //! Anything else is skipped with a warning rather than failing the import.
 //!
 //! The result is a list of [`Part`]s plus models, which [`draw`] turns into a
 //! schematic.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use dunbrec_core::{
     ComponentKind as K, DeviceModel, ModelKind, ModelLibrary, Polarity, Rotation, Schematic,
@@ -134,6 +136,19 @@ struct Subckt {
     body: Vec<Line>,
 }
 
+/// The most inductors one `K` line is read as coupling.
+const MAX_COUPLED: usize = 8;
+
+/// A `K` line: inductors that share a magnetic field.
+struct Coupling {
+    /// The line's own name, and the subcircuit instance it is in.
+    name: String,
+    prefix: String,
+    inductors: Vec<String>,
+    k: f64,
+    line: usize,
+}
+
 /// An element in progress (F/H sources are resolved at the end).
 struct Pending {
     designator: String,
@@ -148,6 +163,7 @@ struct Importer {
     current_controlled: Vec<(usize, String)>,
     /// MOSFET instance W/L: (part index, model, W, L).
     mos_geometry: Vec<(usize, String, Option<f64>, Option<f64>)>,
+    couplings: Vec<Coupling>,
     models: ModelLibrary,
     directives: Vec<String>,
     warnings: Vec<String>,
@@ -584,6 +600,34 @@ impl Importer {
                         vec![net(&t[1]), net(&t[2]), String::new(), String::new()],
                     )
                 }
+                'K' => {
+                    need(4)?;
+                    let inductors = &t[1..t.len() - 1];
+                    let Ok(k) = parse_spice(&t[t.len() - 1]) else {
+                        self.warn(
+                            number,
+                            format!("{first}: magnetic core models are not supported; skipped"),
+                        );
+                        continue;
+                    };
+                    if inductors.len() > MAX_COUPLED || !(k != 0.0 && k.abs() <= 1.0) {
+                        self.warn(
+                            number,
+                            format!(
+                                "{first}: a coupling joins a few inductors, by up to 1; skipped"
+                            ),
+                        );
+                        continue;
+                    }
+                    self.couplings.push(Coupling {
+                        name: first.clone(),
+                        prefix: prefix.to_string(),
+                        inductors: inductors.iter().map(|l| name(l)).collect(),
+                        k,
+                        line: number,
+                    });
+                    continue;
+                }
                 'X' => {
                     need(2)?;
                     if depth > 20 {
@@ -682,6 +726,123 @@ impl Importer {
         Ok(())
     }
 
+    /// Replace inductors coupled by `K` lines with transformers. Coupled
+    /// inductors that make none are left as they are, with a warning.
+    fn make_transformers(&mut self) {
+        let couplings = std::mem::take(&mut self.couplings);
+        if couplings.is_empty() {
+            return;
+        }
+        let inductors: HashMap<String, usize> = self
+            .parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| matches!(p.kind, K::Inductor { .. }))
+            .map(|(i, p)| (p.designator.to_ascii_lowercase(), i))
+            .collect();
+        // Which coupled set each inductor is in, and the couplings of pairs.
+        let mut sets = Sets((0..self.parts.len()).collect());
+        let mut pairs: Pairs = HashMap::new();
+        for (which, c) in couplings.iter().enumerate() {
+            let found: Vec<usize> = c
+                .inductors
+                .iter()
+                .filter_map(|l| inductors.get(&l.to_ascii_lowercase()).copied())
+                .collect();
+            if found.len() != c.inductors.len() {
+                let text = format!(
+                    "{}: it couples something that is not an inductor; skipped",
+                    c.name
+                );
+                self.warn(c.line, text);
+                continue;
+            }
+            for (n, &a) in found.iter().enumerate() {
+                for &b in &found[n + 1..] {
+                    if a != b {
+                        sets.join(a, b);
+                        pairs.insert((a.min(b), a.max(b)), (c.k, which));
+                    }
+                }
+            }
+        }
+        let mut coupled: Vec<usize> = pairs.keys().flat_map(|&(a, b)| [a, b]).collect();
+        coupled.sort_unstable();
+        coupled.dedup();
+        // In the order of each set's first inductor, so names come out the
+        // same every time.
+        let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut first_of: HashMap<usize, usize> = HashMap::new();
+        for i in coupled {
+            let first = *first_of.entry(sets.find(i)).or_insert(i);
+            members.entry(first).or_default().push(i);
+        }
+
+        let mut taken: HashSet<String> = self
+            .parts
+            .iter()
+            .map(|p| p.designator.to_ascii_lowercase())
+            .collect();
+        // What takes each coupled inductor's place: a transformer, or nothing.
+        let mut replaced: HashMap<usize, Option<Pending>> = HashMap::new();
+        for coils in members.into_values() {
+            // The first `K` line that couples any two of them.
+            let which = coils
+                .iter()
+                .enumerate()
+                .flat_map(|(n, &a)| coils[n + 1..].iter().map(move |&b| (a, b)))
+                .filter_map(|pair| pairs.get(&pair))
+                .map(|&(_, which)| which)
+                .min()
+                .expect("a set has a coupling");
+            let c = &couplings[which];
+            let Some((kind, nets)) = transformer(&self.parts, &coils, &pairs) else {
+                let names: Vec<&str> = coils
+                    .iter()
+                    .map(|&i| self.parts[i].designator.as_str())
+                    .collect();
+                let text = format!(
+                    "{}: coupled inductors {} do not make a transformer Dunbrec has (two \
+                     windings, or a primary and a centre-tapped secondary); imported uncoupled",
+                    c.name,
+                    names.join(", ")
+                );
+                self.warn(c.line, text);
+                continue;
+            };
+            let has_current = |&i: &usize| {
+                matches!(
+                    self.parts[i].kind,
+                    K::Inductor {
+                        initial_current: Some(_),
+                        ..
+                    }
+                )
+            };
+            if coils.iter().any(has_current) {
+                let text = format!("{}: initial winding currents are not kept", c.name);
+                self.warn(c.line, text);
+            }
+            let designator = transformer_name(c, &mut taken);
+            for &i in &coils {
+                replaced.insert(i, None);
+            }
+            replaced.insert(
+                coils[0],
+                Some(Pending {
+                    designator,
+                    kind,
+                    nets,
+                }),
+            );
+        }
+        self.parts = std::mem::take(&mut self.parts)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, part)| replaced.remove(&i).unwrap_or(Some(part)))
+            .collect();
+    }
+
     /// MOSFETs with their own W/L get a copy of their model with that size.
     fn apply_mos_geometry(&mut self) {
         for (index, model, w, l) in std::mem::take(&mut self.mos_geometry) {
@@ -705,6 +866,110 @@ impl Importer {
     }
 }
 
+/// Disjoint sets of part numbers.
+struct Sets(Vec<usize>);
+
+impl Sets {
+    fn find(&mut self, mut x: usize) -> usize {
+        while self.0[x] != x {
+            self.0[x] = self.0[self.0[x]];
+            x = self.0[x];
+        }
+        x
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.find(a), self.find(b));
+        self.0[b] = a;
+    }
+}
+
+/// For each pair of coupled parts, the lower number first: the coupling, and
+/// which `K` line gave it.
+type Pairs = HashMap<(usize, usize), (f64, usize)>;
+
+/// The transformer that the inductors `coils` (in the order read) make with
+/// the couplings of their `pairs`, and the net of each of its pins.
+fn transformer(parts: &[Pending], coils: &[usize], pairs: &Pairs) -> Option<(K, Vec<String>)> {
+    let inductance = |i: usize| match parts[i].kind {
+        K::Inductor { inductance, .. } if inductance > 0.0 && inductance.is_finite() => {
+            Some(inductance)
+        }
+        _ => None,
+    };
+    let coupling = |a: usize, b: usize| pairs.get(&(a.min(b), a.max(b))).map(|&(k, _)| k);
+    let net = |i: usize, end: usize| parts[i].nets[end].clone();
+    let make = |primary: f64, secondary: f64, k: f64, centre_tapped| K::Transformer {
+        ratio: (primary / secondary).sqrt(),
+        primary_inductance: primary,
+        coupling: k.abs(),
+        primary_resistance: 0.0,
+        secondary_resistance: 0.0,
+        centre_tapped,
+    };
+    match *coils {
+        [p, s] => {
+            let k = coupling(p, s)?;
+            // A negative coupling is a winding connected the other way round.
+            let [top, bottom] = if k < 0.0 { [1, 0] } else { [0, 1] };
+            let kind = make(inductance(p)?, inductance(s)?, k, false);
+            let nets = vec![net(p, 0), net(p, 1), net(s, top), net(s, bottom)];
+            Some((kind, nets))
+        }
+        [x, y, z] => {
+            let k = coupling(x, y)?;
+            let alike = |other: Option<f64>| other.is_some_and(|o| (o - k).abs() <= 1e-9);
+            if k < 0.0 || !alike(coupling(x, z)) || !alike(coupling(y, z)) {
+                return None;
+            }
+            // Two equal windings in series, end to start, are the halves of
+            // the secondary; the other is the primary.
+            [(x, y, z), (y, x, z), (z, x, y)]
+                .into_iter()
+                .find_map(|(p, a, b)| {
+                    let (half, other) = (inductance(a)?, inductance(b)?);
+                    if (half - other).abs() > 1e-6 * half {
+                        return None;
+                    }
+                    let (s1, s2) = [(a, b), (b, a)]
+                        .into_iter()
+                        .find(|&(s1, s2)| parts[s1].nets[1] == parts[s2].nets[0])?;
+                    // Each half has half the turns of the whole.
+                    let kind = make(inductance(p)?, 4.0 * half, k, true);
+                    let nets = vec![net(p, 0), net(p, 1), net(s1, 0), net(s1, 1), net(s2, 1)];
+                    Some((kind, nets))
+                })
+        }
+        _ => None,
+    }
+}
+
+/// A designator for the transformer a `K` line makes, from the line's name:
+/// "T1" for `KT1`, `K1` or `KT1_2`. Adds it to those `taken`.
+fn transformer_name(c: &Coupling, taken: &mut HashSet<String>) -> String {
+    let mut stem = &c.name[1..];
+    if let Some((before, number)) = stem.rsplit_once('_')
+        && !before.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+    {
+        stem = before;
+    }
+    let t = if stem.starts_with(['t', 'T']) {
+        ""
+    } else {
+        "T"
+    };
+    let dot = if c.prefix.is_empty() { "" } else { "." };
+    let wanted = format!("{}{dot}{t}{stem}", c.prefix);
+    let mut name = wanted.clone();
+    let mut again = 1;
+    while !taken.insert(name.to_ascii_lowercase()) {
+        again += 1;
+        name = format!("{wanted}_{again}");
+    }
+    name
+}
+
 pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
     let (title, lines) = logical_lines(text);
     let mut imp = Importer {
@@ -712,6 +977,7 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
         parts: Vec::new(),
         current_controlled: Vec::new(),
         mos_geometry: Vec::new(),
+        couplings: Vec::new(),
         models: ModelLibrary::new(),
         directives: Vec::new(),
         warnings: Vec::new(),
@@ -732,6 +998,8 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
     imp.lines(&model_lines, "", &HashMap::new(), 0)?;
     imp.resolve_current_controlled()?;
     imp.apply_mos_geometry();
+    // Last, as it takes parts out, and the steps above count them.
+    imp.make_transformers();
 
     // Polarity of transistors whose model appeared after them was guessed
     // as N; fix it now all models are known.
@@ -1010,6 +1278,69 @@ mod tests {
             assert!(err.message.contains("expand"), "{err}");
         }
         assert!(import(&doubling(8, "")).unwrap().parts.is_empty());
+    }
+
+    #[test]
+    fn coupled_inductors_become_transformers() {
+        let imp = import(
+            "transformers\n\
+             K1 LP LS 0.99\n\
+             LP in 0 1\n\
+             LS a b 10m\n\
+             R1 a b 1k\n\
+             L3 in c 4\n\
+             L4 d e 1\n\
+             KT7 L3 L4 -1\n\
+             .subckt tapped p s1 ct s2\n\
+             LA s1 ct 1\n\
+             LB ct s2 1\n\
+             LC p 0 16\n\
+             KT1_1 LC LA 0.9\n\
+             KT1_2 LC LB 0.9\n\
+             KT1_3 LA LB 0.9\n\
+             .ends\n\
+             X1 in x y z tapped\n",
+        )
+        .unwrap();
+        assert!(imp.warnings.is_empty(), "{:?}", imp.warnings);
+        let names: Vec<&str> = imp.parts.iter().map(|p| p.designator.as_str()).collect();
+        assert_eq!(names, ["T1", "R1", "T7", "X1.T1"]);
+        let values = |name: &str| match part(&imp, name).kind {
+            K::Transformer {
+                ratio,
+                primary_inductance,
+                coupling,
+                centre_tapped,
+                ..
+            } => (ratio, primary_inductance, coupling, centre_tapped),
+            ref other => panic!("{other:?}"),
+        };
+        assert_eq!(values("T1"), (10.0, 1.0, 0.99, false));
+        assert_eq!(part(&imp, "T1").nets, ["in", "0", "a", "b"]);
+        // A negative coupling turns the secondary round.
+        assert_eq!(values("T7"), (2.0, 4.0, 1.0, false));
+        assert_eq!(part(&imp, "T7").nets, ["in", "c", "e", "d"]);
+        assert_eq!(values("X1.T1"), (2.0, 16.0, 0.9, true));
+        assert_eq!(part(&imp, "X1.T1").nets, ["in", "0", "x", "y", "z"]);
+    }
+
+    #[test]
+    fn couplings_that_make_no_transformer_are_reported() {
+        let coils = "L1 a 0 1\nL2 b 0 1\nL3 c 0 1\nR1 a 0 1\n";
+        for couplings in [
+            // Three windings that are not a tapped secondary, or only chained.
+            "K1 L1 L2 L3 0.9\n",
+            "K1 L1 L2 0.9\nK2 L2 L3 0.9\n",
+            // Not inductors, too much, none at all, and a core model.
+            "K1 L1 R1 0.9\n",
+            "K1 L1 L2 1.5\n",
+            "K1 L1 L2 0\n",
+            "K1 L1 L2 core\n",
+        ] {
+            let imp = import(&format!("t\n{coils}{couplings}")).unwrap();
+            assert_eq!(imp.parts.len(), 4, "{couplings}: {:?}", imp.parts);
+            assert_eq!(imp.warnings.len(), 1, "{couplings}: {:?}", imp.warnings);
+        }
     }
 
     #[test]

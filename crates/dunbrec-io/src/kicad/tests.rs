@@ -48,6 +48,83 @@ const LIB_CONN: &str = r#"
         (pin passive line (at -5.08 0 0) (length 3.81) (name "Pin_1" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27)))))
         (pin passive line (at -5.08 -2.54 0) (length 3.81) (name "Pin_2" (effects (font (size 1.27 1.27)))) (number "2" (effects (font (size 1.27 1.27)))))))"#;
 
+/// A transformer symbol with KiCad's pin numbers and positions: the pins of
+/// `secondary` are `(number, y)` on the right.
+fn lib_transformer(name: &str, secondary: &[(u32, f64)]) -> String {
+    let pin = |number: u32, x: f64, y: f64, angle: u32| {
+        format!(
+            "(pin passive line (at {x} {y} {angle}) (length 7.62) (name \"P{number}\") \
+             (number \"{number}\"))"
+        )
+    };
+    let mut pins = pin(1, -10.16, 5.08, 0) + &pin(2, -10.16, -5.08, 0);
+    for &(number, y) in secondary {
+        pins += &pin(number, 10.16, y, 180);
+    }
+    format!("\n    (symbol \"Device:{name}\" (symbol \"{name}_1_1\" {pins}))")
+}
+
+#[test]
+fn transformers_are_read_with_the_top_ends_in_phase() {
+    let plain = lib_transformer("Transformer_1P_1S", &[(3, -5.08), (4, 5.08)]);
+    let tapped = lib_transformer("Transformer_1P_SS", &[(3, -5.08), (4, 0.0), (5, 5.08)]);
+    let mut body = symbol(
+        "Device:Transformer_1P_1S",
+        "T1",
+        "20:1",
+        (100.0, 100.0, 0.0),
+        "",
+    );
+    body += &symbol(
+        "Device:Transformer_1P_SS",
+        "T2",
+        "Transformer_1P_SS",
+        (150.0, 100.0, 0.0),
+        "",
+    );
+    // A label on each pin: sheet y runs downwards, so the top pins are at 94.92.
+    for (name, at) in [
+        ("a", (89.84, 94.92)),
+        ("b", (89.84, 105.08)),
+        ("top", (110.16, 94.92)),
+        ("bottom", (110.16, 105.08)),
+        ("c", (139.84, 94.92)),
+        ("d", (139.84, 105.08)),
+        ("high", (160.16, 94.92)),
+        ("middle", (160.16, 100.0)),
+        ("low", (160.16, 105.08)),
+    ] {
+        body += &label(name, at);
+    }
+    let imp = import(&sheet(&[&plain, &tapped], &body)).unwrap();
+    let [first, second] = &imp.parts[..] else {
+        panic!("{:?}", imp.parts);
+    };
+    assert!(matches!(
+        first.kind,
+        K::Transformer { ratio, centre_tapped: false, .. } if ratio == 20.0
+    ));
+    assert_eq!(first.nets, ["a", "b", "top", "bottom"]);
+    assert_eq!(second.kind, K::transformer(true));
+    assert_eq!(second.nets, ["c", "d", "high", "middle", "low"]);
+    let said = |part: &str, what: &str| {
+        imp.warnings
+            .iter()
+            .any(|w| w.starts_with(part) && w.contains(what))
+    };
+    assert!(
+        said("T1", "polarity") && said("T2", "polarity"),
+        "{:?}",
+        imp.warnings
+    );
+    assert!(
+        said("T2", "turns ratio") && !said("T1", "turns ratio"),
+        "{:?}",
+        imp.warnings
+    );
+    assert_eq!(imp.warnings.len(), 3, "{:?}", imp.warnings);
+}
+
 fn symbol(lib: &str, reference: &str, value: &str, at: (f64, f64, f64), extra: &str) -> String {
     format!(
         r#"  (symbol (lib_id "{lib}") (at {} {} {}) (unit 1) (in_bom yes) (on_board yes) (dnp no)

@@ -893,13 +893,14 @@ impl eframe::App for DunbrecApp {
         }
         self.was_focused = focused;
 
-        // With no project open, the Projects screen is all there is: no
-        // menu, toolbar, panels or instrument windows.
+        // With no project open, there is only the menu bar and the Projects
+        // screen: no toolbar, panels or instrument windows.
         if self.project.is_none() {
             if self.title != "Dunbrec" {
                 ctx.send_viewport_cmd(ViewportCommand::Title("Dunbrec".into()));
                 self.title = "Dunbrec".into();
             }
+            self.menu_bar(ctx);
             let view = crate::projects_screen::View {
                 recent: &self.settings.recent_projects,
                 waiting: self.waiting_circuit.as_deref(),
@@ -923,6 +924,7 @@ impl eframe::App for DunbrecApp {
         self.gather_programs();
         self.circuits.iter_mut().for_each(OpenCircuit::note_files);
         self.list_used_files();
+        self.offer_to_save();
         let live_dc = self.live_dc && !self.program_in_front();
         self.active_mut().refresh_netlist(live_dc);
         self.continue_run(ctx);

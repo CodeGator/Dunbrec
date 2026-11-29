@@ -65,4 +65,6 @@ mod parts_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod transformer_tests;
+#[cfg(test)]
 mod transient_tests;

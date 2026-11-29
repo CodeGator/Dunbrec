@@ -63,6 +63,16 @@ pub fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "Transformer",
+            group: "Passive",
+            make: || ComponentKind::transformer(false),
+        },
+        PaletteEntry {
+            name: "Centre-tapped transformer",
+            group: "Passive",
+            make: || ComponentKind::transformer(true),
+        },
+        PaletteEntry {
             name: "Switch",
             group: "Switches",
             make: || ComponentKind::Switch {

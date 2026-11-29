@@ -4,7 +4,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use dunbrec_core::{
     ComponentId, ComponentKind, Diagnostic, LabelId, Netlist, NodeId, Point, Rotation, Schematic,
-    Waveform, WireId, units::format_value,
+    Waveform, WireId,
+    units::{format_ratio, format_value},
 };
 use egui::{
     Align2, Color32, FontId, Key, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
@@ -942,6 +943,7 @@ pub fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Potentiometer { resistance, wiper } => {
             format!("{} @{:.0}%", format_value(*resistance, "Ω"), wiper * 100.0)
         }
+        ComponentKind::Transformer { ratio, .. } => format_ratio(*ratio),
         ComponentKind::Vcvs { gain } | ComponentKind::Cccs { gain } => format!("×{gain}"),
         ComponentKind::Vccs { transconductance } => format_value(*transconductance, "S"),
         ComponentKind::Ccvs { transresistance } => format_value(*transresistance, "Ω"),

@@ -3,6 +3,8 @@
 //! Dunbrec parts with no direct SPICE element are converted:
 //! * a potentiometer becomes two resistors meeting at the wiper;
 //! * a switch becomes a resistor of its present on/off resistance;
+//! * a transformer becomes an inductor for each winding, with a resistor in
+//!   series for its wire, and `K` lines coupling them;
 //! * a current-controlled source (F/H) gets a 0 V sensing source for its
 //!   control port, which SPICE needs to measure the current.
 //!
@@ -13,7 +15,7 @@ use std::fmt::Write;
 
 use dunbrec_core::{
     ComponentKind as K, LedColour, ModelKind, Netlist, NodeId, Schematic, Severity, Waveform,
-    build_netlist,
+    build_netlist, units::format_ratio,
 };
 use thiserror::Error;
 
@@ -105,6 +107,19 @@ fn waveform(w: &Waveform) -> String {
             format!("PWL({})", pts.join(" "))
         }
     }
+}
+
+/// `wanted`, or if the circuit has a net of that name (SPICE ignores case),
+/// one like it that it has not.
+fn unused_net(netlist: &Netlist, mut wanted: String) -> String {
+    while netlist
+        .nodes
+        .iter()
+        .any(|n| sanitize(&n.name).eq_ignore_ascii_case(&wanted))
+    {
+        wanted.push('_');
+    }
+    wanted
 }
 
 /// Export `schematic` as a SPICE netlist. `directives` (e.g. `.tran 1u 1m`)
@@ -222,6 +237,42 @@ fn write_netlist(
                     n[1],
                     num(*inductance)
                 )
+            }
+            K::Transformer {
+                ratio, coupling, ..
+            } => {
+                let name = sanitize(d);
+                let mut text = format!("* transformer {d} ({})", format_ratio(*ratio));
+                let mut coils = Vec::new();
+                for w in e.kind.windings() {
+                    let coil = format!("L{name}_{}", w.name);
+                    let (mut from, mut to) = (n[w.pins.0].clone(), n[w.pins.1].clone());
+                    if w.resistance > 0.0 {
+                        // A net between the wire's resistance and its coil.
+                        // The resistance is at the winding's outer end, so
+                        // that two halves meet at their tap, coil to coil.
+                        let inner = unused_net(netlist, format!("{name}_{}x", w.name));
+                        let outer = if w.name == "S2" { &mut to } else { &mut from };
+                        let end = std::mem::replace(outer, inner.clone());
+                        let r = num(w.resistance);
+                        let _ = write!(text, "\nR{name}_{} {end} {inner} {r}", w.name);
+                    }
+                    let l = num(w.inductance);
+                    let _ = write!(text, "\n{coil} {from} {to} {l}");
+                    coils.push(coil);
+                }
+                let mut pair = 0;
+                for (i, a) in coils.iter().enumerate() {
+                    for b in &coils[i + 1..] {
+                        pair += 1;
+                        let number = match coils.len() {
+                            2 => String::new(),
+                            _ => format!("_{pair}"),
+                        };
+                        let _ = write!(text, "\nK{name}{number} {a} {b} {}", num(*coupling));
+                    }
+                }
+                text
             }
             K::VoltageSource { waveform: w } => {
                 format!("{} {} {} {}", element_name('V', d), n[0], n[1], waveform(w))
@@ -674,6 +725,48 @@ mod tests {
         // And SPICE (our importer) reads it back.
         let back = import(&text).unwrap();
         assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    }
+
+    #[test]
+    fn a_transformer_is_written_as_coupled_inductors_and_read_back() {
+        for centre_tapped in [false, true] {
+            let kind = K::transformer(centre_tapped);
+            let names: &[&str] = match centre_tapped {
+                false => &["gnd", "low", "a", "b"],
+                // A net with the name the export would give one of its own.
+                true => &["gnd", "low", "a", "T1_Px", "b"],
+            };
+            let text = export(&lone_part(kind.clone(), names), "t", &[]).unwrap();
+            if centre_tapped {
+                assert!(
+                    text.contains("RT1_P 0 T1_Px_ 1e1\nLT1_P T1_Px_ low 1e1"),
+                    "{text}"
+                );
+                assert!(text.contains("LT1_S1 T1_S1x T1_Px 2.5e-2"), "{text}");
+                assert!(text.contains("LT1_S2 T1_Px T1_S2x 2.5e-2"), "{text}");
+                assert!(text.contains("KT1_3 LT1_S1 LT1_S2 9.99e-1"), "{text}");
+            } else {
+                assert!(text.contains("LT1_S T1_Sx b 1e-1"), "{text}");
+                assert!(text.contains("KT1 LT1_P LT1_S 9.99e-1"), "{text}");
+            }
+            // Read back, it is the same transformer, with its wire's
+            // resistance as resistors of their own.
+            let back = import(&text).unwrap();
+            assert!(back.warnings.is_empty(), "{:?}\n{text}", back.warnings);
+            let t = back.parts.iter().find(|p| p.designator == "T1").unwrap();
+            let mut expected = kind.clone();
+            if let K::Transformer {
+                primary_resistance,
+                secondary_resistance,
+                ..
+            } = &mut expected
+            {
+                (*primary_resistance, *secondary_resistance) = (0.0, 0.0);
+            }
+            assert_eq!(t.kind, expected, "{text}");
+            let windings = kind.windings().len();
+            assert_eq!(back.parts.len(), 1 + windings, "{text}");
+        }
     }
 
     #[test]

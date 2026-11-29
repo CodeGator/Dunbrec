@@ -19,7 +19,7 @@
 //! Nothing here touches the document until [`apply`] is called, which the
 //! user triggers with an Apply button. Applying is one undo step.
 
-use dunbrec_core::units::{format_value, parse_eng};
+use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{ComponentId, ComponentKind as K, Schematic, Waveform};
 
 use crate::document::Document;
@@ -161,6 +161,13 @@ pub fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String> {
             return Err(format!(
                 "{name} is not a plain DC source; change it in the Properties panel."
             ));
+        }
+        (K::Transformer { ratio, .. }, false) => {
+            let Some(new) = parse_ratio(&line.value) else {
+                return Err(format!("{name}: give the turns ratio, such as 10:1."));
+            };
+            let old = std::mem::replace(ratio, new);
+            format!("{name}: {} → {}", format_ratio(old), format_ratio(new))
         }
         (K::Potentiometer { resistance, .. }, false) => {
             let (old, new) = (*resistance, positive()?);
@@ -443,6 +450,16 @@ mod tests {
         assert!(plan_set(d.schematic(), &w).is_ok());
         w.value = "2".into();
         assert!(plan_set(d.schematic(), &w).is_err());
+    }
+
+    #[test]
+    fn a_transformers_ratio_can_be_set() {
+        let mut s = Schematic::new();
+        s.add_component(K::transformer(false), Point::new(0, 0));
+        let p = plan_set(&s, &line("T1", "1:4")).unwrap();
+        assert_eq!(p.summary, "T1: 10:1 → 1:4");
+        assert!(matches!(p.kind, K::Transformer { ratio, .. } if ratio == 0.25));
+        assert!(plan_set(&s, &line("T1", "0")).is_err());
     }
 
     #[test]

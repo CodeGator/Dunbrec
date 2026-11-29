@@ -145,6 +145,22 @@ const DPDT: &[PinDef] = &[
     pin("2B", 2, 3),
 ];
 const POT: &[PinDef] = &[pin("A", -2, 0), pin("B", 2, 0), pin("W", 0, -2)];
+/// Transformer pins: the primary on the left, the secondary on the right. The
+/// top pin of each winding is in phase with the other's.
+const TRANSFORMER: &[PinDef] = &[
+    pin("P1", -3, -2),
+    pin("P2", -3, 2),
+    pin("S1", 3, -2),
+    pin("S2", 3, 2),
+];
+/// The same with the secondary's centre tap, CT, between its ends.
+const TRANSFORMER_CT: &[PinDef] = &[
+    pin("P1", -3, -2),
+    pin("P2", -3, 2),
+    pin("S1", 3, -2),
+    pin("CT", 3, 0),
+    pin("S2", 3, 2),
+];
 const fn din(name: &'static str, x: i32, y: i32) -> PinDef {
     PinDef {
         name,
@@ -705,6 +721,26 @@ pub enum ComponentKind {
         resistance: f64,
         wiper: f64,
     },
+    /// A primary and a secondary winding on one core, simulated as coupled
+    /// inductors: it passes changing signals only, and the core never
+    /// saturates. See [`ComponentKind::windings`].
+    Transformer {
+        /// Primary turns for each turn of the whole secondary: above one
+        /// steps the voltage down.
+        ratio: f64,
+        /// Inductance of the primary with the secondary open (H).
+        primary_inductance: f64,
+        /// How much of one winding's magnetic field links the other, above 0
+        /// and at most 1.
+        coupling: f64,
+        /// Resistance of the primary's wire (Ω).
+        primary_resistance: f64,
+        /// Resistance of the whole secondary's wire (Ω).
+        secondary_resistance: f64,
+        /// Whether the middle of the secondary is brought out to a pin.
+        #[serde(default)]
+        centre_tapped: bool,
+    },
     /// Voltage-controlled voltage source: V(out+, out-) = gain * V(ctrl+, ctrl-).
     Vcvs {
         gain: f64,
@@ -813,6 +849,21 @@ pub enum ComponentKind {
         #[serde(default = "default_mcu_clock")]
         clock: f64,
     },
+}
+
+/// One winding of a transformer, between two of its pins.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Winding {
+    /// "P" for the primary, "S" for the secondary, or "S1" and "S2" for the
+    /// halves of a centre-tapped one.
+    pub name: &'static str,
+    /// The pin at the end that is in phase with the other windings', then the
+    /// other end.
+    pub pins: (usize, usize),
+    /// Inductance (H).
+    pub inductance: f64,
+    /// Resistance of its wire (Ω).
+    pub resistance: f64,
 }
 
 /// Op-amps with a built-in macromodel, by part name.
@@ -929,6 +980,11 @@ impl ComponentKind {
                 SwitchForm::Dpdt => DPDT,
             },
             ComponentKind::Potentiometer { .. } => POT,
+            ComponentKind::Transformer {
+                centre_tapped: false,
+                ..
+            } => TRANSFORMER,
+            ComponentKind::Transformer { .. } => TRANSFORMER_CT,
             ComponentKind::Vcvs { .. }
             | ComponentKind::Vccs { .. }
             | ComponentKind::Ccvs { .. }
@@ -963,6 +1019,7 @@ impl ComponentKind {
             ComponentKind::Mosfet { .. } => "M",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",
             ComponentKind::Potentiometer { .. } => "RV",
+            ComponentKind::Transformer { .. } => "T",
             ComponentKind::Vcvs { .. } => "E",
             ComponentKind::Vccs { .. } => "G",
             ComponentKind::Ccvs { .. } => "H",
@@ -1032,12 +1089,69 @@ impl ComponentKind {
         names.get(segment).copied().unwrap_or("?")
     }
 
-    /// Pins of a display that are commonly left unconnected, so that nothing
-    /// is said when they are: a digit's decimal point.
+    /// Pins that are commonly left unconnected, so that nothing is said when
+    /// they are: a digit's decimal point, and a transformer's centre tap.
     pub fn optional_pins(&self) -> &'static [usize] {
         match self {
             ComponentKind::SevenSegment { .. } | ComponentKind::FourDigit { .. } => &[7],
+            ComponentKind::Transformer {
+                centre_tapped: true,
+                ..
+            } => &[3],
             _ => &[],
+        }
+    }
+
+    /// A transformer of everyday values, which works from mains frequencies up
+    /// to audio ones: 10:1 down, 10 H primary.
+    pub fn transformer(centre_tapped: bool) -> ComponentKind {
+        ComponentKind::Transformer {
+            ratio: 10.0,
+            primary_inductance: 10.0,
+            coupling: 0.999,
+            // Not zero, so that a voltage source may drive the primary.
+            primary_resistance: 10.0,
+            secondary_resistance: 0.1,
+            centre_tapped,
+        }
+    }
+
+    /// The windings of a transformer, the primary first; none for any other
+    /// part. Inductance goes with the square of the turns, so each half of a
+    /// centre-tapped secondary has a quarter of the whole's, and half its
+    /// resistance.
+    pub fn windings(&self) -> Vec<Winding> {
+        let &ComponentKind::Transformer {
+            ratio,
+            primary_inductance,
+            primary_resistance,
+            secondary_resistance,
+            centre_tapped,
+            ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        let winding = |name, pins, inductance, resistance| Winding {
+            name,
+            pins,
+            inductance,
+            resistance,
+        };
+        let primary = winding("P", (0, 1), primary_inductance, primary_resistance);
+        let secondary = primary_inductance / (ratio * ratio);
+        if centre_tapped {
+            let (l, r) = (secondary / 4.0, secondary_resistance / 2.0);
+            vec![
+                primary,
+                winding("S1", (2, 3), l, r),
+                winding("S2", (3, 4), l, r),
+            ]
+        } else {
+            vec![
+                primary,
+                winding("S", (2, 3), secondary, secondary_resistance),
+            ]
         }
     }
 

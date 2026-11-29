@@ -261,6 +261,36 @@ pub fn format_value(value: f64, unit: &str) -> String {
     format!("{text}{space}{prefix}{unit}")
 }
 
+/// Read a transformer's turns ratio, primary to secondary: `10`, `10:1` or
+/// `1:20`. `None` unless it comes to a number above zero.
+pub fn parse_ratio(input: &str) -> Option<f64> {
+    let ratio = match input.split_once(':') {
+        Some((primary, secondary)) => parse_eng(primary).ok()? / parse_eng(secondary).ok()?,
+        None => parse_eng(input).ok()?,
+    };
+    (ratio.is_finite() && ratio > 0.0).then_some(ratio)
+}
+
+/// A turns ratio as it is usually written, with a 1 on the smaller side:
+/// "10:1" steps down, "1:20" steps up.
+pub fn format_ratio(ratio: f64) -> String {
+    // No prefixes: a ratio of a thousand is not "1k:1".
+    let figures = |v: f64| {
+        let decimals = (3.0 - v.abs().log10().floor()).clamp(0.0, 3.0) as usize;
+        let text = format!("{v:.decimals$}");
+        if text.contains('.') {
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            text
+        }
+    };
+    if ratio > 0.0 && ratio < 1.0 {
+        format!("1:{}", figures(1.0 / ratio))
+    } else {
+        format!("{}:1", figures(ratio))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,6 +355,20 @@ mod tests {
             parse_eng("10k$"),
             Err(UnitError::TrailingGarbage { .. })
         ));
+    }
+
+    #[test]
+    fn turns_ratios() {
+        assert_eq!(parse_ratio("10"), Some(10.0));
+        assert_eq!(parse_ratio(" 10 : 1 "), Some(10.0));
+        assert_eq!(parse_ratio("1:20"), Some(0.05));
+        assert_eq!(parse_ratio("230:11.5"), Some(20.0));
+        for bad in ["", "0", "-2", "1:0", "0:1", "ten", "1:2:3"] {
+            assert_eq!(parse_ratio(bad), None, "{bad}");
+        }
+        for text in ["10:1", "1:20", "1:1", "19.17:1", "1:3", "1000:1"] {
+            assert_eq!(format_ratio(parse_ratio(text).unwrap()), text);
+        }
     }
 
     #[test]

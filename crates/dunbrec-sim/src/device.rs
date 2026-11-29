@@ -700,6 +700,238 @@ impl Device for Inductor {
     }
 }
 
+/// The most the windings of a transformer are coupled; more counts as this.
+/// With all the field shared their equations could hardly be told apart, and
+/// a rectifier on the secondary could not be solved.
+pub const MAX_COUPLING: f64 = 0.999_9;
+
+/// A winding's current need not be followed more closely than this (A). The
+/// leakage inductance rings with the few picofarads of a rectifier's diodes
+/// each time they stop conducting, with next to nothing to damp it: followed
+/// to the usual picoamp, a power supply takes a hundred times the steps.
+const WINDING_CURRENT_TOLERANCE: f64 = 1e-6;
+
+/// One winding of [`CoupledWindings`], and what it did at the last accepted
+/// time point.
+#[derive(Debug, Clone)]
+struct Coil {
+    p: NodeId,
+    n: NodeId,
+    resistance: f64,
+    i_prev: f64,
+    /// Voltage across its inductance, without the drop in its resistance.
+    v_prev: f64,
+    history: History,
+    ring: RingDetector,
+    ringing: bool,
+}
+
+/// Inductors that share a magnetic field, as a transformer's windings do.
+/// Each is its inductance in series with the resistance of its wire, and has
+/// its current as a branch unknown: a changing current in one induces a
+/// voltage in all of them. In DC only the resistances are left.
+#[derive(Debug)]
+pub struct CoupledWindings {
+    name: String,
+    coils: Vec<Coil>,
+    /// Self and mutual inductances, a row for each winding.
+    matrix: Vec<f64>,
+    branch: Option<BranchId>,
+}
+
+impl CoupledWindings {
+    /// `windings` are `(p, n, inductance, resistance)`, each in phase with
+    /// the others from `p`; `coupling` is that of every pair of them.
+    pub fn new(name: String, windings: &[(NodeId, NodeId, f64, f64)], coupling: f64) -> Self {
+        let k = coupling.min(MAX_COUPLING);
+        let matrix = windings
+            .iter()
+            .enumerate()
+            .flat_map(|(row, a)| {
+                windings.iter().enumerate().map(move |(column, b)| {
+                    if row == column {
+                        a.2
+                    } else {
+                        k * (a.2 * b.2).sqrt()
+                    }
+                })
+            })
+            .collect();
+        let coils = windings
+            .iter()
+            .map(|&(p, n, _, resistance)| Coil {
+                p,
+                n,
+                resistance,
+                i_prev: 0.0,
+                v_prev: 0.0,
+                history: History::default(),
+                ring: RingDetector::default(),
+                ringing: false,
+            })
+            .collect();
+        Self {
+            name,
+            coils,
+            matrix,
+            branch: None,
+        }
+    }
+
+    /// The branch carrying the current of winding `index`.
+    fn k(&self, index: usize) -> BranchId {
+        BranchId(first_branch(self.branch, &self.name).0 + index)
+    }
+
+    /// Inductance linking winding `row` to the current in winding `column`.
+    fn linking(&self, row: usize, column: usize) -> f64 {
+        self.matrix[row * self.coils.len() + column]
+    }
+
+    /// The branch equation of a winding is written divided by its largest
+    /// coefficient (at least 1). A large inductance over a short step would
+    /// otherwise dwarf the rest of the matrix, and the solver would take the
+    /// leakage of a diode that is off for nothing at all. `each` is what a
+    /// henry linking the winding counts for.
+    fn scale(&self, row: usize, each: f64) -> f64 {
+        let largest = (0..self.coils.len())
+            .map(|column| each * self.linking(row, column))
+            .fold(self.coils[row].resistance, f64::max);
+        largest.max(1.0).recip()
+    }
+
+    /// The voltage across the inductance of winding `index`.
+    fn induced(&self, index: usize, sol: &SolutionView) -> f64 {
+        let c = &self.coils[index];
+        sol.voltage(c.p) - sol.voltage(c.n) - c.resistance * sol.branch_current(self.k(index))
+    }
+}
+
+impl Device for CoupledWindings {
+    fn designator(&self) -> &str {
+        &self.name
+    }
+    fn stamp_ac(&self, s: &mut AcStamper, ctx: &AcContext) {
+        // V(p) - V(n) - R·I - jω Σ M·I = 0
+        for (row, c) in self.coils.iter().enumerate() {
+            let k = self.k(row);
+            let scale = self.scale(row, ctx.omega);
+            s.branch_kcl(c.p, c.n, k);
+            s.branch_voltage_coeff(k, c.p, C64::new(scale, 0.0));
+            s.branch_voltage_coeff(k, c.n, C64::new(-scale, 0.0));
+            s.branch_current_coeff(k, k, C64::new(-c.resistance * scale, 0.0));
+            for column in 0..self.coils.len() {
+                let reactance = ctx.omega * self.linking(row, column);
+                s.branch_current_coeff(k, self.k(column), C64::new(0.0, -reactance * scale));
+            }
+        }
+    }
+    fn branch_count(&self) -> usize {
+        self.coils.len()
+    }
+    fn assign_branches(&mut self, first: BranchId) {
+        self.branch = Some(first);
+    }
+    fn stamp(&self, s: &mut Stamper, ctx: &StampContext) {
+        // v = R i + Σ M di/dt:
+        //   DC:   V - R I = 0
+        //   BE:   V - R I - Σ (M/h) I = -Σ (M/h) I_prev
+        //   trap: V - R I - Σ (2M/h) I = -Σ (2M/h) I_prev - v_prev
+        for (row, c) in self.coils.iter().enumerate() {
+            let k = self.k(row);
+            // What a henry counts for, and the voltage carried over.
+            let (each, carried) = match ctx.mode {
+                Mode::Dc { .. } => (0.0, 0.0),
+                Mode::Transient { h, method } => match method {
+                    Integration::BackwardEuler => (1.0 / h, 0.0),
+                    Integration::Trapezoidal => (2.0 / h, c.v_prev),
+                },
+            };
+            let scale = self.scale(row, each);
+            s.branch_kcl(c.p, c.n, k);
+            s.branch_voltage_coeff(k, c.p, scale);
+            s.branch_voltage_coeff(k, c.n, -scale);
+            s.branch_current_coeff(k, k, -c.resistance * scale);
+            let mut rhs = -carried;
+            for (column, other) in self.coils.iter().enumerate() {
+                let r = each * self.linking(row, column);
+                s.branch_current_coeff(k, self.k(column), -r * scale);
+                rhs -= r * other.i_prev;
+            }
+            s.branch_rhs(k, rhs * scale);
+        }
+    }
+    fn dc_paths(&self) -> Vec<(NodeId, NodeId)> {
+        self.coils.iter().map(|c| (c.p, c.n)).collect()
+    }
+    /// A winding with no resistance is a short in DC.
+    fn voltage_constraints(&self) -> Vec<(NodeId, NodeId)> {
+        self.coils
+            .iter()
+            .filter(|c| c.resistance == 0.0)
+            .map(|c| (c.p, c.n))
+            .collect()
+    }
+    /// The first winding's: the primary of a transformer.
+    fn current(&self, sol: &SolutionView) -> f64 {
+        sol.branch_current(self.k(0))
+    }
+    fn begin_transient(&mut self, sol: &SolutionView, time: f64) {
+        for index in 0..self.coils.len() {
+            let current = sol.branch_current(self.k(index));
+            let induced = self.induced(index, sol);
+            let c = &mut self.coils[index];
+            c.i_prev = current;
+            c.v_prev = induced;
+            c.history.clear();
+            c.history.push(time, current);
+            c.ring.reset();
+            c.ringing = false;
+        }
+    }
+    fn accept_step(&mut self, sol: &SolutionView, ctx: &StampContext, restart: bool) {
+        let Mode::Transient { h, .. } = ctx.mode else {
+            return;
+        };
+        for index in 0..self.coils.len() {
+            let current = sol.branch_current(self.k(index));
+            let induced = self.induced(index, sol);
+            let c = &mut self.coils[index];
+            if restart {
+                c.history.clear();
+                c.history.push(ctx.time - h, c.i_prev);
+            }
+            c.i_prev = current;
+            c.v_prev = induced;
+            c.history.push(ctx.time, current);
+            c.ringing = c.ring.push(induced, RING_VOLTAGE_FLOOR);
+        }
+    }
+    fn ringing(&self) -> bool {
+        self.coils.iter().any(|c| c.ringing)
+    }
+    fn truncation_step(
+        &self,
+        sol: &SolutionView,
+        ctx: &StampContext,
+        tol: &Tolerances,
+    ) -> Option<f64> {
+        let Mode::Transient { h, method } = ctx.mode else {
+            return None;
+        };
+        self.coils
+            .iter()
+            .enumerate()
+            .filter_map(|(index, c)| {
+                let i = sol.branch_current(self.k(index));
+                let floor = tol.abstol.max(WINDING_CURRENT_TOLERANCE);
+                let limit = tol.trtol * (tol.reltol * i.abs().max(c.i_prev.abs()) + floor);
+                c.history.suggest_step(ctx.time, i, h, method, limit)
+            })
+            .reduce(f64::min)
+    }
+}
+
 #[derive(Debug)]
 pub struct VoltageSource {
     pub name: String,

@@ -6,27 +6,24 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-11-28)
+## Status (2026-11-29)
 
-- **0.5.0** is released and published. **0.6.0** is in progress on branch `0.6.0`.
-- New in 0.6.0: LED, bar and 7-segment displays; every chip's program is a visible file; the
-  assistant adds every part, works through Claude Code too and formats its answers; Ctrl+S works
-  while typing; source files stay inside the project folder; saving does not write over other
-  programs' changes; program files no chip runs open in tabs of their own; a failed save cannot
-  leave a file half-written; "Open file location" in the project's menus; faulty KiCad files
-  no longer crash the app; a SPICE import is limited to 5,000 parts; Stop works on a silent
-  assistant; Arduino builds time out; releases run the checks first (the workflow has not run
-  yet); one unreadable setting no longer resets all;
-  imports are drawn with wires; New project is a message box that can give the project a folder.
-- **Not yet tried by the user:** formatted assistant answers, the new conversation on changing
-  model, the bar display's bolder look, and several chains on neighbouring chip pins.
-- 631 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`.
+- **Done in 0.7.0:** transformers (plain and centre-tapped) with a power supply example, the
+  question that saves new circuits into the project, the menu bar on the Projects screen, and a
+  release workflow rewritten from Adua's, to remove copied material (no release made with it yet).
+- **Next:** more parts; which one is not chosen.
+- **Not yet tried by the user:** that menu bar, formatted assistant answers, the new conversation
+  on changing model, the bar display's bolder look, and several chains on neighbouring chip pins.
+  Of transformers, only the power supply example is known to work for them: not the
+  centre-tapped one, editing or importing.
+- 656 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–15
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–16
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -54,6 +51,8 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and
+  Help live and the other headings greyed; add no buttons to that screen for what a menu does.
 - Instruments never dock. Popped-out window positions are not remembered, on purpose.
 - No close-all buttons on tab bars. No "New folder" or File > New submenu; program files are made
   from a chip's properties.
@@ -61,8 +60,9 @@ cargo fmt --all
 - Dropping a part keeps the Place tool. Releasing Ctrl drops an unfinished wire.
 - Build and Run save first.
 - A new project gets a folder of its own unless the user unticks it.
-- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept
-  (keeping it was offered for later).
+- A circuit or source file new to a project asks to be saved into it at once ("Save" or
+  "Not now"), instead of waiting for a manual save.
+- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept.
 
 **Files**
 
@@ -81,6 +81,10 @@ cargo fmt --all
   Claude.ai credentials, no sign-in method blocked (never `--bare`), no Anthropic names or logos
   as our own.
 
+**Parts**
+
+- Transformers are two coupled coils: no saturating core, no ideal version.
+
 **Displays**
 
 - LEDs are electrically real. No 14 or 16 segment display (don't propose it).
@@ -89,28 +93,38 @@ cargo fmt --all
 ## Open items
 
 1. **ngspice cross-check:** reference results for fixture circuits (about 0.1 % DC, bounded RMS
-   error for transients), including the exported 741. Needs ngspice installed.
+   error for transients), including the exported 741 and transformers (so far checked only
+   against hand calculation). Needs ngspice installed.
 2. **Real Arduino firmware tests** do not cover `attachInterrupt` and `Timer1` interrupts,
    `tone()`, `pulseIn` or `shiftOut`.
-3. **Assistant:** displays, chips and three-pin parts are added on labels only; no rewiring; it
-   cannot create a program file, and replacing one can overwrite a file of that name; no logic
-   analyser data in its context. Local models are weak at explaining circuits (untried idea: give
-   them each net with everything on it).
+3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only;
+   no rewiring; it cannot create a program file, and replacing one can overwrite a file of that
+   name; no logic analyser data in its context. Local models are weak at explaining circuits
+   (untried idea: give them each net with everything on it).
 4. **More chips:** LM358, TL072, LM393, TLC555.
 5. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
 6. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
-   expressions, EXP/SFFM sources.
-7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows only files its circuit already has; the installer's project-file
-   association is untried.
+   expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
+   Dunbrec has, and KiCad transformers with a split primary or two secondaries.
+7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
+   only files its circuit already has; the installer's project-file association is untried.
 8. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
    same-named open files may share a cursor and undo (untested).
 9. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
    it did not happen again. If it does, record the file's changes while repeating the steps.
+10. **Responsiveness:** the DC operating point and the project's files are read on the interface
+    thread. Moving them off it is a redesign: only if sluggishness shows, and agreed first.
+11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
+    as "singular", as transformers did before they were guarded (see the development notes).
 
 ## Offered, not agreed (ask first)
 
 - Warn on an assistant card when new parts join nothing but ground.
 - Warn when a chip pin carries more than 20 mA.
 - Fan chains on neighbouring pins into evenly spaced rows.
+- Crash recovery: keep a copy of unsaved work.
+- Keep KiCad's own arrangement when importing.
+- A second power supply example, using the centre-tapped transformer and two diodes.
+- Ask to add a circuit file opened from outside the project (today it is not asked about).

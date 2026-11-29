@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–15, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–16, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -59,6 +59,21 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - **Live edits** go through `Transient::update_element`; `Ok(false)` means a restart is needed.
 - At 2.5 V an ADC reads 511 or 512, depending on source impedance.
 
+## Transformers
+
+- One `Transformer` part, with or without a centre tap; `ComponentKind::windings` gives the
+  simulator and SPICE export the same windings. They simulate as coupled inductors
+  (`CoupledWindings`): no saturation.
+- Three settings keep rectifier circuits solvable and quick; a test fails without them.
+  Winding currents are followed only to 1 µA (to a picoamp, leakage ringing against diode
+  capacitance takes a hundred times the steps), each winding's equation is divided by its largest
+  coefficient (or diode leakage is lost beside it: "singular"), and coupling is capped at 0.9999.
+- SPICE export writes `L` and `K` lines with the winding resistance at each winding's outer end,
+  so that a tapped secondary's coils meet; import makes a transformer only from two coils, or a
+  primary and two equal halves in series.
+- KiCad's `Transformer_1P_1S` and `_1P_SS` have no polarity dots: the top ends are taken to be
+  in phase.
+
 ## The app
 
 - `app.rs` holds the application's state and each frame; the rest of it is in `app/`, by
@@ -72,6 +87,10 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   empty (a blank one, with `circuit_open` false, when none is open) and changes only through
   `add_circuit` and `close_circuit_at`. `switch_to` stops the simulation and swaps each circuit's
   instruments. The invisible `Pane::Workspace` tab keeps the central area from collapsing.
+- **New to the project:** `offer_to_save` asks about a circuit with no file as soon as nothing
+  else is being asked, and again when it is given a source file (`OpenCircuit::unasked`). Tests
+  that open an example inside a project must answer it. A circuit given at start gets the
+  project's folder in `show_project`.
 - **Edits:** go on with an edit that may span a save using `Document::continue_edit`, not
   `schematic_mut` (which is for changes that are not edits). Test saving while typing with real key
   events.
