@@ -317,6 +317,15 @@ impl DunbrecApp {
                             self.show_shortcuts = true;
                             ui.close();
                         }
+                        if ui
+                            .button("Check for updates…")
+                            .on_hover_text("Ask GitHub whether a newer Dunbrec has been released")
+                            .clicked()
+                        {
+                            self.update_check =
+                                Some(UpdateCheck::start(ui.ctx(), &self.update_source));
+                            ui.close();
+                        }
                         if ui.button("About Dunbrec").clicked() {
                             self.show_about = true;
                             ui.close();
@@ -624,6 +633,12 @@ impl DunbrecApp {
             if let Some(i) = answer {
                 self.request(Pending::Example(i));
             }
+        }
+
+        if let Some(check) = &mut self.update_check
+            && check.show(ctx)
+        {
+            self.update_check = None;
         }
 
         if let Some(ask) = &mut self.new_project_box

@@ -2627,3 +2627,33 @@ fn a_running_speaker_shows_the_power_reaching_it() {
         f.rig.frame(vec![]);
     }
 }
+
+#[test]
+fn updates_are_checked_for_from_the_help_menu_even_with_no_project() {
+    let mut f = fixture("updates");
+    let (url, server) = crate::updates::stand_in("200 OK", r#"{"tag_name":"v999.0.0"}"#);
+    f.rig.app.update_source = url;
+    f.rig.app.close_project();
+    f.rig.settle();
+    assert!(f.rig.app.project.is_none());
+    // Nothing is asked until the item is chosen.
+    assert!(f.rig.app.update_check.is_none() && !server.is_finished());
+    f.rig.click("Help");
+    f.rig.click("Check for updates…");
+    assert!(f.rig.app.asking());
+    let started = std::time::Instant::now();
+    while f.rig.app.update_check.as_ref().is_some_and(|c| c.asking()) {
+        assert!(started.elapsed().as_secs() < 30, "no answer");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        f.rig.frame(vec![]);
+    }
+    server.join().unwrap();
+    f.rig.settle();
+    assert!(
+        shows_part(&f, "Dunbrec 999.0.0 has been released"),
+        "{:?}",
+        f.rig.seen
+    );
+    f.rig.click("Not now");
+    assert!(f.rig.app.update_check.is_none() && !f.rig.app.asking());
+}

@@ -14,13 +14,13 @@ quotes; git has those.
   LM386 audio amplifier, a speaker (silent: it shows the power reaching it), an LM386 speaker
   example, and a window for choosing examples by category. Then the 7805 and LM317 regulators
   and an electret microphone, with examples "Microphone preamplifier" and "Regulated power
-  supply" (not committed).
+  supply". Then Help > Check for updates.
 - **Next:** not chosen.
 - **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 692 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 697 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -56,6 +56,8 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- Updates are checked for only from Help > Check for updates, never at startup. It opens the
+  release's download page; Dunbrec downloads and installs nothing.
 - Examples are chosen in a large window, categories on the left, not from a submenu.
 - The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and
   Help live and the other headings greyed; add no buttons to that screen for what a menu does.

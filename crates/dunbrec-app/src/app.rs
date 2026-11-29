@@ -31,6 +31,7 @@ use crate::properties::{DemoRequest, Properties};
 use crate::serial_ui::SerialMonitor;
 use crate::settings::{STORAGE_KEY, Settings};
 use crate::speakers::SpeakerMeter;
+use crate::updates::{self, UpdateCheck};
 
 mod circuits;
 mod files;
@@ -225,6 +226,10 @@ pub struct DunbrecApp {
     examples_window: Option<ExamplesWindow>,
     /// The category it was last left at.
     example_category: Category,
+    /// A check for a newer Dunbrec, and the box that says how it went.
+    update_check: Option<UpdateCheck>,
+    /// Where that asks; tests ask a stand-in.
+    update_source: String,
     /// The screen shown while no project is open.
     projects_screen: crate::projects_screen::ProjectsScreen,
     /// A circuit is open (opened, made, or imported). With none open the
@@ -449,6 +454,8 @@ impl DunbrecApp {
             new_project_box: None,
             examples_window: None,
             example_category: Category::default(),
+            update_check: None,
+            update_source: updates::LATEST.to_string(),
             projects_screen: Default::default(),
             circuit_open,
             waiting_circuit,

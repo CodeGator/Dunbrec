@@ -44,6 +44,7 @@ mod settings;
 mod settings_ui;
 mod speakers;
 mod symbols;
+mod updates;
 
 use std::path::PathBuf;
 

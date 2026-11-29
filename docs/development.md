@@ -161,6 +161,12 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - A device of its own (`microphone.rs`): a current that falls away below about a volt. SPICE
   export writes only a sine current source.
 
+## Updates
+
+- `updates.rs` asks GitHub's latest-release address, sending only the name "Dunbrec", and builds
+  the page to open from the version's numbers. Releases must keep tags of the form `v1.2.3`.
+- Tests never reach GitHub: set `update_source` to `updates::stand_in`.
+
 ## Examples
 
 - Each has a category and a line saying what it shows (`examples_ui.rs` lists them). Add new
