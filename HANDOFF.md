@@ -48,6 +48,8 @@ cargo fmt --all
 - Nothing is copied from the `storytold` organisation's repositories (copyright). The one copied
   file, the release workflow, was rewritten in 0.7.0; older commits and tags still hold it.
 - Explain technical options in plain terms, recommend one, and get agreement before planning it.
+- No roadmap document: what is open is listed here. If one is wanted, it gets its own file.
+- Feedback comes through GitHub Issues; no code contributions or pull requests are taken for now.
 - The README stays a summary with screenshots. The user guide is in the app (Help > User guide,
   `guide.rs`): change it along with what it describes.
 - Don't search the user's personal folders, or drive their mouse or keyboard, without asking.

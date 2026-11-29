@@ -202,25 +202,3 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - Screenshots come from a temporary patch that sets a scene and sends
   `ViewportCommand::Screenshot`: give it a project, drop input, retitle the window, use a release
   build and separate settings, and hide file paths. Restore the files afterwards.
-
-## Roadmap
-
-1. Foundations: data model, units, netlister, `.dbr` save/load ✅
-2. Linear DC solver (MNA) ✅
-3. Scheduler + transient analysis ✅
-4. Nonlinear devices with junction capacitances and transit times ✅ (ngspice cross-check still to do)
-5. Schematic editor ✅
-6. Live simulation + instruments ✅
-7. SPICE / KiCad import, SPICE export ✅
-8. DC sweep, AC analysis, Bode plotter, curve tracer, function generator ✅
-9. Polish: parts library, examples, copy/paste, settings, icon, installer ✅
-10. Digital logic: gates, flip-flops, counters, clocks, logic analyser ✅
-11. Microcontrollers: ATmega328P emulation, `.hex` firmware, GPIO/timers/PWM/ADC/serial ✅
-12. Integrated circuits: composite parts, 741 op-amp (Boyle macromodel), 555 timer ✅
-13. Dockable, draggable panels (egui_dock) with a remembered layout ✅
-14. 0.4.0: Settings, the assistant (Ollama or Claude) with approved edits, pop-out instruments,
-    text size, message boxes for every question, Code panel tabs, tidier project behaviour ✅
-15. 0.5.0: a Projects screen, several circuits open at once with their source files, build and
-    run that save first, easier schematic editing, larger menus and toolbar, coloured sketches ✅
-16. 0.6.0: LED displays, program files that are always visible, safer saving and file access,
-    Claude Code, wired imports, a New project box ✅
