@@ -8,9 +8,8 @@ quotes; git has those.
 
 ## Status (2026-11-29)
 
-- **0.7.0** is released and published; the user tested its installer. **0.8.0** is on branch
-  `0.8.0`.
-- **Done in 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
+- **0.8.0** is released and published. **0.9.0** is on branch `0.9.0`.
+- **In 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
   LM386 audio amplifier, a speaker (silent: it shows the power reaching it), an LM386 speaker
   example, and a window for choosing examples by category. Then the 7805 and LM317 regulators
   and an electret microphone, with examples "Microphone preamplifier" and "Regulated power
@@ -35,9 +34,11 @@ cargo fmt --all
 ```
 
 - Work branches are named after the version and merged into `main`.
-- To release: merge into `main` and push `main:release`; the workflow drafts the GitHub release.
-  Publish only when asked, after checking assets and checksums (`gh release edit v<version>
-  --draft=false --latest`). Then branch the next version from `main`, with the version bumped.
+- "Release to GitHub", asked by the user, means all of these, without stopping to ask between
+  them: merge into `main` and push `main:release`; wait for the workflow to draft the release;
+  check its assets and checksums; publish it (`gh release edit v<version> --draft=false
+  --latest`); branch the next version (next minor number unless told otherwise) from `main`, bump
+  the version, update this file and push the branch. Stop and say so if a check fails.
 
 ## Decisions (agreed with the user)
 
