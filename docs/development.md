@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–16, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–17, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -52,8 +52,15 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   cycle-exact. Sync points that are not pin changes do not reset integration (`kink = false`).
 - **Integrated circuits** (`macromodel.rs`): a `MacroModel` is a small netlist, run by a
   `Composite` device with internal nodes `U1#<net>`; device indices still match netlist elements.
-  - The 741 is the Boyle macromodel. Keep it in step with `dunbrec_core::opamp_subckt`, which
-    SPICE export writes. A new op-amp needs a macromodel, an `OPAMP_PARTS` entry and a subcircuit.
+  - The 741 is the published Boyle macromodel, written twice: keep `macromodel::ua741` in step
+    with its text in `dunbrec_core::opamp_subckt`, which SPICE export writes.
+  - The TL072, NE5532 and LM386 are defined once, in `dunbrec_core::chips`: the simulator and
+    the exported subcircuit both come from it. They are our own, from data sheet figures; don't
+    paste in a maker's model file. A new op-amp needs its figures there and entries in
+    `OPAMP_PARTS`, `opamp_subckt` and the properties help. `audio_ic_tests.rs` checks them.
+  - One `OpAmp` part is one amplifier, also of a dual chip.
+  - The NE5532 has diodes across its inputs: a stiff source stepping a follower drives straight
+    through them. The LM386's bypass capacitor takes about 0.3 s to settle at 10 µF.
   - The 555's analog half is a composite; its comparators and latch are a digital part
     (`timer555_logic`). `ic_tests.rs` checks data-sheet behaviour.
 - **Live edits** go through `Transient::update_element`; `Ok(false)` means a restart is needed.
@@ -137,6 +144,20 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   files named after `@` even so: each `@` sent is followed by a zero-width space. It adds the
   account email, Windows version, folder and date to requests. A result with `is_error` is a
   failure whatever its `subtype` says.
+
+## Speakers
+
+- A speaker is a composite of a resistor and its coil's inductance, which reports the resistor's
+  current as its own (`MacroModel::through`). `speakers.rs` averages its power for the canvas.
+- It makes no sound. Live sound needs a faster solver first: dense LU is 70 to 90 % of a step,
+  about 4 µs a solve at 38 unknowns and 84 µs at 169, three or more solves a step. At steps of
+  1/22050 s one op-amp ran at 1.8 times real time, two at 0.5, four at 0.14, a clipping LM386
+  at 0.65. Skipping zeros gained only about 10 %; reusing a sparse elimination order is untried.
+
+## Examples
+
+- Each has a category and a line saying what it shows (`examples_ui.rs` lists them). Add new
+  ones at the end of `examples()`: `--example N` counts in that order.
 
 ## LED displays
 

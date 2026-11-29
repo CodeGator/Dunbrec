@@ -31,6 +31,8 @@ pub struct Lights {
     /// The current through each LED part, forwards positive (A): one for a
     /// single LED, one per segment for a display.
     pub leds: HashMap<ComponentId, Vec<f64>>,
+    /// The power reaching each speaker of a running circuit (W).
+    pub speakers: HashMap<ComponentId, f64>,
 }
 
 /// How brightly an LED carrying `current` shines, from 0 to 1. The eye sees
@@ -61,9 +63,9 @@ pub fn light(colour: LedColour) -> Color32 {
     }
 }
 
-/// The recent current of one LED.
+/// The recent average of something that changes, such as one LED's current.
 #[derive(Debug, Default)]
-struct Trace {
+pub(crate) struct Trace {
     /// (time, charge passed since the start), oldest first.
     past: VecDeque<(f64, f64)>,
     /// The latest sample.
@@ -73,7 +75,8 @@ struct Trace {
 }
 
 impl Trace {
-    fn add(&mut self, time: f64, current: f64, window: f64) {
+    /// Take in the value at `time`, and forget what is older than `window`.
+    pub(crate) fn add(&mut self, time: f64, current: f64, window: f64) {
         if self.past.is_empty() || time < self.time {
             *self = Trace {
                 past: VecDeque::from([(time, 0.0)]),
@@ -100,7 +103,12 @@ impl Trace {
         }
     }
 
-    fn average(&self) -> f64 {
+    /// Whether nothing has been taken in.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.past.is_empty()
+    }
+
+    pub(crate) fn average(&self) -> f64 {
         match self.past.front() {
             Some(&(since, charge)) if self.time > since => {
                 (self.charge - charge) / (self.time - since)

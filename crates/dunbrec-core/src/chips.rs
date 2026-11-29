@@ -1,0 +1,472 @@
+//! The circuits inside some chips, from which both the simulator's model and
+//! the SPICE subcircuit are made, so the two cannot differ.
+//!
+//! They are Dunbrec's own, built from the figures in the makers' data sheets,
+//! and hold none of the makers' model files. (The uA741 is older: its model is
+//! the published Boyle one, in [`crate::schematic`] and in the simulator.)
+
+use std::fmt::Write;
+
+use crate::models::{DeviceModel, ModelKind};
+use crate::schematic::{ComponentKind, Polarity, Waveform};
+
+/// One element of a chip's circuit. Its nodes are the chip's ports, `"0"`
+/// (ground) or internal nets. The name starts with the SPICE type letter.
+#[derive(Debug, Clone)]
+pub struct ChipElement {
+    pub name: &'static str,
+    pub kind: ComponentKind,
+    pub nodes: Vec<&'static str>,
+}
+
+/// The circuit inside a chip.
+#[derive(Debug, Clone)]
+pub struct ChipCircuit {
+    /// Name of its SPICE subcircuit.
+    pub name: &'static str,
+    /// The comment above the subcircuit.
+    pub title: &'static str,
+    /// The nets that are the chip's pins, in
+    /// [`ComponentKind::pins`](crate::schematic::ComponentKind::pins) order.
+    pub ports: &'static [&'static str],
+    pub elements: Vec<ChipElement>,
+    pub models: Vec<DeviceModel>,
+}
+
+impl ChipCircuit {
+    fn add(&mut self, name: &'static str, kind: ComponentKind, nodes: &[&'static str]) {
+        assert_eq!(nodes.len(), kind.pins().len(), "{name}: wrong node count");
+        self.elements.push(ChipElement {
+            name,
+            kind,
+            nodes: nodes.to_vec(),
+        });
+    }
+
+    fn r(&mut self, name: &'static str, a: &'static str, b: &'static str, ohms: f64) {
+        self.add(name, ComponentKind::Resistor { resistance: ohms }, &[a, b]);
+    }
+
+    fn c(&mut self, name: &'static str, a: &'static str, b: &'static str, farads: f64) {
+        let kind = ComponentKind::Capacitor {
+            capacitance: farads,
+            initial_voltage: None,
+        };
+        self.add(name, kind, &[a, b]);
+    }
+
+    /// DC voltage source: V(p) - V(n) = volts.
+    fn v(&mut self, name: &'static str, p: &'static str, n: &'static str, volts: f64) {
+        let waveform = Waveform::Dc(volts);
+        self.add(name, ComponentKind::VoltageSource { waveform }, &[p, n]);
+    }
+
+    /// DC current source, drawing `amps` from `from` and giving it to `to`.
+    fn i(&mut self, name: &'static str, from: &'static str, to: &'static str, amps: f64) {
+        let waveform = Waveform::Dc(amps);
+        self.add(name, ComponentKind::CurrentSource { waveform }, &[from, to]);
+    }
+
+    fn diode(
+        &mut self,
+        name: &'static str,
+        anode: &'static str,
+        cathode: &'static str,
+        model: &str,
+    ) {
+        let model = model.to_string();
+        self.add(name, ComponentKind::Diode { model }, &[anode, cathode]);
+    }
+
+    fn bjt(
+        &mut self,
+        name: &'static str,
+        polarity: Polarity,
+        [c, b, e]: [&'static str; 3],
+        model: &str,
+    ) {
+        let kind = ComponentKind::Bjt {
+            polarity,
+            model: model.to_string(),
+        };
+        self.add(name, kind, &[c, b, e]);
+    }
+
+    /// The circuit as a SPICE `.subckt` with its models.
+    pub fn spice(&self) -> String {
+        use ComponentKind as K;
+        let mut text = format!(
+            "* {}\n.subckt {} {}\n",
+            self.title,
+            self.name,
+            self.ports.join(" ")
+        );
+        for e in &self.elements {
+            let (name, n) = (e.name, &e.nodes);
+            let _ = match &e.kind {
+                K::Resistor { resistance: v } => {
+                    writeln!(text, "{name} {} {} {v:e}", n[0], n[1])
+                }
+                K::Capacitor { capacitance: v, .. } => {
+                    writeln!(text, "{name} {} {} {v:e}", n[0], n[1])
+                }
+                K::VoltageSource {
+                    waveform: Waveform::Dc(v),
+                }
+                | K::CurrentSource {
+                    waveform: Waveform::Dc(v),
+                } => writeln!(text, "{name} {} {} DC {v:e}", n[0], n[1]),
+                K::Diode { model } => writeln!(text, "{name} {} {} {model}", n[0], n[1]),
+                K::Bjt { model, .. } => {
+                    writeln!(text, "{name} {} {} {} {model}", n[0], n[1], n[2])
+                }
+                K::Vcvs { gain: v }
+                | K::Vccs {
+                    transconductance: v,
+                } => writeln!(text, "{name} {} {} {} {} {v:e}", n[0], n[1], n[2], n[3]),
+                // SPICE senses a current in a voltage source.
+                K::Cccs { gain: v } | K::Ccvs { transresistance: v } => writeln!(
+                    text,
+                    "V{name}_S {} {} DC 0\n{name} {} {} V{name}_S {v:e}",
+                    n[2], n[3], n[0], n[1]
+                ),
+                other => unreachable!("{name}: no chip holds {other:?}"),
+            };
+        }
+        for model in &self.models {
+            let kind = match model.kind {
+                ModelKind::Diode => "D",
+                ModelKind::Npn => "NPN",
+                ModelKind::Pnp => "PNP",
+                other => unreachable!("{}: no chip holds {other:?}", model.name),
+            };
+            let params: Vec<String> = model
+                .params
+                .iter()
+                .map(|(k, v)| format!("{k}={v:e}"))
+                .collect();
+            let _ = writeln!(text, ".model {} {kind}({})", model.name, params.join(" "));
+        }
+        let _ = writeln!(text, ".ends {}", self.name);
+        text
+    }
+}
+
+// ----- op-amps -----
+
+/// Pins of a single op-amp, as its circuits name them.
+const OPAMP_PORTS: &[&str] = &["inp", "inn", "vp", "vn", "out"];
+
+/// What a data sheet says of one amplifier, typically, at ±15 V and 25 °C.
+struct OpAmpFigures {
+    name: &'static str,
+    title: &'static str,
+    diode_model: &'static str,
+    transistor_model: &'static str,
+    /// Gain-bandwidth product (Hz).
+    bandwidth: f64,
+    /// Slew rate (V/s).
+    slew: f64,
+    /// Open-loop voltage gain at DC.
+    gain: f64,
+    /// Input bias current (A).
+    bias: f64,
+    /// Supply current with no load (A).
+    supply: f64,
+    /// How far short of either supply the output stops (V).
+    headroom: f64,
+    /// Output short-circuit current (A).
+    short_circuit: f64,
+    /// The two parts of the open-loop output resistance (Ω).
+    output: (f64, f64),
+    /// Differential input resistance (Ω), where the transistors' own is too
+    /// high.
+    input_resistance: Option<f64>,
+    /// Diodes across the inputs, which hold them within a diode drop.
+    input_diodes: bool,
+}
+
+/// TI SLOS080 (TL072C) for all but the short-circuit current, which it gives
+/// only for the TL072H.
+const TL072: OpAmpFigures = OpAmpFigures {
+    name: "TL072",
+    title: "TL072 operational amplifier, one of two (Dunbrec's model)",
+    diode_model: "DTL072",
+    transistor_model: "QTL072",
+    bandwidth: 3e6,
+    slew: 13e6,
+    gain: 200e3,
+    bias: 65e-12,
+    supply: 1.4e-3,
+    headroom: 1.5,
+    short_circuit: 26e-3,
+    output: (50.0, 75.0),
+    input_resistance: None,
+    input_diodes: false,
+};
+
+/// TI SLOS075. Bandwidth and slew rate are the long-published 10 MHz and
+/// 9 V/µs of its description; its 2025 tables give 12 MHz and 5 V/µs.
+const NE5532: OpAmpFigures = OpAmpFigures {
+    name: "NE5532",
+    title: "NE5532 operational amplifier, one of two (Dunbrec's model)",
+    diode_model: "DNE5532",
+    transistor_model: "QNE5532",
+    bandwidth: 10e6,
+    slew: 9e6,
+    gain: 100e3,
+    bias: 200e-9,
+    supply: 4e-3,
+    headroom: 2.0,
+    short_circuit: 38e-3,
+    output: (25.0, 25.0),
+    input_resistance: Some(520e3),
+    input_diodes: true,
+};
+
+/// The circuit of an op-amp other than the uA741, by part name. Chips with
+/// the same amplifiers share one.
+pub fn opamp_circuit(part: &str) -> Option<ChipCircuit> {
+    match part.to_ascii_lowercase().as_str() {
+        "tl072" | "tl071" | "tl074" => Some(boyle(&TL072)),
+        "ne5532" | "ne5532a" | "sa5532" => Some(boyle(&NE5532)),
+        _ => None,
+    }
+}
+
+/// A macromodel after Boyle et al. (IEEE JSSC, 1974), sized from `f`: an input
+/// pair of transistors, whose tail current sets the slew rate, a gain stage
+/// whose capacitor sets the bandwidth, and clamps for the output voltage and
+/// current. Its net names are those of the published form.
+fn boyle(f: &OpAmpFigures) -> ChipCircuit {
+    use ComponentKind as K;
+    /// kT/q at 27 °C (V).
+    const VT: f64 = 0.025852;
+    /// The compensation capacitor (F).
+    const C2: f64 = 15e-12;
+    /// The gain stage's resistance (Ω).
+    const R2: f64 = 100e3;
+    /// Gain of the clamps' feedback.
+    const CLAMP: f64 = 10e6;
+    /// Forward drop of a clamp diode at the currents it carries (V).
+    const DROP: f64 = 0.6;
+
+    let tail = f.slew * C2;
+    let rc = 1.0 / (std::f64::consts::TAU * f.bandwidth * C2);
+    let degeneration = rc - VT / (tail / 2.0);
+    // A second pole, for about 20° of extra phase at the bandwidth.
+    let c1 = C2 * 20f64.to_radians().tan() / 2.0;
+    let ga = 1.0 / rc;
+    let feedback = f.gain * rc / f.output.1;
+    let swing = f.headroom + DROP;
+    let limit = f.short_circuit * 1e3 - DROP;
+
+    let (d, q) = (f.diode_model, f.transistor_model);
+    let mut c = ChipCircuit {
+        name: f.name,
+        title: f.title,
+        ports: OPAMP_PORTS,
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new(d, ModelKind::Diode)
+                .with("IS", 800e-18)
+                .with("RS", 1.0),
+            DeviceModel::new(q, ModelKind::Npn)
+                .with("IS", 800e-18)
+                .with("BF", tail / 2.0 / f.bias),
+        ],
+    };
+    // Input stage.
+    c.bjt("Q1", Polarity::N, ["11", "inn", "13"], q);
+    c.bjt("Q2", Polarity::N, ["12", "inp", "14"], q);
+    c.r("RC1", "vp", "11", rc);
+    c.r("RC2", "vp", "12", rc);
+    c.c("C1", "11", "12", c1);
+    c.r("RE1", "13", "10", degeneration);
+    c.r("RE2", "14", "10", degeneration);
+    c.i("IEE", "10", "vn", tail);
+    c.r("REE", "10", "99", 200.0 / tail);
+    c.r("RP", "vp", "vn", 30.0 / (f.supply - tail));
+    if let Some(ohms) = f.input_resistance {
+        c.r("RIN", "inp", "inn", ohms);
+    }
+    if f.input_diodes {
+        c.diode("DIN1", "inp", "inn", d);
+        c.diode("DIN2", "inn", "inp", d);
+    }
+    // Mid-supply reference: V(99) is halfway between the supplies.
+    let half = || K::Vcvs { gain: 0.5 };
+    c.add("EGND1", half(), &["99", "egnd", "vp", "0"]);
+    c.add("EGND2", half(), &["egnd", "0", "vn", "0"]);
+    // Gain stage with Miller compensation.
+    let gm = |transconductance| K::Vccs { transconductance };
+    c.add("GA", gm(ga), &["6", "0", "11", "12"]);
+    // Common-mode rejection of 100 dB.
+    c.add("GCM", gm(ga * 1e-5), &["0", "6", "10", "99"]);
+    c.r("R2", "6", "9", R2);
+    c.c("C2", "6", "7", C2);
+    // The output follows the current in R2, less what the clamps take.
+    let f_ = |gain| K::Cccs { gain };
+    c.add("FB_VB", f_(feedback), &["7", "99", "9", "0"]);
+    c.v("VC", "vp", "vcs", swing);
+    c.add("FB_VC", f_(-CLAMP), &["7", "99", "vcs", "53"]);
+    c.v("VE", "54", "ves", swing);
+    c.add("FB_VE", f_(CLAMP), &["7", "99", "ves", "vn"]);
+    c.v("VLP", "91", "vlps", limit);
+    c.add("FB_VLP", f_(CLAMP), &["7", "99", "vlps", "0"]);
+    c.v("VLN", "0", "vlns", limit);
+    c.add("FB_VLN", f_(-CLAMP), &["7", "99", "vlns", "92"]);
+    c.r("RO2", "7", "99", f.output.1);
+    // Output: current limit and clamps to the supplies.
+    c.add(
+        "HLIM",
+        K::Ccvs {
+            transresistance: 1e3,
+        },
+        &["90", "0", "7", "8"],
+    );
+    c.r("RO1", "8", "out", f.output.0);
+    c.diode("DC", "out", "53", d);
+    c.diode("DE", "54", "out", d);
+    c.diode("DLP", "90", "91", d);
+    c.diode("DLN", "92", "90", d);
+    c.diode("DP", "vn", "vp", d);
+    c
+}
+
+// ----- the LM386 -----
+
+/// Pins of the LM386 in package order (pin 1 to pin 8), as its circuit names
+/// them: `com` is its ground pin.
+const LM386_PORTS: &[&str] = &["g1", "inn", "inp", "com", "out", "vs", "byp", "g8"];
+
+/// The LM386 audio power amplifier, from its data sheet (TI SNAS545).
+///
+/// The gain-setting resistors (1.35 kΩ between pins 1 and 8, 150 Ω beside
+/// them, 15 kΩ from the output to pin 1, 15 kΩ twice from the supply through
+/// the bypass pin) are the chip's own, so what is wired to pins 1, 5, 7 and 8
+/// acts as on the real one. The input transistors are voltage followers with
+/// an emitter resistance; the difference of their currents drives one gain
+/// stage; the output stage is a pair of followers on the supply, with a
+/// current limit.
+pub fn lm386_circuit() -> ChipCircuit {
+    use ComponentKind as K;
+    /// Emitter resistance of an input transistor (Ω). With it the bandwidth
+    /// falls at high gain as the data sheet's curves do.
+    const EMITTER: f64 = 500.0;
+    let mut c = ChipCircuit {
+        name: "LM386",
+        title: "LM386 audio power amplifier (Dunbrec's model)",
+        ports: LM386_PORTS,
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new("DLM386", ModelKind::Diode)
+                .with("IS", 1e-14)
+                .with("RS", 20.0),
+            DeviceModel::new("QLM386N", ModelKind::Npn)
+                .with("IS", 1e-13)
+                .with("BF", 500.0),
+            DeviceModel::new("QLM386P", ModelKind::Pnp)
+                .with("IS", 1e-13)
+                .with("BF", 500.0),
+            DeviceModel::new("QLM386LN", ModelKind::Npn)
+                .with("IS", 1e-14)
+                .with("BF", 100.0),
+            DeviceModel::new("QLM386LP", ModelKind::Pnp)
+                .with("IS", 1e-14)
+                .with("BF", 100.0),
+        ],
+    };
+    // Inputs: 50 kΩ to ground, and the bias current flowing out of the pins.
+    c.r("RINP", "inp", "com", 50e3);
+    c.r("RINN", "inn", "com", 50e3);
+    c.i("IBP", "com", "inp", 250e-9);
+    c.i("IBN", "com", "inn", 250e-9);
+    // The followers, and what flows into each emitter.
+    let follow = || K::Vcvs { gain: 1.0 };
+    c.add("EP", follow(), &["fp", "com", "inp", "com"]);
+    c.add("EN", follow(), &["fm", "com", "inn", "com"]);
+    c.r("REP", "sp", "fp", EMITTER);
+    c.r("REN", "sm", "fm", EMITTER);
+    // The gain pins and the bias chain.
+    c.r("R135", "g1", "g8", 1.35e3);
+    c.r("R150", "g8", "em", 150.0);
+    c.r("RSB", "vs", "byp", 15e3);
+    c.r("RBE", "byp", "em", 15e3);
+    c.r("RF", "out", "g1", 15e3);
+    // Gain stage: the output rises while the inverting side takes more
+    // current. The capacitor sets the bandwidth, 300 kHz at a gain of 20.
+    let gain = || K::Cccs { gain: 4.71 };
+    c.add("FM", gain(), &["com", "g", "em", "sm"]);
+    c.add("FP", gain(), &["g", "com", "g1", "sp"]);
+    c.r("RG", "g", "com", 10e6);
+    c.c("CG", "g", "com", 100e-12);
+    // It stays within what the output can reach.
+    c.v("VHI", "vs", "hi", 1.3);
+    c.v("VLO", "lo", "com", 1.3);
+    c.diode("DHI", "g", "hi", "DLM386");
+    c.diode("DLO", "lo", "g", "DLM386");
+    // Output stage. Each 1.6 Ω senses the current for a limiter.
+    c.add("EDRV", follow(), &["drv", "com", "g", "com"]);
+    c.v("VBN", "upper", "drv", 0.58);
+    c.v("VBP", "drv", "lower", 0.58);
+    c.r("RBN", "upper", "bn", 100.0);
+    c.r("RBP", "lower", "bp", 100.0);
+    c.bjt("QN", Polarity::N, ["vs", "bn", "en"], "QLM386N");
+    c.bjt("QP", Polarity::P, ["com", "bp", "ep"], "QLM386P");
+    c.r("RON", "en", "out", 1.6);
+    c.r("ROP", "ep", "out", 1.6);
+    c.bjt("QLN", Polarity::N, ["bn", "en", "out"], "QLM386LN");
+    c.bjt("QLP", Polarity::P, ["bp", "ep", "out"], "QLM386LP");
+    // The chip's own supply current: 4 mA at 6 V, rising with the supply.
+    c.r("RQ", "vs", "com", 6.8e3);
+    c.i("IQ", "vs", "com", 2.2e-3);
+    c.diode("DS", "com", "vs", "DLM386");
+    c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subcircuits_name_every_element_once() {
+        let circuits = [
+            opamp_circuit("TL072").unwrap(),
+            opamp_circuit("NE5532").unwrap(),
+            lm386_circuit(),
+        ];
+        for c in &circuits {
+            let text = c.spice();
+            let mut names: Vec<&str> = text
+                .lines()
+                .filter(|l| !l.starts_with(['*', '.']))
+                .filter_map(|l| l.split_whitespace().next())
+                .collect();
+            let all = names.len();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), all, "{text}");
+            // Every port is used.
+            for port in c.ports {
+                assert!(
+                    c.elements.iter().any(|e| e.nodes.contains(port)),
+                    "{}: {port}",
+                    c.name
+                );
+            }
+            assert!(text.contains(&format!(".subckt {} ", c.name)), "{text}");
+        }
+    }
+
+    #[test]
+    fn opamp_sizes_are_possible() {
+        for part in ["TL072", "NE5532"] {
+            for e in opamp_circuit(part).unwrap().elements {
+                if let ComponentKind::Resistor { resistance } = e.kind {
+                    assert!(resistance > 0.0, "{part} {}: {resistance}", e.name);
+                }
+            }
+        }
+    }
+}

@@ -14,7 +14,7 @@ use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, TIMER555_EDGE, TIMER555_PORTS, TIMER555_R_OFF,
-    TIMER555_R_ON, cd4066, led_display, opamp, timer555,
+    TIMER555_R_ON, cd4066, led_display, lm386, opamp, speaker, timer555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
@@ -578,6 +578,11 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             Box::new(Composite::new(name, model, &e.nodes)?)
         }
         ComponentKind::Timer555 => Box::new(Composite::new(name, timer555(), &e.nodes)?),
+        ComponentKind::Lm386 => Box::new(Composite::new(name, lm386(), &e.nodes)?),
+        ComponentKind::Speaker { impedance } => {
+            let impedance = check_positive(e, "impedance", *impedance)?;
+            Box::new(Composite::new(name, speaker(impedance), &e.nodes)?)
+        }
         ComponentKind::Cd4066 { r_on } => {
             check_positive(e, "on resistance", *r_on)?;
             Box::new(Composite::new(name, cd4066(), &e.nodes)?)

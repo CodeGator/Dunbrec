@@ -682,6 +682,42 @@ pub fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
             p.push(text(0.45, 2.2, "V−", 0.5));
             label = pos2(2.1, -2.3);
         }
+        ComponentKind::Speaker { .. } => {
+            // The magnet and coil as a box, and the cone opening to the right.
+            p.push(rect(-1.5, -1.5, -0.2, 1.5));
+            p.push(line(&[(-0.2, -1.5), (1.4, -3.0), (1.4, 3.0), (-0.2, 1.5)]));
+            for (y, sign) in [(-1.0, "+"), (1.0, "−")] {
+                p.push(line(&[(-3.0, y), (-1.5, y)]));
+                p.push(text(-2.4, y + y * 0.8, sign, 0.7));
+            }
+            label = pos2(0.0, -4.0);
+        }
+        ComponentKind::Lm386 => {
+            // A larger triangle: inputs left, the supply and gain pins above,
+            // ground and bypass below.
+            p.push(line(&[(-3.0, -4.0), (3.0, 0.0), (-3.0, 4.0), (-3.0, -4.0)]));
+            p.push(line(&[(3.0, 0.0), (5.0, 0.0)]));
+            for pin in kind.pins() {
+                let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+                // How far the slanted edges are from the middle at this x.
+                let edge = 4.0 * (3.0 - x) / 6.0;
+                if x <= -5.0 {
+                    p.push(line(&[(x, y), (-3.0, y)]));
+                } else if y != 0.0 {
+                    p.push(line(&[(x, y), (x, edge * y.signum())]));
+                    let name = match pin.name {
+                        "G1" => "1",
+                        "G8" => "8",
+                        other => other,
+                    };
+                    p.push(text(x + 0.7, y * 0.85, name, 0.5));
+                }
+            }
+            p.push(text(-2.4, -2.0, "−", 0.8));
+            p.push(text(-2.4, 2.0, "+", 0.8));
+            p.push(text(-1.0, 0.0, "386", 0.8));
+            label = pos2(3.6, -3.0);
+        }
         ComponentKind::Timer555 => {
             p.push(rect(-3.0, -4.0, 3.0, 4.0));
             for pin in kind.pins() {

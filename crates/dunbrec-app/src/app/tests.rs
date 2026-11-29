@@ -2141,7 +2141,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
         choose_in_file_menu(&mut f, item);
         assert!(!f.rig.app.asking() && !f.rig.app.circuit_open, "{item}");
     }
-    choose_in_file_menu(&mut f, "Open example ⏵");
+    choose_in_file_menu(&mut f, "Open example…");
     assert!(!shows(&f, examples()[0].name), "{:?}", f.rig.seen);
     choose_in_file_menu(&mut f, "Settings…");
     assert!(f.rig.app.settings_dialog.open);
@@ -2544,4 +2544,86 @@ fn a_new_project_is_made_from_its_message_box() {
 #[test]
 fn the_j_key_is_listed_in_the_shortcuts() {
     assert!(SHORTCUTS.iter().any(|(key, _)| *key == "J"));
+}
+
+#[test]
+fn an_example_is_chosen_by_category_from_the_file_menu() {
+    let mut f = fixture("examples");
+    f.rig.click("File");
+    f.rig.click("Open example…");
+    assert!(f.rig.app.examples_window.is_some() && f.rig.app.asking());
+    // It fits the window it is in.
+    f.rig.settle();
+    let button = f.rig.seen.iter().find(|(text, _)| text == "Open");
+    let bottom = button.expect("the Open button").1.bottom();
+    assert!(bottom < 800.0, "{bottom}");
+    // The first category is listed to begin with.
+    assert!(shows_part(&f, "Voltage divider"), "{:?}", f.rig.seen);
+    assert!(!shows_part(&f, "Zener regulator"), "{:?}", f.rig.seen);
+    f.rig.click("Power supplies");
+    assert!(!shows_part(&f, "Voltage divider"), "{:?}", f.rig.seen);
+    f.rig.click("A zener holds 4.7 V from a 12 V supply");
+    // Choosing is not opening.
+    assert!(f.rig.app.examples_window.is_some());
+    f.rig.click("Open");
+    assert!(f.rig.app.examples_window.is_none());
+    assert_eq!(f.rig.active_name(), "Zener regulator");
+    f.not_now();
+
+    // It opens again where it was left, and a double click opens at once.
+    f.rig.click("File");
+    f.rig.click("Open example…");
+    assert!(shows_part(&f, "Half-wave rectifier"), "{:?}", f.rig.seen);
+    let entry = f
+        .rig
+        .seen
+        .iter()
+        .find(|(text, _)| text.starts_with("Half-wave rectifier\n"))
+        .map(|(text, _)| text.clone())
+        .expect("the rectifier");
+    double_click(&mut f.rig, &entry);
+    assert!(f.rig.app.examples_window.is_none());
+    assert_eq!(f.rig.active_name(), "Half-wave rectifier");
+    f.not_now();
+
+    // Cancel opens nothing.
+    let open = f.rig.open_names().len();
+    f.rig.click("File");
+    f.rig.click("Open example…");
+    f.rig.click("Cancel");
+    assert!(f.rig.app.examples_window.is_none());
+    assert_eq!(f.rig.open_names().len(), open);
+}
+
+/// Whether anything shown holds `text`.
+fn shows_part(f: &Fixture, text: &str) -> bool {
+    f.rig.seen.iter().any(|(seen, _)| seen.contains(text))
+}
+
+#[test]
+fn a_running_speaker_shows_the_power_reaching_it() {
+    let mut f = fixture("speaker-power");
+    let index = examples()
+        .iter()
+        .position(|e| e.name == "LM386 speaker amplifier")
+        .unwrap();
+    f.rig.app.request(Pending::Example(index));
+    f.rig.settle();
+    f.not_now();
+    assert!(f.rig.app.speaker_powers().is_empty(), "stopped");
+    f.rig.app.run_pressed(false);
+    let started = std::time::Instant::now();
+    // 2 V peak into 8 ohms: about a quarter of a watt, once a few cycles
+    // have passed.
+    let near = |p: &f64| (0.18..0.32).contains(p);
+    while !f.rig.app.speaker_powers().values().any(near) {
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "{:?} {:?}",
+            f.rig.app.speaker_powers(),
+            f.rig.app.live_error
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        f.rig.frame(vec![]);
+    }
 }

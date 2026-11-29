@@ -1,13 +1,53 @@
-//! Example schematics available from the File menu.
+//! Example schematics, opened from the File menu.
 
 use dunbrec_core::{
     ComponentId, ComponentKind as K, Point, Polarity, Rotation, Schematic, Waveform,
 };
 
-use crate::library::{GENERIC_DIODE, GENERIC_NMOS, GENERIC_PMOS, ensure_model};
+use crate::library::{
+    GENERIC_DIODE, GENERIC_NMOS, GENERIC_PMOS, SWITCH_R_OFF, SWITCH_R_ON, ensure_model,
+};
+
+/// The groups the examples are chosen from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Category {
+    #[default]
+    Basics,
+    Power,
+    Amplifiers,
+    Timers,
+    Digital,
+    Microcontrollers,
+}
+
+impl Category {
+    /// In the order they are listed.
+    pub const ALL: [Category; 6] = [
+        Category::Basics,
+        Category::Power,
+        Category::Amplifiers,
+        Category::Timers,
+        Category::Digital,
+        Category::Microcontrollers,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Category::Basics => "Basics",
+            Category::Power => "Power supplies",
+            Category::Amplifiers => "Amplifiers and audio",
+            Category::Timers => "Timers and switches",
+            Category::Digital => "Digital logic",
+            Category::Microcontrollers => "Microcontrollers",
+        }
+    }
+}
 
 pub struct Example {
     pub name: &'static str,
+    pub category: Category,
+    /// What it shows, in a line.
+    pub about: &'static str,
     pub build: fn() -> Schematic,
 }
 
@@ -15,67 +55,105 @@ pub fn examples() -> &'static [Example] {
     &[
         Example {
             name: "Voltage divider",
+            category: Category::Basics,
+            about: "Two resistors halving 10 V",
             build: voltage_divider,
         },
         Example {
             name: "Common-emitter amplifier",
+            category: Category::Amplifiers,
+            about: "One transistor and the resistors that bias it",
             build: common_emitter_amplifier,
         },
         Example {
             name: "RC low-pass filter",
+            category: Category::Basics,
+            about: "A 1 kHz corner frequency: try the Bode plotter",
             build: rc_lowpass,
         },
         Example {
             name: "Half-wave rectifier",
+            category: Category::Power,
+            about: "One diode and a smoothing capacitor",
             build: half_wave_rectifier,
         },
         Example {
             name: "Zener regulator",
+            category: Category::Power,
+            about: "A zener holds 4.7 V from a 12 V supply",
             build: zener_regulator,
         },
         Example {
             name: "CMOS inverter",
+            category: Category::Digital,
+            about: "Two MOSFETs making a NOT gate: try DC transfer",
             build: cmos_inverter,
         },
         Example {
             name: "Logic gates",
+            category: Category::Digital,
+            about: "AND, OR and XOR gates worked by two switches",
             build: logic_gates,
         },
         Example {
             name: "Binary counter",
+            category: Category::Digital,
+            about: "A clock driving a 4-bit counter with an LED on each bit",
             build: binary_counter,
         },
         Example {
             name: "Arduino blink",
+            category: Category::Microcontrollers,
+            about: "A sketch that blinks an LED once a second",
             build: arduino_blink,
         },
         Example {
             name: "Arduino PWM fade",
+            category: Category::Microcontrollers,
+            about: "PWM rising and falling, smoothed into a voltage",
             build: arduino_fade,
         },
         Example {
             name: "Arduino pot, PWM and serial",
+            category: Category::Microcontrollers,
+            about: "A knob sets a PWM voltage and reports it over serial",
             build: arduino_pot_serial,
         },
         Example {
             name: "Op-amp inverting amplifier",
+            category: Category::Amplifiers,
+            about: "A 741 with a gain of -10",
             build: opamp_inverting,
         },
         Example {
             name: "555 LED blinker",
+            category: Category::Timers,
+            about: "Blinks an LED about once a second",
             build: timer555_blinker,
         },
         Example {
             name: "555 one-shot",
+            category: Category::Timers,
+            about: "One timed pulse for each press of a button",
             build: timer555_one_shot,
         },
         Example {
             name: "CD4066 gated tone",
+            category: Category::Timers,
+            about: "An analog switch passes a tone in bursts",
             build: gated_tone,
         },
         Example {
             name: "Transformer power supply",
+            category: Category::Power,
+            about: "Mains to about 14.5 V DC through a bridge",
             build: transformer_supply,
+        },
+        Example {
+            name: "LM386 speaker amplifier",
+            category: Category::Amplifiers,
+            about: "A tone through a volume control to a speaker: run it to see the power",
+            build: speaker_amplifier,
         },
     ]
 }
@@ -134,6 +212,68 @@ pub fn opamp_inverting() -> Schematic {
     supply(&mut s, 19, 15.0, true, "-15V");
     s.add_label("VIN", Point::new(-10, -1));
     s.add_label("VOUT", Point::new(4, 0));
+    s
+}
+
+/// A 440 Hz tone through a volume control into an LM386 on 9 V, which drives
+/// an 8 Ω speaker through 220 µF: about 2 V at the speaker with the control
+/// halfway. Closing the switch puts 10 µF between pins 1 and 8 and raises
+/// the gain from 20 to 200, which clips. Run it, and scope VOUT and SPK.
+pub fn speaker_amplifier() -> Schematic {
+    let mut s = Schematic::new();
+    // G1 (0,-5), IN- (-5,-2), IN+ (-5,2), GND (-2,5), OUT (5,0),
+    // VS (-2,-5), BYP (0,5), G8 (2,-5).
+    place(&mut s, K::Lm386, 0, 0, Rotation::R0);
+    // The tone, and the volume control: A (-13,2), B (-13,6), W (-11,4).
+    place(&mut s, sine(0.2, 440.0), -31, 4, Rotation::R0); // (-31,2) (-31,6)
+    let volume = K::Potentiometer {
+        resistance: 10e3,
+        wiper: 0.5,
+    };
+    place(&mut s, volume, -13, 4, Rotation::R90);
+    place(&mut s, K::Ground, -31, 7, Rotation::R0);
+    place(&mut s, K::Ground, -13, 7, Rotation::R0);
+    wire(&mut s, &[(-31, 2), (-13, 2)]);
+    wire(&mut s, &[(-31, 6), (-31, 7)]);
+    wire(&mut s, &[(-13, 6), (-13, 7)]);
+    wire(&mut s, &[(-11, 4), (-6, 4), (-6, 2), (-5, 2)]);
+    // The other input and the ground pin.
+    place(&mut s, K::Ground, -7, -1, Rotation::R0);
+    wire(&mut s, &[(-5, -2), (-7, -2), (-7, -1)]);
+    place(&mut s, K::Ground, -2, 8, Rotation::R0);
+    wire(&mut s, &[(-2, 5), (-2, 8)]);
+    // The bypass capacitor keeps supply noise out.
+    place(&mut s, c(10e-6), 4, 9, Rotation::R90); // (4,7) (4,11)
+    place(&mut s, K::Ground, 4, 12, Rotation::R0);
+    wire(&mut s, &[(0, 5), (0, 6), (4, 6), (4, 7)]);
+    wire(&mut s, &[(4, 11), (4, 12)]);
+    // The gain switch, from pin 1 to pin 8.
+    place(&mut s, c(10e-6), 3, -12, Rotation::R0); // (1,-12) (5,-12)
+    let gain = K::Switch {
+        closed: false,
+        r_on: SWITCH_R_ON,
+        r_off: SWITCH_R_OFF,
+        momentary: false,
+    };
+    place(&mut s, gain, 10, -12, Rotation::R0); // (8,-12) (12,-12)
+    wire(&mut s, &[(0, -5), (0, -12), (1, -12)]);
+    wire(&mut s, &[(5, -12), (8, -12)]);
+    wire(&mut s, &[(12, -12), (13, -12), (13, -8), (2, -8), (2, -5)]);
+    // Out through the coupling capacitor to the speaker.
+    place(&mut s, c(220e-6), 10, 0, Rotation::R0); // (8,0) (12,0)
+    let speaker = K::Speaker { impedance: 8.0 };
+    place(&mut s, speaker, 18, 1, Rotation::R0); // + (15,0) - (15,2)
+    place(&mut s, K::Ground, 15, 6, Rotation::R0);
+    wire(&mut s, &[(5, 0), (8, 0)]);
+    wire(&mut s, &[(12, 0), (15, 0)]);
+    wire(&mut s, &[(15, 2), (15, 6)]);
+    // The supply.
+    wire(&mut s, &[(-2, -5), (-2, -7)]);
+    s.add_label("+9V", Point::new(-2, -7));
+    supply(&mut s, -16, 9.0, false, "+9V");
+    s.add_label("VIN", Point::new(-25, 2));
+    s.add_label("VOUT", Point::new(7, 0));
+    s.add_label("SPK", Point::new(13, 0));
     s
 }
 
@@ -810,6 +950,12 @@ mod tests {
                 "CMOS inverter" => assert!(vout > 0.0 && vout < 5.0, "VOUT = {vout}"),
                 // Sine input at 0 V: only the input offset shows.
                 "Op-amp inverting amplifier" => assert!(vout.abs() < 0.05, "VOUT = {vout}"),
+                // The LM386's output rests at half the supply, and nothing
+                // steady reaches the speaker.
+                "LM386 speaker amplifier" => {
+                    assert!((vout - 4.5).abs() < 0.2, "VOUT = {vout}");
+                    assert!(op.voltage_by_name("SPK").unwrap().abs() < 1e-3);
+                }
                 other => panic!("no expectation for {other}"),
             }
         }

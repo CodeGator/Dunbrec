@@ -194,6 +194,7 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("capacitor", "100n", "farads"),
     ("inductor", "1m", "henries"),
     ("potentiometer", "10k", "total ohms"),
+    ("speaker", "8", "its impedance in ohms: 4, 8 or 16"),
     ("switch", "open", "open or closed"),
     ("transformer", "10:1", TURNS),
     ("transformer-ct", "10:1", TURNS),
@@ -222,8 +223,9 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("pnp", "generic", "generic, or 2N3906"),
     ("nmos", "generic", "generic"),
     ("pmos", "generic", "generic"),
-    ("opamp", "uA741", "the part (uA741)"),
+    ("opamp", "TL072", OPAMPS),
     ("timer555", "default", "the word default"),
+    ("lm386", "default", "the word default"),
     ("and", "default", "default, or a delay such as 10n"),
     ("or", "default", "default, or a delay such as 10n"),
     ("nand", "default", "default, or a delay such as 10n"),
@@ -252,6 +254,9 @@ const KINDS: &[(&str, &str, &str)] = &[
 
 /// What the value of a transformer is.
 const TURNS: &str = "the turns ratio, primary to the whole secondary: 10:1 steps down";
+
+/// What the value of an op-amp is.
+const OPAMPS: &str = "the part, one amplifier: TL072 or NE5532 for audio, or uA741";
 
 /// What the value of a LED or display is.
 const COLOURS: &str = "the colour: red, yellow, green, blue or white";
@@ -303,6 +308,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "res" => "resistor",
         "ind" => "inductor",
         "pot" => "potentiometer",
+        "loudspeaker" => "speaker",
         "xfmr" => "transformer",
         "transformer_ct" | "centre-tapped-transformer" | "center-tapped-transformer" => {
             "transformer-ct"
@@ -354,6 +360,17 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
                     wiper: 0.5,
                 },
                 format!("potentiometer {}", format_value(v, "Ω")),
+            )
+        }
+        "speaker" => {
+            let v = if value.eq_ignore_ascii_case("default") {
+                8.0
+            } else {
+                positive()?
+            };
+            (
+                K::Speaker { impedance: v },
+                format!("{} speaker", format_value(v, "Ω")),
             )
         }
         "transformer" | "transformer-ct" => {
@@ -486,7 +503,12 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
                         && dunbrec_core::schematic::opamp_subckt(p).map(|(name, _)| name)
                             == canonical
                 })
-                .ok_or_else(|| format!("there is no op-amp called {value}; use uA741."))?;
+                .ok_or_else(|| {
+                    format!(
+                        "there is no op-amp called {value}; use one of {}.",
+                        OPAMP_PARTS.join(", ")
+                    )
+                })?;
             (
                 K::OpAmp {
                     part: part.to_string(),
@@ -495,6 +517,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             )
         }
         "timer555" => (K::Timer555, "555 timer".to_string()),
+        "lm386" => (K::Lm386, "LM386 audio amplifier".to_string()),
         "and" | "or" | "nand" | "nor" | "xor" | "xnor" => {
             let op = match word {
                 "and" => GateOp::And,
@@ -2323,8 +2346,15 @@ mod tests {
         assert_eq!(words.len(), KINDS.len(), "each word once");
         let help = help();
         assert_eq!(help.lines().count(), KINDS.len());
+        let opamp = format!("- opamp: value is {OPAMPS}; pins in order: in+ in- V+ V- out");
+        assert!(help.contains(&opamp), "{help}");
+        for part in OPAMP_PARTS {
+            assert!(OPAMPS.contains(part), "{part}");
+            assert!(build_kind("opamp", part).is_ok(), "{part}");
+        }
         assert!(
-            help.contains("- opamp: value is the part (uA741); pins in order: in+ in- V+ V- out")
+            help.contains("- lm386:") && help.contains("G1 IN- IN+ GND OUT VS BYP G8"),
+            "{help}"
         );
         assert!(help.contains("- npn:") && help.contains("C B E"), "{help}");
         assert!(
@@ -2485,6 +2515,17 @@ R2 resistor 10k DIS THR
 C1 capacitor 10u THR 0
                  D1 diode generic OUT LED",
                 vec![("R2", 1, "THR"), ("C1", 0, "THR")],
+            ),
+            (
+                "lm386",
+                "V1 vsource 9 VCC 0
+V2 vsine 0.1@1k IN 0
+U1 lm386 default G1 0 IN 0 OUT VCC BYP G8
+                 C1 capacitor 10u G1 G8
+C2 capacitor 220u OUT SPK
+LS1 speaker 8 SPK 0
+                 C3 capacitor 10u BYP 0",
+                vec![("U1", 0, "G1"), ("U1", 4, "OUT"), ("C1", 1, "G8")],
             ),
         ] {
             let mut s = Schematic::new();

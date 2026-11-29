@@ -53,6 +53,8 @@ pub use transient::{
 #[cfg(test)]
 mod ac_tests;
 #[cfg(test)]
+mod audio_ic_tests;
+#[cfg(test)]
 mod digital_tests;
 #[cfg(test)]
 mod ic_tests;

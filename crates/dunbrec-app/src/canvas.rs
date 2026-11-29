@@ -15,6 +15,7 @@ use egui::{
 use crate::document::Document;
 use crate::leds::{self, Lights};
 use crate::library::ensure_model;
+use crate::speakers;
 use crate::symbols::{self, Prim};
 
 /// Something on the schematic that can be selected.
@@ -962,6 +963,8 @@ pub fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Mcu { firmware, .. } => firmware_label(firmware),
         ComponentKind::OpAmp { part } => part.clone(),
         ComponentKind::Timer555 => "NE555".into(),
+        ComponentKind::Lm386 => "LM386".into(),
+        ComponentKind::Speaker { impedance } => format_value(*impedance, "Ω"),
         ComponentKind::Cd4066 { .. } => "CD4066B".into(),
     }
 }
@@ -1054,6 +1057,22 @@ impl Painter<'_> {
         let fill = light.gamma_multiply(0.22 + 0.78 * brightness);
         self.painter
             .add(Shape::convex_polygon(body, fill, Stroke::NONE));
+    }
+
+    /// `count` arcs spreading from a speaker's cone.
+    fn sound_waves(&self, c: &dunbrec_core::Component, count: usize, color: Color32) {
+        let stroke = Stroke::new(self.stroke_width(), color);
+        for k in 0..count {
+            let radius = 1.2 + 0.8 * k as f32;
+            let arc: Vec<Pos2> = (-4..=4)
+                .map(|step| {
+                    let angle = step as f32 * 0.2;
+                    let at = pos2(1.0 + radius * angle.cos(), radius * 1.3 * angle.sin());
+                    self.screen(symbols::to_schematic(c, at))
+                })
+                .collect();
+            self.painter.add(Shape::line(arc, stroke));
+        }
     }
 
     fn component(
@@ -1682,6 +1701,26 @@ impl Canvas {
             let box_rect = Rect::from_min_size(at, galley.size()).expand(3.0);
             painter.rect_filled(box_rect, 3.0, colors.annotation_bg);
             painter.galley(at, galley, colors.annotation_fg);
+        }
+
+        // The sound each speaker is making, and the power reaching it.
+        for c in &s.components {
+            if let Some(&power) = lights.speakers.get(&c.id)
+                && power >= speakers::LEAST_POWER
+            {
+                p.sound_waves(c, speakers::waves(power), colors.symbol);
+                // Under the cone, clear of the leads on the left.
+                let centre = p.screen(symbols::to_schematic(c, pos2(0.0, 0.0)));
+                let drop = symbols::bounds(c).bottom() - c.position.y as f32 + 0.3;
+                let below = centre + vec2(-self.camera.scale, self.camera.scale * drop);
+                painter.text(
+                    below,
+                    Align2::LEFT_TOP,
+                    format_value(power, "W"),
+                    FontId::proportional(14.0),
+                    colors.text,
+                );
+            }
         }
 
         // Over everything else drawn: the LEDs with too much current. A

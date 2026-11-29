@@ -9,19 +9,22 @@ quotes; git has those.
 ## Status (2026-11-29)
 
 - **0.7.0** is released and published; the user tested its installer. **0.8.0** is on branch
-  `0.8.0`, with only the version bumped.
-- **Next:** more parts; which one is not chosen.
+  `0.8.0`.
+- **Done in 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
+  LM386 audio amplifier, a speaker (silent: it shows the power reaching it), an LM386 speaker
+  example, and a window for choosing examples by category.
+- **Next:** not chosen. Candidates: voltage regulators (7805, LM317), LM358, LM393.
 - **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 656 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 676 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–16
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–17
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -51,6 +54,7 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- Examples are chosen in a large window, categories on the left, not from a submenu.
 - The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and
   Help live and the other headings greyed; add no buttons to that screen for what a menu does.
 - Instruments never dock. Popped-out window positions are not remembered, on purpose.
@@ -84,6 +88,10 @@ cargo fmt --all
 **Parts**
 
 - Transformers are two coupled coils: no saturating core, no ideal version.
+- Dual op-amps are placed one triangle per amplifier: no 8-pin package, no linked U1A/U1B.
+- Noise and distortion are not analysed.
+- The speaker makes no sound, for now: live sound is wanted over a play button, and is not
+  worth the faster solver it needs yet (measurements in the development notes).
 
 **Displays**
 
@@ -101,7 +109,7 @@ cargo fmt --all
    no rewiring; it cannot create a program file, and replacing one can overwrite a file of that
    name; no logic analyser data in its context. Local models are weak at explaining circuits
    (untried idea: give them each net with everything on it).
-4. **More chips:** LM358, TL072, LM393, TLC555.
+4. **More chips:** 7805, LM317, LM358, LM393, TLC555.
 5. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
 6. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
@@ -118,6 +126,10 @@ cargo fmt --all
     thread. Moving them off it is a redesign: only if sluggishness shows, and agreed first.
 11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
     as "singular", as transformers did before they were guarded (see the development notes).
+12. **Our own SPICE export with a chip model can't be imported back:** the importer wants a
+    `.subckt` before its use, and the export writes it after.
+13. **Properties descriptions cut off** in a narrow panel for the 555, CD4066, displays and other
+    older parts; the speaker, LM386 and op-amps use `help_row`, which wraps.
 
 ## Offered, not agreed (ask first)
 

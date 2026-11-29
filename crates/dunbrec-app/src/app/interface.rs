@@ -77,16 +77,13 @@ impl DunbrecApp {
                                 }
                             });
                         });
-                        ui.add_enabled_ui(in_project, |ui| {
-                            ui.menu_button("Open example", |ui| {
-                                for (i, ex) in examples().iter().enumerate() {
-                                    if ui.button(ex.name).clicked() {
-                                        self.request(Pending::Example(i));
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        });
+                        if ui
+                            .add_enabled(in_project, egui::Button::new("Open example…"))
+                            .clicked()
+                        {
+                            self.examples_window = Some(ExamplesWindow::new(self.example_category));
+                            ui.close();
+                        }
                         ui.separator();
                         if ui
                             .add_enabled(in_project, egui::Button::new("Close project"))
@@ -615,6 +612,17 @@ impl DunbrecApp {
                 if let (0, Some(at), false) = (choice, at, name.is_empty()) {
                     self.active_mut().doc.edit(|s| s.add_label(name, at));
                 }
+            }
+        }
+
+        if let Some(window) = &mut self.examples_window
+            && let Some(answer) = window.show(ctx)
+        {
+            // Opened next time at the same category.
+            self.example_category = window.category();
+            self.examples_window = None;
+            if let Some(i) = answer {
+                self.request(Pending::Example(i));
             }
         }
 
