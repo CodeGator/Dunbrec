@@ -19,6 +19,7 @@ use crate::dock::{self, LAYOUT_KEY, Pane};
 use crate::document::Document;
 use crate::examples::{Category, examples};
 use crate::examples_ui::ExamplesWindow;
+use crate::guide::Guide;
 use crate::instruments_ui::{Bench, MeterSignal, Signals, Speed};
 use crate::leds::{LedMeter, Lights};
 use crate::library::{PaletteEntry, palette_groups};
@@ -46,6 +47,7 @@ use viewers::PaneViewer;
 
 /// Keyboard shortcuts shown under Help.
 const SHORTCUTS: &[(&str, &str)] = &[
+    ("F1", "User guide"),
     ("Ctrl+N / Ctrl+O / Ctrl+S", "New circuit, open, save"),
     ("Ctrl+W", "Close the circuit"),
     (
@@ -226,6 +228,8 @@ pub struct DunbrecApp {
     examples_window: Option<ExamplesWindow>,
     /// The category it was last left at.
     example_category: Category,
+    /// Help > User guide.
+    guide: Guide,
     /// A check for a newer Dunbrec, and the box that says how it went.
     update_check: Option<UpdateCheck>,
     /// Where that asks; tests ask a stand-in.
@@ -454,6 +458,7 @@ impl DunbrecApp {
             new_project_box: None,
             examples_window: None,
             example_category: Category::default(),
+            guide: Guide::default(),
             update_check: None,
             update_source: updates::LATEST.to_string(),
             projects_screen: Default::default(),
@@ -910,6 +915,11 @@ impl eframe::App for DunbrecApp {
             self.refresh_project();
         }
         self.was_focused = focused;
+
+        // The guide is wanted anywhere, also while typing.
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
+            self.guide.bring_up(ctx);
+        }
 
         // With no project open, there is only the menu bar and the Projects
         // screen: no toolbar, panels or instrument windows.

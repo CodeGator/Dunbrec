@@ -14,13 +14,15 @@ quotes; git has those.
   LM386 audio amplifier, a speaker (silent: it shows the power reaching it), an LM386 speaker
   example, and a window for choosing examples by category. Then the 7805 and LM317 regulators
   and an electret microphone, with examples "Microphone preamplifier" and "Regulated power
-  supply". Then Help > Check for updates.
+  supply". Then Help > Check for updates, and the About box: a Contributors tab (from
+  `CONTRIBUTORS.md`, as in Adua) and shorter text. The app icon beside the title on the
+  Projects screen. A user guide (also on F1), and the Help menu reordered.
 - **Next:** not chosen.
 - **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 697 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 706 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -46,7 +48,8 @@ cargo fmt --all
 - Nothing is copied from the `storytold` organisation's repositories (copyright). The one copied
   file, the release workflow, was rewritten in 0.7.0; older commits and tags still hold it.
 - Explain technical options in plain terms, recommend one, and get agreement before planning it.
-- The README stays a summary with screenshots. No user guide yet.
+- The README stays a summary with screenshots. The user guide is in the app (Help > User guide,
+  `guide.rs`): change it along with what it describes.
 - Don't search the user's personal folders, or drive their mouse or keyboard, without asking.
   Window screenshots are fine.
 
@@ -56,6 +59,7 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- Add a person to `CONTRIBUTORS.md` only with their agreement.
 - Updates are checked for only from Help > Check for updates, never at startup. It opens the
   release's download page; Dunbrec downloads and installs nothing.
 - Examples are chosen in a large window, categories on the left, not from a submenu.

@@ -313,10 +313,19 @@ impl DunbrecApp {
                         });
                     });
                     ui.menu_button("Help", |ui| {
+                        if ui.button("About Dunbrec").clicked() {
+                            self.show_about = true;
+                            ui.close();
+                        }
+                        if ui.button("User guide   F1").clicked() {
+                            self.guide.bring_up(ui.ctx());
+                            ui.close();
+                        }
                         if ui.button("Keyboard shortcuts").clicked() {
                             self.show_shortcuts = true;
                             ui.close();
                         }
+                        ui.separator();
                         if ui
                             .button("Check for updates…")
                             .on_hover_text("Ask GitHub whether a newer Dunbrec has been released")
@@ -324,10 +333,6 @@ impl DunbrecApp {
                         {
                             self.update_check =
                                 Some(UpdateCheck::start(ui.ctx(), &self.update_source));
-                            ui.close();
-                        }
-                        if ui.button("About Dunbrec").clicked() {
-                            self.show_about = true;
                             ui.close();
                         }
                     });
@@ -675,6 +680,7 @@ impl DunbrecApp {
         }
 
         self.about_window(ctx);
+        self.guide.show(ctx, SHORTCUTS);
 
         if self.show_shortcuts {
             let mut open = true;

@@ -15,6 +15,22 @@ use crate::project_ui::select_all;
 
 /// Widest the screen's content gets (points).
 const WIDTH: f32 = 640.0;
+/// The side of the app's icon beside the title (points).
+const ICON: f32 = 48.0;
+
+/// The app's icon, made small enough here to stay smooth when drawn at
+/// [`ICON`] on a screen with fine pixels.
+fn icon_image() -> egui::ColorImage {
+    const PIXELS: u32 = 128;
+    let png: &[u8] = include_bytes!("../../../assets/dunbrec.png");
+    let full = image::load_from_memory(png)
+        .map(|i| i.to_rgba8())
+        .unwrap_or_default();
+    let filter = image::imageops::FilterType::Lanczos3;
+    let small = image::imageops::resize(&full, PIXELS, PIXELS, filter);
+    let size = [PIXELS as usize; 2];
+    egui::ColorImage::from_rgba_unmultiplied(size, small.as_raw())
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -102,6 +118,7 @@ pub struct ProjectsScreen {
     filter: Filter,
     /// The page of the list that is shown, from 0.
     page: usize,
+    icon: Option<egui::TextureHandle>,
 }
 
 /// The projects to show, in order: those that match every word of `query`
@@ -187,7 +204,15 @@ impl ProjectsScreen {
     fn content(&mut self, ui: &mut Ui, view: &View, width: f32) -> Option<Command> {
         let mut out = None;
         ui.add_space(36.0);
-        ui.label(RichText::new("Dunbrec").size(36.0).strong());
+        ui.horizontal(|ui| {
+            let icon = self.icon.get_or_insert_with(|| {
+                let options = egui::TextureOptions::LINEAR;
+                ui.ctx().load_texture("app-icon", icon_image(), options)
+            });
+            ui.add(egui::Image::new((icon.id(), egui::Vec2::splat(ICON))));
+            ui.add_space(4.0);
+            ui.label(RichText::new("Dunbrec").size(36.0).strong());
+        });
         ui.label(
             RichText::new(format!(
                 "Circuit simulator and schematic editor  ·  version {}",

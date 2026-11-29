@@ -2657,3 +2657,89 @@ fn updates_are_checked_for_from_the_help_menu_even_with_no_project() {
     f.rig.click("Not now");
     assert!(f.rig.app.update_check.is_none() && !f.rig.app.asking());
 }
+
+#[test]
+fn the_about_box_lists_the_contributors() {
+    let mut f = fixture("about");
+    f.rig.click("Help");
+    f.rig.click("About Dunbrec");
+    assert!(shows_part(&f, "2026 by CodeGator."), "{:?}", f.rig.seen);
+    for gone in ["All rights reserved", "Free software:"] {
+        assert!(!shows_part(&f, gone), "{gone}");
+    }
+    f.rig.app.about.tab = 1;
+    f.rig.settle();
+    for shown in ["PEOPLE  (1)", "@martycook", "AI MODELS", "Claude Opus 5.5"] {
+        assert!(shows_part(&f, shown), "{shown}: {:?}", f.rig.seen);
+    }
+}
+
+#[test]
+fn the_help_menu_leads_to_the_user_guide() {
+    let mut f = fixture("guide");
+    f.rig.click("Help");
+    // About first, then the guide and the keys; checking for updates is by
+    // itself at the bottom.
+    let order = [
+        "About Dunbrec",
+        "User guide   F1",
+        "Keyboard shortcuts",
+        "Check for updates…",
+    ];
+    let boxes: Vec<egui::Rect> = order
+        .iter()
+        .map(|label| {
+            let found = f.rig.seen.iter().find(|(text, _)| text == label);
+            found
+                .unwrap_or_else(|| panic!("{label}: {:?}", f.rig.seen))
+                .1
+        })
+        .collect();
+    assert!(
+        boxes.windows(2).all(|w| w[0].bottom() <= w[1].top()),
+        "{boxes:?}"
+    );
+    // The separator makes more room above the last than between the others.
+    let gap = |i: usize| boxes[i + 1].top() - boxes[i].bottom();
+    assert!(gap(2) > gap(0) + 3.0, "{boxes:?}");
+
+    f.rig.click("User guide   F1");
+    f.rig.settle();
+    assert!(
+        f.rig.app.guide.open && !f.rig.app.asking(),
+        "it is not a question"
+    );
+    assert!(shows_part(&f, "Getting started"), "{:?}", f.rig.seen);
+    f.rig.click("Instruments");
+    assert!(f.rig.app.guide.open);
+}
+
+#[test]
+fn f1_opens_the_user_guide_with_or_without_a_project() {
+    let mut f = fixture("f1");
+    let press = |rig: &mut Rig| {
+        rig.frame(vec![egui::Event::Key {
+            key: egui::Key::F1,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        rig.settle();
+    };
+    assert!(!f.rig.app.guide.open);
+    press(&mut f.rig);
+    assert!(f.rig.app.guide.open);
+    assert!(shows_part(&f, "Getting started"), "{:?}", f.rig.seen);
+    // Pressed again it stays open.
+    press(&mut f.rig);
+    assert!(f.rig.app.guide.open);
+
+    f.rig.app.guide.open = false;
+    f.rig.app.close_project();
+    f.rig.settle();
+    assert!(f.rig.app.project.is_none());
+    press(&mut f.rig);
+    assert!(f.rig.app.guide.open);
+    assert!(shows_part(&f, "Getting started"), "{:?}", f.rig.seen);
+}

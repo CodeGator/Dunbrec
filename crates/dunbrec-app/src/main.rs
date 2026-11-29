@@ -25,6 +25,7 @@ mod examples_ui;
 mod fence;
 mod float;
 mod fonts;
+mod guide;
 mod instruments_ui;
 mod leds;
 mod library;
