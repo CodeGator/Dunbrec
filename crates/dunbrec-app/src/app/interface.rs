@@ -77,16 +77,13 @@ impl DunbrecApp {
                                 }
                             });
                         });
-                        ui.add_enabled_ui(in_project, |ui| {
-                            ui.menu_button("Open example", |ui| {
-                                for (i, ex) in examples().iter().enumerate() {
-                                    if ui.button(ex.name).clicked() {
-                                        self.request(Pending::Example(i));
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        });
+                        if ui
+                            .add_enabled(in_project, egui::Button::new("Open example…"))
+                            .clicked()
+                        {
+                            self.examples_window = Some(ExamplesWindow::new(self.example_category));
+                            ui.close();
+                        }
                         ui.separator();
                         if ui
                             .add_enabled(in_project, egui::Button::new("Close project"))
@@ -316,12 +313,26 @@ impl DunbrecApp {
                         });
                     });
                     ui.menu_button("Help", |ui| {
+                        if ui.button("About Dunbrec").clicked() {
+                            self.show_about = true;
+                            ui.close();
+                        }
+                        if ui.button("User guide   F1").clicked() {
+                            self.guide.bring_up(ui.ctx());
+                            ui.close();
+                        }
                         if ui.button("Keyboard shortcuts").clicked() {
                             self.show_shortcuts = true;
                             ui.close();
                         }
-                        if ui.button("About Dunbrec").clicked() {
-                            self.show_about = true;
+                        ui.separator();
+                        if ui
+                            .button("Check for updates…")
+                            .on_hover_text("Ask GitHub whether a newer Dunbrec has been released")
+                            .clicked()
+                        {
+                            self.update_check =
+                                Some(UpdateCheck::start(ui.ctx(), &self.update_source));
                             ui.close();
                         }
                     });
@@ -618,6 +629,23 @@ impl DunbrecApp {
             }
         }
 
+        if let Some(window) = &mut self.examples_window
+            && let Some(answer) = window.show(ctx)
+        {
+            // Opened next time at the same category.
+            self.example_category = window.category();
+            self.examples_window = None;
+            if let Some(i) = answer {
+                self.request(Pending::Example(i));
+            }
+        }
+
+        if let Some(check) = &mut self.update_check
+            && check.show(ctx)
+        {
+            self.update_check = None;
+        }
+
         if let Some(ask) = &mut self.new_project_box
             && let Some(answer) = ask.show(ctx)
         {
@@ -652,6 +680,7 @@ impl DunbrecApp {
         }
 
         self.about_window(ctx);
+        self.guide.show(ctx, SHORTCUTS);
 
         if self.show_shortcuts {
             let mut open = true;

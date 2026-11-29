@@ -128,6 +128,18 @@ impl DunbrecApp {
             .collect()
     }
 
+    /// The power reaching each speaker of the running simulation (W).
+    pub(super) fn speaker_powers(
+        &self,
+    ) -> std::collections::HashMap<dunbrec_core::ComponentId, f64> {
+        match &self.live {
+            Some(_) if self.live_generation == self.active().doc.generation() => {
+                self.speaker_meter.powers()
+            }
+            _ => Default::default(),
+        }
+    }
+
     /// The current through each LED, by part: from the running simulation, or from
     /// the DC operating point when stopped.
     pub(super) fn led_currents(
@@ -249,6 +261,7 @@ impl DunbrecApp {
             Ok(live) => {
                 self.debugger.sim_started();
                 self.led_meter = LedMeter::new(&live.netlist);
+                self.speaker_meter = SpeakerMeter::new(&live.netlist);
                 self.live = Some(live);
                 self.live_generation = self.active().doc.generation();
                 self.live_error = None;
@@ -357,6 +370,7 @@ impl DunbrecApp {
                 Event::Samples(samples) => {
                     for s in samples {
                         self.led_meter.add(&s, self.live_speed);
+                        self.speaker_meter.add(&s);
                         feed(&mut self.bench, &self.signals.1, &s);
                         self.latest = Some(s);
                     }
@@ -755,6 +769,7 @@ impl DunbrecApp {
         let lights = Lights {
             logic: self.lit_leds(),
             leds: self.led_currents(),
+            speakers: self.speaker_powers(),
         };
         let markers = self.bench.markers(self.active().doc.schematic());
         let title = self.active().name();

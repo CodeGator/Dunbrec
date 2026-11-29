@@ -11,14 +11,17 @@
 //! * op-amps, by part name ([`opamp`]): the uA741 is the classic Boyle
 //!   macromodel (Boyle et al., IEEE JSSC 1974) as published in the PSpice
 //!   library — two NPN input transistors, a gain stage with Miller
-//!   compensation, output resistance, current limit and supply clamps;
+//!   compensation, output resistance, current limit and supply clamps; the
+//!   others are built from [`dunbrec_core::chips`];
+//! * the LM386 audio power amplifier ([`lm386`]), from the same place, and
+//!   the 7805 and LM317 regulators ([`lm7805`], [`lm317`]);
 //! * the 555 timer ([`timer555`]): its analog half (the 5 kΩ divider, the
 //!   output-high drop, supply current). Its comparators, latch and switches
 //!   are wired up by the circuit builder through the digital engine.
 
 use dunbrec_core::{
-    ComponentId, ComponentKind, DeviceModel, Element, ModelKind, ModelLibrary, NodeId, Polarity,
-    Waveform,
+    ChipCircuit, ComponentId, ComponentKind, DeviceModel, Element, ModelKind, ModelLibrary, NodeId,
+    Polarity, SPEAKER_COIL, Waveform,
 };
 
 use crate::ac::{AcContext, AcStamper};
@@ -45,6 +48,9 @@ pub struct MacroModel {
     /// How many of the elements, from the first, are the LEDs of a display,
     /// whose currents are reported one by one.
     pub lamps: usize,
+    /// The element whose current is the part's own, for a part that has one
+    /// current through it; a chip has none.
+    pub through: Option<usize>,
 }
 
 impl MacroModel {
@@ -59,6 +65,27 @@ impl MacroModel {
             }
         }
         nets
+    }
+}
+
+impl From<ChipCircuit> for MacroModel {
+    fn from(chip: ChipCircuit) -> Self {
+        let mut models = ModelLibrary::new();
+        for model in chip.models {
+            models.insert(model);
+        }
+        let element = |e: dunbrec_core::ChipElement| MacroElement {
+            name: e.name,
+            kind: e.kind,
+            nodes: e.nodes,
+        };
+        Self {
+            ports: chip.ports,
+            elements: chip.elements.into_iter().map(element).collect(),
+            models,
+            lamps: 0,
+            through: None,
+        }
     }
 }
 
@@ -97,8 +124,23 @@ impl Elements {
 pub fn opamp(part: &str) -> Option<MacroModel> {
     match part.to_ascii_lowercase().as_str() {
         "ua741" | "741" | "lm741" => Some(ua741()),
-        _ => None,
+        _ => dunbrec_core::opamp_circuit(part).map(MacroModel::from),
     }
+}
+
+/// The LM386 audio power amplifier.
+pub fn lm386() -> MacroModel {
+    dunbrec_core::lm386_circuit().into()
+}
+
+/// The 7805 5 V regulator.
+pub fn lm7805() -> MacroModel {
+    dunbrec_core::lm7805_circuit().into()
+}
+
+/// The LM317 adjustable regulator.
+pub fn lm317() -> MacroModel {
+    dunbrec_core::lm317_circuit().into()
 }
 
 /// The uA741 Boyle macromodel. Ports: in+, in-, V+, V-, out (SPICE nodes 1
@@ -231,6 +273,7 @@ pub fn ua741() -> MacroModel {
         elements: e.0,
         models,
         lamps: 0,
+        through: None,
     }
 }
 
@@ -263,6 +306,7 @@ pub fn timer555() -> MacroModel {
         elements: e.0,
         models: ModelLibrary::new(),
         lamps: 0,
+        through: None,
     }
 }
 
@@ -288,6 +332,7 @@ pub fn cd4066() -> MacroModel {
         elements: e.0,
         models: ModelLibrary::new(),
         lamps: 0,
+        through: None,
     }
 }
 
@@ -314,7 +359,26 @@ pub fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
         elements: e.0,
         models: ModelLibrary::new(),
         lamps: segments.len(),
+        through: None,
     })
+}
+
+/// A loudspeaker: its voice coil's resistance, then its inductance.
+pub fn speaker(impedance: f64) -> MacroModel {
+    let mut e = Elements(Vec::new());
+    e.r("R", "+", "coil", impedance);
+    let inductance = ComponentKind::Inductor {
+        inductance: impedance * SPEAKER_COIL,
+        initial_current: None,
+    };
+    e.add("L", inductance, &["coil", "-"]);
+    MacroModel {
+        ports: &["+", "-"],
+        elements: e.0,
+        models: ModelLibrary::new(),
+        lamps: 0,
+        through: Some(0),
+    }
 }
 
 /// Pin names of the 7-segment display, in pin order.
@@ -487,8 +551,10 @@ impl Device for Composite {
             .collect()
     }
     /// A chip has no single current "through" it; reported as zero.
-    fn current(&self, _sol: &SolutionView) -> f64 {
-        0.0
+    fn current(&self, sol: &SolutionView) -> f64 {
+        self.model
+            .through
+            .map_or(0.0, |i| self.parts[i].current(sol))
     }
     fn lamp_currents(&self, sol: &SolutionView) -> Vec<f64> {
         self.parts[..self.model.lamps]

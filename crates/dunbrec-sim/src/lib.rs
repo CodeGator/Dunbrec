@@ -32,6 +32,7 @@ pub mod error;
 pub mod linalg;
 pub mod macromodel;
 pub mod mcu;
+pub mod microphone;
 mod newton;
 pub mod semiconductor;
 pub mod stamp;
@@ -53,6 +54,8 @@ pub use transient::{
 #[cfg(test)]
 mod ac_tests;
 #[cfg(test)]
+mod audio_ic_tests;
+#[cfg(test)]
 mod digital_tests;
 #[cfg(test)]
 mod ic_tests;
@@ -62,6 +65,8 @@ mod mcu_tests;
 mod nonlinear_tests;
 #[cfg(test)]
 mod parts_tests;
+#[cfg(test)]
+mod regulator_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

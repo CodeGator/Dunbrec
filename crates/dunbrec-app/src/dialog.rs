@@ -106,12 +106,23 @@ impl Dialog<'_> {
     /// Draw the dialog with `body` between the title and the buttons.
     /// Returns the index of the button pressed this frame.
     pub fn show(&self, ctx: &Context, body: impl FnOnce(&mut Ui)) -> Option<usize> {
+        self.show_wide(ctx, WIDTH, body)
+    }
+
+    /// [`show`](Self::show) for a dialog `width` points wide, one with more
+    /// to choose from than a question has.
+    pub fn show_wide(
+        &self,
+        ctx: &Context,
+        width: f32,
+        body: impl FnOnce(&mut Ui),
+    ) -> Option<usize> {
         let mut answer = None;
         let frame = Frame::popup(&ctx.style()).inner_margin(Margin::same(20));
         egui::Modal::new(Id::new(self.id))
             .frame(frame)
             .show(ctx, |ui| {
-                ui.set_width(WIDTH);
+                ui.set_width(width);
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                     ui.painter()

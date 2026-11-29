@@ -2141,7 +2141,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
         choose_in_file_menu(&mut f, item);
         assert!(!f.rig.app.asking() && !f.rig.app.circuit_open, "{item}");
     }
-    choose_in_file_menu(&mut f, "Open example ⏵");
+    choose_in_file_menu(&mut f, "Open example…");
     assert!(!shows(&f, examples()[0].name), "{:?}", f.rig.seen);
     choose_in_file_menu(&mut f, "Settings…");
     assert!(f.rig.app.settings_dialog.open);
@@ -2544,4 +2544,202 @@ fn a_new_project_is_made_from_its_message_box() {
 #[test]
 fn the_j_key_is_listed_in_the_shortcuts() {
     assert!(SHORTCUTS.iter().any(|(key, _)| *key == "J"));
+}
+
+#[test]
+fn an_example_is_chosen_by_category_from_the_file_menu() {
+    let mut f = fixture("examples");
+    f.rig.click("File");
+    f.rig.click("Open example…");
+    assert!(f.rig.app.examples_window.is_some() && f.rig.app.asking());
+    // It fits the window it is in.
+    f.rig.settle();
+    let button = f.rig.seen.iter().find(|(text, _)| text == "Open");
+    let bottom = button.expect("the Open button").1.bottom();
+    assert!(bottom < 800.0, "{bottom}");
+    // The first category is listed to begin with.
+    assert!(shows_part(&f, "Voltage divider"), "{:?}", f.rig.seen);
+    assert!(!shows_part(&f, "Zener regulator"), "{:?}", f.rig.seen);
+    f.rig.click("Power supplies");
+    assert!(!shows_part(&f, "Voltage divider"), "{:?}", f.rig.seen);
+    f.rig.click("A zener holds 4.7 V from a 12 V supply");
+    // Choosing is not opening.
+    assert!(f.rig.app.examples_window.is_some());
+    f.rig.click("Open");
+    assert!(f.rig.app.examples_window.is_none());
+    assert_eq!(f.rig.active_name(), "Zener regulator");
+    f.not_now();
+
+    // It opens again where it was left, and a double click opens at once.
+    f.rig.click("File");
+    f.rig.click("Open example…");
+    assert!(shows_part(&f, "Half-wave rectifier"), "{:?}", f.rig.seen);
+    let entry = f
+        .rig
+        .seen
+        .iter()
+        .find(|(text, _)| text.starts_with("Half-wave rectifier\n"))
+        .map(|(text, _)| text.clone())
+        .expect("the rectifier");
+    double_click(&mut f.rig, &entry);
+    assert!(f.rig.app.examples_window.is_none());
+    assert_eq!(f.rig.active_name(), "Half-wave rectifier");
+    f.not_now();
+
+    // Cancel opens nothing.
+    let open = f.rig.open_names().len();
+    f.rig.click("File");
+    f.rig.click("Open example…");
+    f.rig.click("Cancel");
+    assert!(f.rig.app.examples_window.is_none());
+    assert_eq!(f.rig.open_names().len(), open);
+}
+
+/// Whether anything shown holds `text`.
+fn shows_part(f: &Fixture, text: &str) -> bool {
+    f.rig.seen.iter().any(|(seen, _)| seen.contains(text))
+}
+
+#[test]
+fn a_running_speaker_shows_the_power_reaching_it() {
+    let mut f = fixture("speaker-power");
+    let index = examples()
+        .iter()
+        .position(|e| e.name == "LM386 speaker amplifier")
+        .unwrap();
+    f.rig.app.request(Pending::Example(index));
+    f.rig.settle();
+    f.not_now();
+    assert!(f.rig.app.speaker_powers().is_empty(), "stopped");
+    f.rig.app.run_pressed(false);
+    let started = std::time::Instant::now();
+    // 2 V peak into 8 ohms: about a quarter of a watt, once a few cycles
+    // have passed.
+    let near = |p: &f64| (0.18..0.32).contains(p);
+    while !f.rig.app.speaker_powers().values().any(near) {
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "{:?} {:?}",
+            f.rig.app.speaker_powers(),
+            f.rig.app.live_error
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        f.rig.frame(vec![]);
+    }
+}
+
+#[test]
+fn updates_are_checked_for_from_the_help_menu_even_with_no_project() {
+    let mut f = fixture("updates");
+    let (url, server) = crate::updates::stand_in("200 OK", r#"{"tag_name":"v999.0.0"}"#);
+    f.rig.app.update_source = url;
+    f.rig.app.close_project();
+    f.rig.settle();
+    assert!(f.rig.app.project.is_none());
+    // Nothing is asked until the item is chosen.
+    assert!(f.rig.app.update_check.is_none() && !server.is_finished());
+    f.rig.click("Help");
+    f.rig.click("Check for updates…");
+    assert!(f.rig.app.asking());
+    let started = std::time::Instant::now();
+    while f.rig.app.update_check.as_ref().is_some_and(|c| c.asking()) {
+        assert!(started.elapsed().as_secs() < 30, "no answer");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        f.rig.frame(vec![]);
+    }
+    server.join().unwrap();
+    f.rig.settle();
+    assert!(
+        shows_part(&f, "Dunbrec 999.0.0 has been released"),
+        "{:?}",
+        f.rig.seen
+    );
+    f.rig.click("Not now");
+    assert!(f.rig.app.update_check.is_none() && !f.rig.app.asking());
+}
+
+#[test]
+fn the_about_box_lists_the_contributors() {
+    let mut f = fixture("about");
+    f.rig.click("Help");
+    f.rig.click("About Dunbrec");
+    assert!(shows_part(&f, "2026 by CodeGator."), "{:?}", f.rig.seen);
+    for gone in ["All rights reserved", "Free software:"] {
+        assert!(!shows_part(&f, gone), "{gone}");
+    }
+    f.rig.app.about.tab = 1;
+    f.rig.settle();
+    for shown in ["PEOPLE  (1)", "@martycook", "AI MODELS", "Claude Opus 5.5"] {
+        assert!(shows_part(&f, shown), "{shown}: {:?}", f.rig.seen);
+    }
+}
+
+#[test]
+fn the_help_menu_leads_to_the_user_guide() {
+    let mut f = fixture("guide");
+    f.rig.click("Help");
+    // About first, then the guide and the keys; checking for updates is by
+    // itself at the bottom.
+    let order = [
+        "About Dunbrec",
+        "User guide   F1",
+        "Keyboard shortcuts",
+        "Check for updates…",
+    ];
+    let boxes: Vec<egui::Rect> = order
+        .iter()
+        .map(|label| {
+            let found = f.rig.seen.iter().find(|(text, _)| text == label);
+            found
+                .unwrap_or_else(|| panic!("{label}: {:?}", f.rig.seen))
+                .1
+        })
+        .collect();
+    assert!(
+        boxes.windows(2).all(|w| w[0].bottom() <= w[1].top()),
+        "{boxes:?}"
+    );
+    // The separator makes more room above the last than between the others.
+    let gap = |i: usize| boxes[i + 1].top() - boxes[i].bottom();
+    assert!(gap(2) > gap(0) + 3.0, "{boxes:?}");
+
+    f.rig.click("User guide   F1");
+    f.rig.settle();
+    assert!(
+        f.rig.app.guide.open && !f.rig.app.asking(),
+        "it is not a question"
+    );
+    assert!(shows_part(&f, "Getting started"), "{:?}", f.rig.seen);
+    f.rig.click("Instruments");
+    assert!(f.rig.app.guide.open);
+}
+
+#[test]
+fn f1_opens_the_user_guide_with_or_without_a_project() {
+    let mut f = fixture("f1");
+    let press = |rig: &mut Rig| {
+        rig.frame(vec![egui::Event::Key {
+            key: egui::Key::F1,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        rig.settle();
+    };
+    assert!(!f.rig.app.guide.open);
+    press(&mut f.rig);
+    assert!(f.rig.app.guide.open);
+    assert!(shows_part(&f, "Getting started"), "{:?}", f.rig.seen);
+    // Pressed again it stays open.
+    press(&mut f.rig);
+    assert!(f.rig.app.guide.open);
+
+    f.rig.app.guide.open = false;
+    f.rig.app.close_project();
+    f.rig.settle();
+    assert!(f.rig.app.project.is_none());
+    press(&mut f.rig);
+    assert!(f.rig.app.guide.open);
+    assert!(shows_part(&f, "Getting started"), "{:?}", f.rig.seen);
 }

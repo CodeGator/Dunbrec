@@ -203,6 +203,14 @@ fn write_netlist(
                 }
                 None => format!("* {d}: no SPICE model for op-amp '{part}'"),
             },
+            K::Lm386 | K::Lm7805 | K::Lm317 => {
+                let (name, text) =
+                    dunbrec_core::schematic::chip_subckt(&e.kind).expect("a chip with a model");
+                if !subckts.contains(&text) {
+                    subckts.push(text);
+                }
+                format!("{} {} {name}", element_name('X', d), n.join(" "))
+            }
             K::Resistor { resistance } => {
                 format!(
                     "{} {} {} {}",
@@ -273,6 +281,34 @@ fn write_netlist(
                     }
                 }
                 text
+            }
+            // SPICE has no microphone: its current is written as a source,
+            // which does not fall away when starved of voltage.
+            K::Microphone {
+                amplitude,
+                frequency,
+            } => format!(
+                "* {d}: a microphone, written as the current it draws when powered\n{} {} {} SIN({} {} {})",
+                element_name('I', d),
+                n[0],
+                n[1],
+                num(dunbrec_core::MICROPHONE_CURRENT),
+                num(*amplitude),
+                num(*frequency)
+            ),
+            // A loudspeaker is written as its coil's resistance and
+            // inductance.
+            K::Speaker { impedance } => {
+                let inner = unused_net(netlist, format!("{}_x", sanitize(d)));
+                format!(
+                    "{} {} {inner} {}\n{} {inner} {} {}",
+                    element_name('R', d),
+                    n[0],
+                    num(*impedance),
+                    element_name('L', d),
+                    n[1],
+                    num(impedance * dunbrec_core::SPEAKER_COIL)
+                )
             }
             K::VoltageSource { waveform: w } => {
                 format!("{} {} {} {}", element_name('V', d), n[0], n[1], waveform(w))
@@ -605,6 +641,145 @@ mod tests {
         );
         assert_eq!(text.matches(".subckt UA741 1 2 3 4 5").count(), 1, "{text}");
         assert!(text.contains(".ends UA741"));
+    }
+
+    /// A schematic of parts joined by the names of their pins' nets.
+    fn bench(parts: Vec<(K, Vec<&str>)>) -> Schematic {
+        let mut s = Schematic::new();
+        for (i, (kind, nets)) in parts.into_iter().enumerate() {
+            let at = Point::new(0, 30 * i as i32);
+            let id = s.add_component(kind, at);
+            let pins: Vec<Point> = s
+                .component(id)
+                .unwrap()
+                .pin_positions()
+                .map(|(_, p)| p)
+                .collect();
+            assert_eq!(pins.len(), nets.len());
+            for (name, p) in nets.into_iter().zip(pins) {
+                s.add_label(name, p);
+            }
+        }
+        // Net "gnd" is ground.
+        s.add_component(K::Ground, Point::new(40, 0));
+        s.add_label("gnd", Point::new(40, 0));
+        s
+    }
+
+    /// The DC voltage of net `out`, and its AC gain from V1 at each frequency.
+    fn measured(s: &Schematic, frequencies: &[f64]) -> (f64, Vec<f64>) {
+        let netlist = build_netlist(s);
+        let circuit = dunbrec_sim::Circuit::from_netlist(&netlist, &s.models).unwrap();
+        let op = dunbrec_sim::operating_point(&circuit).unwrap();
+        let ac = dunbrec_sim::ac_analysis(&netlist, &s.models, "V1", frequencies).unwrap();
+        let out = ac.node("out").unwrap();
+        (
+            op.voltage_by_name("out").unwrap(),
+            (0..frequencies.len())
+                .map(|i| ac.voltages[i][out.0].norm())
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn exported_chips_behave_as_the_built_in_ones() {
+        use dunbrec_core::Waveform;
+        let source = |volts| K::VoltageSource {
+            waveform: Waveform::Dc(volts),
+        };
+        let r = |resistance| K::Resistor { resistance };
+        let amplifier = |part: &str| {
+            bench(vec![
+                (source(0.1), vec!["in", "gnd"]),
+                (source(15.0), vec!["vp", "gnd"]),
+                (source(15.0), vec!["gnd", "vn"]),
+                (r(1e3), vec!["in", "inv"]),
+                (r(10e3), vec!["inv", "out"]),
+                (r(600.0), vec!["out", "gnd"]),
+                (
+                    K::OpAmp { part: part.into() },
+                    vec!["gnd", "inv", "vp", "vn", "out"],
+                ),
+            ])
+        };
+        let power = bench(vec![
+            (source(0.05), vec!["in", "gnd"]),
+            (source(9.0), vec!["vs", "gnd"]),
+            (
+                K::Lm386,
+                vec!["g1", "gnd", "in", "gnd", "out", "vs", "byp", "g8"],
+            ),
+            (
+                K::Capacitor {
+                    capacitance: 10e-6,
+                    initial_voltage: None,
+                },
+                vec!["g1", "g8"],
+            ),
+            (r(1e3), vec!["out", "gnd"]),
+        ]);
+        // The supply is V1, so that its ripple is what is measured.
+        let fixed = bench(vec![
+            (source(9.0), vec!["in", "gnd"]),
+            (K::Lm7805, vec!["in", "gnd", "out"]),
+            (r(100.0), vec!["out", "gnd"]),
+        ]);
+        let adjustable = bench(vec![
+            (source(12.0), vec!["in", "gnd"]),
+            (K::Lm317, vec!["adj", "out", "in"]),
+            (r(240.0), vec!["out", "adj"]),
+            (r(720.0), vec!["adj", "gnd"]),
+            (r(100.0), vec!["out", "gnd"]),
+        ]);
+        for (name, original) in [
+            ("TL072", amplifier("TL072")),
+            ("NE5532", amplifier("NE5532")),
+            ("LM386", power),
+            ("LM7805", fixed),
+            ("LM317", adjustable),
+        ] {
+            let text = export(&original, name, &[]).unwrap();
+            assert!(text.contains(&format!(".subckt {name} ")), "{text}");
+            // The importer wants a subcircuit before its use: move it up.
+            let from = text.find(".subckt").unwrap();
+            let ends = format!(".ends {name}\n");
+            let to = text.find(&ends).unwrap() + ends.len();
+            let (title, rest) = text[..from].split_once('\n').unwrap();
+            let moved = format!("{title}\n{}{rest}{}", &text[from..to], &text[to..]);
+            let back = import(&moved).unwrap();
+            assert!(back.warnings.is_empty(), "{name}: {:?}", back.warnings);
+            let frequencies = [1e3, 1e5, 1e6];
+            let (volts, gain) = measured(&original, &frequencies);
+            let (volts_back, gain_back) = measured(&back.to_schematic(), &frequencies);
+            assert!(
+                (volts - volts_back).abs() < 1e-3,
+                "{name}: {volts} and {volts_back}"
+            );
+            for (a, b) in gain.iter().zip(&gain_back) {
+                assert!((a - b).abs() < 1e-3 * a, "{name}: {gain:?} {gain_back:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_microphone_is_written_as_a_current_source() {
+        let kind = K::Microphone {
+            amplitude: 10e-6,
+            frequency: 1e3,
+        };
+        let text = export(&lone_part(kind, &["a", "b"]), "mic", &[]).unwrap();
+        assert!(text.contains("IMK1 0 b SIN(4e-4 1e-5 1e3)\n"), "{text}");
+        assert_eq!(import(&text).unwrap().parts.len(), 1);
+    }
+
+    #[test]
+    fn a_speaker_is_written_as_its_coil() {
+        let kind = K::Speaker { impedance: 8.0 };
+        let text = export(&lone_part(kind, &["a", "b"]), "speaker", &[]).unwrap();
+        // The first pin's net is the helper's ground.
+        assert!(text.contains("RLS1 0 LS1_x 8e0\n"), "{text}");
+        assert!(text.contains("LS1 LS1_x b 2e-4\n"), "{text}");
+        assert_eq!(import(&text).unwrap().parts.len(), 2);
     }
 
     #[test]

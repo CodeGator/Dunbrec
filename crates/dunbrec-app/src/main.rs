@@ -21,9 +21,11 @@ mod dock;
 mod document;
 mod edits;
 mod examples;
+mod examples_ui;
 mod fence;
 mod float;
 mod fonts;
+mod guide;
 mod instruments_ui;
 mod leds;
 mod library;
@@ -41,7 +43,9 @@ mod properties;
 mod serial_ui;
 mod settings;
 mod settings_ui;
+mod speakers;
 mod symbols;
+mod updates;
 
 use std::path::PathBuf;
 

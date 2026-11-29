@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–16, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–19, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -52,8 +52,17 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   cycle-exact. Sync points that are not pin changes do not reset integration (`kink = false`).
 - **Integrated circuits** (`macromodel.rs`): a `MacroModel` is a small netlist, run by a
   `Composite` device with internal nodes `U1#<net>`; device indices still match netlist elements.
-  - The 741 is the Boyle macromodel. Keep it in step with `dunbrec_core::opamp_subckt`, which
-    SPICE export writes. A new op-amp needs a macromodel, an `OPAMP_PARTS` entry and a subcircuit.
+  - The 741 is the published Boyle macromodel, written twice: keep `macromodel::ua741` in step
+    with its text in `dunbrec_core::opamp_subckt`, which SPICE export writes.
+  - The TL072, NE5532, LM386, 7805 and LM317 are defined once, in `dunbrec_core::chips`: the
+    simulator and the exported subcircuit both come from it. They are our own, from data sheet
+    figures; don't paste in a maker's model file. A new op-amp needs its figures there and entries in
+    `OPAMP_PARTS`, `opamp_subckt` and the properties help. `audio_ic_tests.rs` checks them.
+  - One `OpAmp` part is one amplifier, also of a dual chip.
+  - The regulators have no thermal shutdown. In their tests don't name a net `gnd`: it is
+    ground.
+  - The NE5532 has diodes across its inputs: a stiff source stepping a follower drives straight
+    through them. The LM386's bypass capacitor takes about 0.3 s to settle at 10 µF.
   - The 555's analog half is a composite; its comparators and latch are a digital part
     (`timer555_logic`). `ic_tests.rs` checks data-sheet behaviour.
 - **Live edits** go through `Transient::update_element`; `Ok(false)` means a restart is needed.
@@ -138,6 +147,36 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   account email, Windows version, folder and date to requests. A result with `is_error` is a
   failure whatever its `subtype` says.
 
+## Speakers
+
+- A speaker is a composite of a resistor and its coil's inductance, which reports the resistor's
+  current as its own (`MacroModel::through`). `speakers.rs` averages its power for the canvas.
+- It makes no sound. Live sound needs a faster solver first: dense LU is 70 to 90 % of a step,
+  about 4 µs a solve at 38 unknowns and 84 µs at 169, three or more solves a step. At steps of
+  1/22050 s one op-amp ran at 1.8 times real time, two at 0.5, four at 0.14, a clipping LM386
+  at 0.65. Skipping zeros gained only about 10 %; reusing a sparse elimination order is untried.
+
+## Microphone
+
+- A device of its own (`microphone.rs`): a current that falls away below about a volt. SPICE
+  export writes only a sine current source.
+
+## User guide
+
+- `guide.rs` holds the text; its last section is made from `SHORTCUTS`, and its pictures are the
+  README's, built in. A new palette group must be named in the Parts section (tested).
+
+## Updates
+
+- `updates.rs` asks GitHub's latest-release address, sending only the name "Dunbrec", and builds
+  the page to open from the version's numbers. Releases must keep tags of the form `v1.2.3`.
+- Tests never reach GitHub: set `update_source` to `updates::stand_in`.
+
+## Examples
+
+- Each has a category and a line saying what it shows (`examples_ui.rs` lists them). Add new
+  ones at the end of `examples()`: `--example N` counts in that order.
+
 ## LED displays
 
 - `ComponentKind::led_segments` drives checks, SPICE export, drawing and `LedMeter`, which averages
@@ -163,25 +202,3 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - Screenshots come from a temporary patch that sets a scene and sends
   `ViewportCommand::Screenshot`: give it a project, drop input, retitle the window, use a release
   build and separate settings, and hide file paths. Restore the files afterwards.
-
-## Roadmap
-
-1. Foundations: data model, units, netlister, `.dbr` save/load ✅
-2. Linear DC solver (MNA) ✅
-3. Scheduler + transient analysis ✅
-4. Nonlinear devices with junction capacitances and transit times ✅ (ngspice cross-check still to do)
-5. Schematic editor ✅
-6. Live simulation + instruments ✅
-7. SPICE / KiCad import, SPICE export ✅
-8. DC sweep, AC analysis, Bode plotter, curve tracer, function generator ✅
-9. Polish: parts library, examples, copy/paste, settings, icon, installer ✅
-10. Digital logic: gates, flip-flops, counters, clocks, logic analyser ✅
-11. Microcontrollers: ATmega328P emulation, `.hex` firmware, GPIO/timers/PWM/ADC/serial ✅
-12. Integrated circuits: composite parts, 741 op-amp (Boyle macromodel), 555 timer ✅
-13. Dockable, draggable panels (egui_dock) with a remembered layout ✅
-14. 0.4.0: Settings, the assistant (Ollama or Claude) with approved edits, pop-out instruments,
-    text size, message boxes for every question, Code panel tabs, tidier project behaviour ✅
-15. 0.5.0: a Projects screen, several circuits open at once with their source files, build and
-    run that save first, easier schematic editing, larger menus and toolbar, coloured sketches ✅
-16. 0.6.0: LED displays, program files that are always visible, safer saving and file access,
-    Claude Code, wired imports, a New project box ✅

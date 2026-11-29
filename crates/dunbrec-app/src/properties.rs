@@ -335,18 +335,7 @@ impl Properties {
                                 }
                             });
                         ui.end_row();
-                        ui.label("");
-                        ui.label(
-                            egui::RichText::new(
-                                "Boyle macromodel: input transistors, 1 MHz gain-bandwidth, \
-                                 0.5 V/µs slew rate, output current limit, and an output \
-                                 that stops about 1–2 V short of the supplies. Connect V+ \
-                                 and V− to a supply (e.g. ±15 V).",
-                            )
-                            .small()
-                            .weak(),
-                        );
-                        ui.end_row();
+                        help_row(ui, &opamp_help(part));
                         *part != before
                     }
                     ComponentKind::Cd4066 { r_on } => {
@@ -366,6 +355,75 @@ impl Properties {
                         );
                         ui.end_row();
                         changed
+                    }
+                    ComponentKind::Microphone {
+                        amplitude,
+                        frequency,
+                    } => {
+                        let mut changed = self.value(ui, id, "Frequency", "Hz", frequency);
+                        changed |= self.value(ui, id, "Signal", "A", amplitude);
+                        help_row(
+                            ui,
+                            "Power it through a resistor, usually 2.2 kΩ from 3 to 10 V from \
+                             + to the supply, with − to ground, and take the sound from + \
+                             through a capacitor. It draws about 0.4 mA. The sound it hears is \
+                             a sine wave: Signal is the peak change in its current, and 10 µA \
+                             gives 22 mV peak across 2.2 kΩ. Set it to 0 for silence.",
+                        );
+                        changed
+                    }
+                    ComponentKind::Speaker { impedance } => {
+                        ui.label("Impedance");
+                        let before = *impedance;
+                        egui::ComboBox::from_id_salt(("speaker", id))
+                            .selected_text(format_value(*impedance, "Ω"))
+                            .show_ui(ui, |ui| {
+                                for z in dunbrec_core::SPEAKER_IMPEDANCES {
+                                    ui.selectable_value(impedance, z, format_value(z, "Ω"));
+                                }
+                            });
+                        ui.end_row();
+                        help_row(
+                            ui,
+                            "A loudspeaker: its resistance and its coil's small \
+                                 inductance. While the circuit runs, the power reaching it is \
+                                 shown beside it. A real one should not carry a steady \
+                                 voltage: couple it through a capacitor where there is one.",
+                        );
+                        *impedance != before
+                    }
+                    ComponentKind::Lm7805 => {
+                        help_row(
+                            ui,
+                            "7805: holds OUT at 5 V above GND, up to about 1.5 A. IN must \
+                             be about 2 V higher than that, 7 to 35 V. The current is \
+                             limited, to less when much voltage stands across the chip. Heat \
+                             is not simulated. Add 330 nF at IN and 100 nF at OUT.",
+                        );
+                        false
+                    }
+                    ComponentKind::Lm317 => {
+                        help_row(
+                            ui,
+                            "LM317: holds OUT at 1.25 V above ADJ. With R1 from OUT to ADJ \
+                             and R2 from ADJ to ground, the output is 1.25 V × (1 + R2 / R1) \
+                             plus 50 µA × R2; R1 is usually 240 Ω, which also draws the 4 mA \
+                             the chip needs to regulate. IN must be about 2 V above OUT. \
+                             Heat is not simulated.",
+                        );
+                        false
+                    }
+                    ComponentKind::Lm386 => {
+                        help_row(
+                            ui,
+                            "LM386 audio power amplifier, 4–12 V, one supply. The gain is \
+                                 20; 10 µF between pins G1 and G8 raises it to 200, and a \
+                                 resistor in series with it sets a gain between. The output \
+                                 rests at half the supply, so couple the speaker through a \
+                                 capacitor (e.g. 220 µF). Inputs are taken from ground. A \
+                                 capacitor from BYP to ground keeps supply noise out.",
+                        );
+                        false
                     }
                     ComponentKind::Timer555 => {
                         ui.label("");
@@ -1002,8 +1060,45 @@ pub fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Mcu { .. } => "Microcontroller (ATmega328P)",
         ComponentKind::OpAmp { .. } => "Operational amplifier",
         ComponentKind::Timer555 => "555 timer",
+        ComponentKind::Lm386 => "Audio power amplifier",
+        ComponentKind::Lm7805 | ComponentKind::Lm317 => "Voltage regulator",
+        ComponentKind::Speaker { .. } => "Loudspeaker",
+        ComponentKind::Microphone { .. } => "Electret microphone",
         ComponentKind::Cd4066 { .. } => "CD4066 analog switch",
     }
+}
+
+/// A description under a part's fields, wrapped to the width of a control.
+fn help_row(ui: &mut Ui, text: &str) {
+    ui.label("");
+    ui.vertical(|ui| {
+        ui.set_max_width(CONTROL_WIDTH);
+        ui.add(egui::Label::new(RichText::new(text).small().weak()).wrap());
+    });
+    ui.end_row();
+}
+
+/// What the properties panel says about an op-amp.
+fn opamp_help(part: &str) -> String {
+    let about = match part {
+        "TL072" => {
+            "One amplifier of a TL072: FET inputs that draw next to no current, \
+             3 MHz gain-bandwidth and 13 V/µs slew rate. Good for audio preamplifiers \
+             and tone controls. The output stops about 1.5 V short of the supplies."
+        }
+        "NE5532" => {
+            "One amplifier of an NE5532: a low-noise audio part, 10 MHz gain-bandwidth \
+             and 9 V/µs slew rate, able to drive 600 Ω. It draws about 200 nA at each \
+             input, which diodes hold within 0.6 V of each other. The output stops \
+             about 2 V short of the supplies. Noise itself is not simulated."
+        }
+        _ => {
+            "Boyle macromodel: input transistors, 1 MHz gain-bandwidth, 0.5 V/µs slew \
+             rate, output current limit, and an output that stops about 1–2 V short of \
+             the supplies."
+        }
+    };
+    format!("{about} Connect V+ and V− to a supply (e.g. ±15 V).")
 }
 
 /// What to know about a transformer whose whole secondary has the inductance

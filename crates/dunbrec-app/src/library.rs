@@ -315,11 +315,53 @@ pub fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "Speaker",
+            group: "Sound",
+            make: || ComponentKind::Speaker { impedance: 8.0 },
+        },
+        PaletteEntry {
+            name: "Microphone (electret)",
+            group: "Sound",
+            make: || ComponentKind::Microphone {
+                amplitude: 10e-6,
+                frequency: 1e3,
+            },
+        },
+        PaletteEntry {
             name: "741 op-amp",
             group: "Linear",
             make: || ComponentKind::OpAmp {
                 part: "uA741".into(),
             },
+        },
+        PaletteEntry {
+            name: "TL072 op-amp",
+            group: "Linear",
+            make: || ComponentKind::OpAmp {
+                part: "TL072".into(),
+            },
+        },
+        PaletteEntry {
+            name: "NE5532 op-amp",
+            group: "Linear",
+            make: || ComponentKind::OpAmp {
+                part: "NE5532".into(),
+            },
+        },
+        PaletteEntry {
+            name: "LM386 audio amplifier",
+            group: "Linear",
+            make: || ComponentKind::Lm386,
+        },
+        PaletteEntry {
+            name: "7805 regulator (5 V)",
+            group: "Linear",
+            make: || ComponentKind::Lm7805,
+        },
+        PaletteEntry {
+            name: "LM317 adjustable regulator",
+            group: "Linear",
+            make: || ComponentKind::Lm317,
         },
         PaletteEntry {
             name: "555 timer",
