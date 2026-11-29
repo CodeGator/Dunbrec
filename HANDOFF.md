@@ -8,10 +8,10 @@ quotes; git has those.
 
 ## Status (2026-11-29)
 
-- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`, committed locally and not
-  pushed.
+- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`.
 - **Done in 0.7.0:** transformers (plain and centre-tapped) with a power supply example, the
-  question that saves new circuits into the project, and the menu bar on the Projects screen.
+  question that saves new circuits into the project, the menu bar on the Projects screen, and a
+  release workflow rewritten from Adua's, to remove copied material (no release made with it yet).
 - **Next:** more parts; which one is not chosen.
 - **Not yet tried by the user:** that menu bar, formatted assistant answers, the new conversation
   on changing model, the bar display's bolder look, and several chains on neighbouring chip pins.
