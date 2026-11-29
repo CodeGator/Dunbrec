@@ -6,19 +6,21 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-11-28)
+## Status (2026-11-29)
 
-- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`; only the version is raised
-  so far, and nothing is planned for it yet.
-- **Not yet tried by the user:** formatted assistant answers, the new conversation on changing
-  model, the bar display's bolder look, and several chains on neighbouring chip pins.
-- 631 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- **0.6.0** is released and published. **0.7.0** is on branch `0.7.0`: more parts. Done so far:
+  transformers (plain and centre-tapped) with a power supply example, the question that saves new
+  circuits into the project, and the menu bar on the Projects screen.
+- **Not yet tried by the user:** that menu bar, formatted assistant answers, the new conversation
+  on changing model, the bar display's bolder look, and several chains on neighbouring chip pins.
+  Transformers have had only a first try.
+- All tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–15
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–16
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -46,6 +48,8 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and
+  Help live and the other headings greyed; add no buttons to that screen for what a menu does.
 - Instruments never dock. Popped-out window positions are not remembered, on purpose.
 - No close-all buttons on tab bars. No "New folder" or File > New submenu; program files are made
   from a chip's properties.
@@ -53,6 +57,8 @@ cargo fmt --all
 - Dropping a part keeps the Place tool. Releasing Ctrl drops an unfinished wire.
 - Build and Run save first.
 - A new project gets a folder of its own unless the user unticks it.
+- A circuit or source file new to a project asks to be saved into it at once ("Save" or
+  "Not now"), instead of waiting for a manual save.
 - Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept.
 
 **Files**
@@ -72,6 +78,10 @@ cargo fmt --all
   Claude.ai credentials, no sign-in method blocked (never `--bare`), no Anthropic names or logos
   as our own.
 
+**Parts**
+
+- Transformers are two coupled coils: no saturating core, no ideal version.
+
 **Displays**
 
 - LEDs are electrically real. No 14 or 16 segment display (don't propose it).
@@ -83,7 +93,7 @@ cargo fmt --all
    error for transients), including the exported 741. Needs ngspice installed.
 2. **Real Arduino firmware tests** do not cover `attachInterrupt` and `Timer1` interrupts,
    `tone()`, `pulseIn` or `shiftOut`.
-3. **Assistant:** displays, chips and three-pin parts are added on labels only; no rewiring; it
+3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only; no rewiring; it
    cannot create a program file, and replacing one can overwrite a file of that name; no logic
    analyser data in its context. Local models are weak at explaining circuits (untried idea: give
    them each net with everything on it).

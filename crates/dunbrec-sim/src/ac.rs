@@ -158,12 +158,20 @@ impl AcStamper<'_> {
     }
 
     pub fn branch_incidence(&mut self, p: NodeId, n: NodeId, k: BranchId) {
+        self.branch_kcl(p, n, k);
+        let one = C64::new(1.0, 0.0);
+        let (rp, rn, rk) = (self.node(p), self.node(n), Some(self.branch(k)));
+        self.add(rk, rp, one);
+        self.add(rk, rn, -one);
+    }
+
+    /// Only the KCL part of [`branch_incidence`](Self::branch_incidence):
+    /// the caller writes the whole branch equation itself.
+    pub fn branch_kcl(&mut self, p: NodeId, n: NodeId, k: BranchId) {
         let one = C64::new(1.0, 0.0);
         let (rp, rn, rk) = (self.node(p), self.node(n), Some(self.branch(k)));
         self.add(rp, rk, one);
         self.add(rn, rk, -one);
-        self.add(rk, rp, one);
-        self.add(rk, rn, -one);
     }
 
     pub fn voltage_source(&mut self, p: NodeId, n: NodeId, k: BranchId, v: C64) {

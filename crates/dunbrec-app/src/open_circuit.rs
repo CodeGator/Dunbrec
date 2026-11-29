@@ -44,6 +44,15 @@ fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .expect("some number is free")
 }
 
+/// Something not yet in the project that the user has not been asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unasked {
+    /// The circuit was asked about before; only the files are new.
+    pub again: bool,
+    /// The source files to name in the question.
+    pub files: Vec<String>,
+}
+
 /// A tab in a circuit's own row.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DocTab {
@@ -140,6 +149,9 @@ pub struct OpenCircuit {
     pub hidden: BTreeSet<String>,
     /// Source files that exist only here: saving gives them names no file has.
     unwritten: BTreeSet<String>,
+    /// While there is no file: the source files the circuit had when the user
+    /// was asked to save it. `None` until asked.
+    asked: Option<BTreeSet<String>>,
     /// The files the chips ran when last looked at, and the document
     /// generation then: a file that is new among them is checked.
     pub checked: (u64, BTreeSet<PathBuf>),
@@ -179,6 +191,7 @@ impl OpenCircuit {
             tabs: DockState::new(vec![DocTab::Schematic]),
             hidden: BTreeSet::new(),
             unwritten: BTreeSet::new(),
+            asked: None,
             checked: Default::default(),
             tools: Tools::default(),
             dc: None,
@@ -201,6 +214,33 @@ impl OpenCircuit {
         let mut opened = Self::new(doc);
         opened.program = Some(name);
         Ok(opened)
+    }
+
+    /// What the user has yet to be asked to save into the project: a circuit
+    /// with no file that is new to them, or one given a source file since they
+    /// were asked.
+    pub fn unasked(&self) -> Option<Unasked> {
+        if self.is_program() || self.doc.path().is_some() {
+            return None;
+        }
+        let schematic = self.doc.schematic();
+        let files = schematic
+            .sources
+            .keys()
+            .filter(|name| project::is_file_source(name))
+            .filter(|name| !self.asked.as_ref().is_some_and(|a| a.contains(*name)))
+            .cloned()
+            .collect::<Vec<_>>();
+        let again = self.asked.is_some();
+        // An empty drawing is nothing to keep yet.
+        let nothing = files.is_empty() && (again || schematic.components.is_empty());
+        (!nothing).then_some(Unasked { again, files })
+    }
+
+    /// The user is being asked about the circuit and the source files it has.
+    pub fn mark_asked(&mut self) {
+        let names = self.doc.schematic().sources.keys().cloned();
+        self.asked.get_or_insert_default().extend(names);
     }
 
     /// Whether this is a program file by itself rather than a circuit.
@@ -861,10 +901,16 @@ fn dc_table(s: &Schematic, netlist: &Netlist) -> Result<DcTable, String> {
     Circuit::from_netlist(netlist, &s.models)
         .and_then(|c| operating_point(&c).map(|op| (c, op)))
         .map(|(circuit, op)| {
+            // Less than a picovolt is what rounding leaves of nothing, and
+            // would show as "-0 fV".
+            let volts = |n| match op.voltage(n) {
+                v if v.abs() < 1e-12 => 0.0,
+                v => v,
+            };
             let annotations = node_tag_positions(s, netlist)
                 .into_iter()
                 .map(|place| Annotation {
-                    text: format_value(op.voltage(place.node), "V"),
+                    text: format_value(volts(place.node), "V"),
                     place,
                 })
                 .collect();
@@ -872,7 +918,7 @@ fn dc_table(s: &Schematic, netlist: &Netlist) -> Result<DcTable, String> {
             let voltages = (1..circuit.node_count())
                 .map(NodeId)
                 .filter(|n| !unused.contains(n))
-                .map(|n| (circuit.node_name(n).to_string(), op.voltage(n)))
+                .map(|n| (circuit.node_name(n).to_string(), volts(n)))
                 .filter(|(name, _)| !name.contains('#'))
                 .collect();
             let currents = op.currents().map(|(d, i)| (d.to_string(), i)).collect();
@@ -945,6 +991,17 @@ mod tests {
         add_resistor(&mut c);
         c.refresh_netlist(false);
         assert!(c.dc.is_none());
+    }
+
+    #[test]
+    fn nothing_but_rounding_is_shown_as_no_voltage() {
+        let supply = crate::examples::transformer_supply();
+        let mut c = OpenCircuit::new(Document::new(supply, None));
+        c.run_dc();
+        let outcome = &c.dc.as_ref().unwrap().outcome;
+        let table = outcome.as_ref().expect("solves");
+        assert!(table.annotations.iter().all(|a| a.text == "0 V"));
+        assert!(table.voltages.iter().all(|(_, v)| *v == 0.0));
     }
 
     #[test]

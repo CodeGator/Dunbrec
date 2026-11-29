@@ -211,6 +211,25 @@ fn common_mark(common: CommonPin) -> &'static str {
     }
 }
 
+/// A transformer's winding down the column `x`, its four humps bulging
+/// towards the core in the middle, with leads out to the pins.
+fn winding(prims: &mut Vec<Prim>, x: f32) {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let side = x.signum();
+    for y in [-2.0, 2.0] {
+        prims.push(line(&[(3.0 * side, y), (x, y)]));
+    }
+    // From the top of each hump to the bottom of it, by way of the middle.
+    let (from, to) = match side < 0.0 {
+        true => (-FRAC_PI_2, FRAC_PI_2),
+        false => (PI * 1.5, FRAC_PI_2),
+    };
+    for hump in 0..4 {
+        let y = -1.5 + hump as f32;
+        prims.push(Prim::Line(arc((x, y), 0.5, from, to)));
+    }
+}
+
 fn source_circle(prims: &mut Vec<Prim>) {
     prims.push(Prim::Circle {
         center: pos2(0.0, 0.0),
@@ -358,6 +377,19 @@ pub fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
                 )));
             }
             label = pos2(0.0, -0.9);
+        }
+        ComponentKind::Transformer { centre_tapped, .. } => {
+            for side in [-1.0, 1.0] {
+                winding(&mut p, side);
+                // The core.
+                p.push(line(&[(0.2 * side, -2.0), (0.2 * side, 2.0)]));
+                // The dots that mark the ends in phase.
+                p.push(filled(&dot_points(1.5 * side, -1.45, 0.2)));
+            }
+            if *centre_tapped {
+                p.push(line(&[(3.0, 0.0), (1.0, 0.0)]));
+            }
+            label = pos2(0.0, -2.9);
         }
         ComponentKind::VoltageSource { waveform } => {
             source_circle(&mut p);
@@ -791,6 +823,22 @@ mod tests {
                     entry.name,
                     pin.name
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_transformer_has_its_windings_either_side_of_the_core() {
+        for tapped in [false, true] {
+            let kind = ComponentKind::transformer(tapped);
+            let bounds = local_bounds(&kind);
+            assert_eq!((bounds.left(), bounds.right()), (-3.0, 3.0));
+            // Nothing of a winding reaches into the core.
+            for prim in symbol(&kind).prims {
+                let Prim::Line(points) = prim else { continue };
+                if points.iter().any(|p| p.x.abs() > 0.3) {
+                    assert!(points.iter().all(|p| p.x.abs() > 0.4), "{points:?}");
+                }
             }
         }
     }

@@ -5,7 +5,13 @@ use super::*;
 impl DunbrecApp {
     // ---------------------------------------------------------- UI ---
 
+    /// The menus. With no project open only what makes sense then can be
+    /// chosen: making or opening a project, Settings, Quit and Help.
     pub(super) fn menu_bar(&mut self, ctx: &egui::Context) {
+        let in_project = self.project.is_some();
+        // A circuit given at start waits, unseen, for a project.
+        let circuit_open = in_project && self.circuit_open;
+        let circuit_in_front = in_project && self.circuit_in_front();
         let size = self.settings.bar_size.factor();
         // For the bar and, separately, for each menu that drops from it.
         let style = egui::style::StyleModifier::new(move |style| {
@@ -22,19 +28,33 @@ impl DunbrecApp {
                 .config(menus)
                 .ui(ui, |ui| {
                     ui.menu_button("File", |ui| {
+                        if ui.button("New project…").clicked() {
+                            self.new_project();
+                            ui.close();
+                        }
+                        if ui.button("Open project…").clicked() {
+                            self.pick_and_open_project();
+                            ui.close();
+                        }
+                        ui.separator();
                         if ui
-                            .button("New circuit…   Ctrl+N")
+                            .add_enabled(in_project, egui::Button::new("New circuit…   Ctrl+N"))
                             .on_hover_text("Make a circuit in the project")
                             .clicked()
                         {
                             self.new_circuit();
                             ui.close();
                         }
-                        if ui.button("Open…      Ctrl+O").clicked() {
+                        if ui
+                            .add_enabled(in_project, egui::Button::new("Open…      Ctrl+O"))
+                            .on_hover_text("Open a circuit")
+                            .clicked()
+                        {
                             self.request(Pending::Open);
                             ui.close();
                         }
-                        ui.add_enabled_ui(!self.settings.recent.is_empty(), |ui| {
+                        let recent = in_project && !self.settings.recent.is_empty();
+                        ui.add_enabled_ui(recent, |ui| {
                             ui.menu_button("Open recent", |ui| {
                                 for path in self.settings.recent.clone() {
                                     let name = path.file_name().map_or_else(
@@ -57,17 +77,19 @@ impl DunbrecApp {
                                 }
                             });
                         });
-                        ui.menu_button("Open example", |ui| {
-                            for (i, ex) in examples().iter().enumerate() {
-                                if ui.button(ex.name).clicked() {
-                                    self.request(Pending::Example(i));
-                                    ui.close();
+                        ui.add_enabled_ui(in_project, |ui| {
+                            ui.menu_button("Open example", |ui| {
+                                for (i, ex) in examples().iter().enumerate() {
+                                    if ui.button(ex.name).clicked() {
+                                        self.request(Pending::Example(i));
+                                        ui.close();
+                                    }
                                 }
-                            }
+                            });
                         });
                         ui.separator();
                         if ui
-                            .button("Close project")
+                            .add_enabled(in_project, egui::Button::new("Close project"))
                             .on_hover_text("Go back to the Projects screen")
                             .clicked()
                         {
@@ -75,17 +97,23 @@ impl DunbrecApp {
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Import SPICE netlist…").clicked() {
+                        if ui
+                            .add_enabled(in_project, egui::Button::new("Import SPICE netlist…"))
+                            .clicked()
+                        {
                             self.request(Pending::ImportSpice);
                             ui.close();
                         }
-                        if ui.button("Import KiCad schematic…").clicked() {
+                        if ui
+                            .add_enabled(in_project, egui::Button::new("Import KiCad schematic…"))
+                            .clicked()
+                        {
                             self.request(Pending::ImportKicad);
                             ui.close();
                         }
                         if ui
                             .add_enabled(
-                                self.circuit_in_front(),
+                                circuit_in_front,
                                 egui::Button::new("Export SPICE netlist…"),
                             )
                             .clicked()
@@ -100,7 +128,7 @@ impl DunbrecApp {
                             "Close circuit   Ctrl+W"
                         };
                         if ui
-                            .add_enabled(self.circuit_open, egui::Button::new(close))
+                            .add_enabled(circuit_open, egui::Button::new(close))
                             .on_hover_text("Close the tab in front; the project stays open")
                             .clicked()
                         {
@@ -109,7 +137,7 @@ impl DunbrecApp {
                             ui.close();
                         }
                         if ui
-                            .add_enabled(self.circuit_open, egui::Button::new("Save       Ctrl+S"))
+                            .add_enabled(circuit_open, egui::Button::new("Save       Ctrl+S"))
                             .clicked()
                         {
                             self.save(false);
@@ -117,7 +145,7 @@ impl DunbrecApp {
                         }
                         if ui
                             .add_enabled(
-                                self.circuit_in_front(),
+                                circuit_in_front,
                                 egui::Button::new("Save as…   Ctrl+Shift+S"),
                             )
                             .clicked()
@@ -136,150 +164,156 @@ impl DunbrecApp {
                             ui.close();
                         }
                     });
-                    ui.menu_button("Edit", |ui| {
-                        if !self.circuit_open {
-                            ui.disable();
-                        }
-                        if ui
-                            .add_enabled(
-                                self.active().doc.can_undo(),
-                                egui::Button::new("Undo   Ctrl+Z"),
-                            )
-                            .clicked()
-                        {
-                            self.active_mut().doc.undo();
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(
-                                self.active().doc.can_redo(),
-                                egui::Button::new("Redo   Ctrl+Y"),
-                            )
-                            .clicked()
-                        {
-                            self.active_mut().doc.redo();
-                            ui.close();
-                        }
-                        ui.separator();
-                        let has_selection = !self.active().canvas.selection.is_empty();
-                        if ui
-                            .add_enabled(has_selection, egui::Button::new("Rotate   R"))
-                            .clicked()
-                        {
-                            self.active_mut().transform_selection(false);
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(has_selection, egui::Button::new("Mirror   X"))
-                            .clicked()
-                        {
-                            self.active_mut().transform_selection(true);
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(has_selection, egui::Button::new("Delete   Del"))
-                            .clicked()
-                        {
-                            self.active_mut().delete_selection();
-                            ui.close();
-                        }
-                        ui.separator();
-                        if ui
-                            .add_enabled(has_selection, egui::Button::new("Copy        Ctrl+C"))
-                            .clicked()
-                        {
-                            self.active_mut().copy();
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(
-                                self.circuit_in_front() && self.active().canvas.clipboard.is_some(),
-                                egui::Button::new("Paste       Ctrl+V"),
-                            )
-                            .clicked()
-                        {
-                            self.active_mut().paste();
-                            ui.close();
-                        }
-                        if ui
-                            .add_enabled(has_selection, egui::Button::new("Duplicate   Ctrl+D"))
-                            .clicked()
-                        {
-                            self.active_mut().copy();
-                            self.active_mut().paste();
-                            ui.close();
-                        }
-                    });
-                    ui.menu_button("Simulate", |ui| {
-                        if !self.circuit_in_front() {
-                            ui.disable();
-                        }
-                        ui.checkbox(&mut self.live_dc, "Live DC operating point");
-                        ui.checkbox(&mut self.show_voltages, "Show node voltages on schematic");
-                        if ui.button("Recalculate DC now").clicked() {
-                            self.active_mut().run_dc();
-                            ui.close();
-                        }
-                    });
-                    ui.menu_button("Instruments", |ui| {
-                        if !self.circuit_in_front() {
-                            ui.disable();
-                        }
-                        ui.checkbox(&mut self.bench.show_scope, "📈 Oscilloscope");
-                        ui.checkbox(&mut self.bench.show_meter, "🔢 Multimeter");
-                        ui.checkbox(&mut self.bench.show_logic, "📊 Logic analyser");
-                        ui.checkbox(&mut self.analyses.show_fgen, "〰 Function generator");
-                        ui.checkbox(&mut self.serial.show, "⌨ Serial monitor");
-                        ui.checkbox(&mut self.debugger.show, "🐞 MCU debugger");
-                        ui.separator();
-                        ui.checkbox(
-                            &mut self.analyses.show_bode,
-                            "📉 Bode plotter (AC analysis)",
-                        );
-                        ui.checkbox(&mut self.analyses.show_transfer, "↗ DC transfer (DC sweep)");
-                        ui.checkbox(&mut self.analyses.show_tracer, "〽 Curve tracer");
-                        ui.separator();
-                        if ui
-                            .add_enabled(
-                                crate::float::any_popped(ctx),
-                                egui::Button::new("Dock all instruments"),
-                            )
-                            .on_hover_text(
-                                "Bring every instrument that is in a window of its own back \
-                             inside the main window",
-                            )
-                            .clicked()
-                        {
-                            crate::float::dock_all(ctx);
-                            ui.close();
-                        }
-                    });
-                    ui.menu_button("View", |ui| {
-                        ui.checkbox(&mut self.show_voltages, "Node voltages on the schematic");
-                        ui.separator();
-                        ui.menu_button("Panels", |ui| {
-                            for pane in Pane::SIDE_PANELS {
-                                let mut open = dock::is_open(&self.dock, pane);
-                                if ui.checkbox(&mut open, pane.title()).changed() {
-                                    if open {
-                                        dock::open(&mut self.dock, pane);
-                                    } else {
-                                        dock::close(&mut self.dock, pane);
-                                    }
-                                }
+                    ui.add_enabled_ui(in_project, |ui| {
+                        ui.menu_button("Edit", |ui| {
+                            if !self.circuit_open {
+                                ui.disable();
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.active().doc.can_undo(),
+                                    egui::Button::new("Undo   Ctrl+Z"),
+                                )
+                                .clicked()
+                            {
+                                self.active_mut().doc.undo();
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.active().doc.can_redo(),
+                                    egui::Button::new("Redo   Ctrl+Y"),
+                                )
+                                .clicked()
+                            {
+                                self.active_mut().doc.redo();
+                                ui.close();
+                            }
+                            ui.separator();
+                            let has_selection = !self.active().canvas.selection.is_empty();
+                            if ui
+                                .add_enabled(has_selection, egui::Button::new("Rotate   R"))
+                                .clicked()
+                            {
+                                self.active_mut().transform_selection(false);
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(has_selection, egui::Button::new("Mirror   X"))
+                                .clicked()
+                            {
+                                self.active_mut().transform_selection(true);
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(has_selection, egui::Button::new("Delete   Del"))
+                                .clicked()
+                            {
+                                self.active_mut().delete_selection();
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
+                                .add_enabled(has_selection, egui::Button::new("Copy        Ctrl+C"))
+                                .clicked()
+                            {
+                                self.active_mut().copy();
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.circuit_in_front()
+                                        && self.active().canvas.clipboard.is_some(),
+                                    egui::Button::new("Paste       Ctrl+V"),
+                                )
+                                .clicked()
+                            {
+                                self.active_mut().paste();
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(has_selection, egui::Button::new("Duplicate   Ctrl+D"))
+                                .clicked()
+                            {
+                                self.active_mut().copy();
+                                self.active_mut().paste();
+                                ui.close();
                             }
                         });
-                        if ui
-                            .button("Reset layout")
-                            .on_hover_text("Put every panel back where it started")
-                            .clicked()
-                        {
-                            self.dock = dock::default_layout();
-                            ui.close();
-                        }
-                    });
-                    ui.menu_button("Window", |ui| {
-                        self.window_menu(ui);
+                        ui.menu_button("Simulate", |ui| {
+                            if !self.circuit_in_front() {
+                                ui.disable();
+                            }
+                            ui.checkbox(&mut self.live_dc, "Live DC operating point");
+                            ui.checkbox(&mut self.show_voltages, "Show node voltages on schematic");
+                            if ui.button("Recalculate DC now").clicked() {
+                                self.active_mut().run_dc();
+                                ui.close();
+                            }
+                        });
+                        ui.menu_button("Instruments", |ui| {
+                            if !self.circuit_in_front() {
+                                ui.disable();
+                            }
+                            ui.checkbox(&mut self.bench.show_scope, "📈 Oscilloscope");
+                            ui.checkbox(&mut self.bench.show_meter, "🔢 Multimeter");
+                            ui.checkbox(&mut self.bench.show_logic, "📊 Logic analyser");
+                            ui.checkbox(&mut self.analyses.show_fgen, "〰 Function generator");
+                            ui.checkbox(&mut self.serial.show, "⌨ Serial monitor");
+                            ui.checkbox(&mut self.debugger.show, "🐞 MCU debugger");
+                            ui.separator();
+                            ui.checkbox(
+                                &mut self.analyses.show_bode,
+                                "📉 Bode plotter (AC analysis)",
+                            );
+                            ui.checkbox(
+                                &mut self.analyses.show_transfer,
+                                "↗ DC transfer (DC sweep)",
+                            );
+                            ui.checkbox(&mut self.analyses.show_tracer, "〽 Curve tracer");
+                            ui.separator();
+                            if ui
+                                .add_enabled(
+                                    crate::float::any_popped(ctx),
+                                    egui::Button::new("Dock all instruments"),
+                                )
+                                .on_hover_text(
+                                    "Bring every instrument that is in a window of its own back \
+                                 inside the main window",
+                                )
+                                .clicked()
+                            {
+                                crate::float::dock_all(ctx);
+                                ui.close();
+                            }
+                        });
+                        ui.menu_button("View", |ui| {
+                            ui.checkbox(&mut self.show_voltages, "Node voltages on the schematic");
+                            ui.separator();
+                            ui.menu_button("Panels", |ui| {
+                                for pane in Pane::SIDE_PANELS {
+                                    let mut open = dock::is_open(&self.dock, pane);
+                                    if ui.checkbox(&mut open, pane.title()).changed() {
+                                        if open {
+                                            dock::open(&mut self.dock, pane);
+                                        } else {
+                                            dock::close(&mut self.dock, pane);
+                                        }
+                                    }
+                                }
+                            });
+                            if ui
+                                .button("Reset layout")
+                                .on_hover_text("Put every panel back where it started")
+                                .clicked()
+                            {
+                                self.dock = dock::default_layout();
+                                ui.close();
+                            }
+                        });
+                        ui.menu_button("Window", |ui| {
+                            self.window_menu(ui);
+                        });
                     });
                     ui.menu_button("Help", |ui| {
                         if ui.button("Keyboard shortcuts").clicked() {

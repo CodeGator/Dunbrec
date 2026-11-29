@@ -305,6 +305,31 @@ mod tests {
     }
 
     #[test]
+    fn a_circuit_with_transformers_is_drawn_with_its_nets() {
+        for centre_tapped in [false, true] {
+            let sine = ComponentKind::VoltageSource {
+                waveform: Waveform::Dc(10.0),
+            };
+            let nets: &[&str] = match centre_tapped {
+                false => &["in", "0", "out", "0"],
+                true => &["in", "0", "a", "0", "b"],
+            };
+            let mut parts = vec![
+                part("V1", sine, &["in", "0"]),
+                part("T1", ComponentKind::transformer(centre_tapped), nets),
+            ];
+            let r = ComponentKind::Resistor { resistance: 1e3 };
+            for (n, net) in nets[2..].iter().filter(|n| **n != "0").enumerate() {
+                parts.push(part(&format!("R{n}"), r.clone(), &[net, "0"]));
+            }
+            let (s, wired) = crate::tidy::draw(&parts, ModelLibrary::new());
+            assert!(wired, "tapped: {centre_tapped}");
+            let n = build_netlist(&s);
+            assert!(n.diagnostics.is_empty(), "{:?}", n.diagnostics);
+        }
+    }
+
+    #[test]
     fn connected_parts_are_placed_together() {
         // Two separate circuits interleaved in the input.
         let r = |v| ComponentKind::Resistor { resistance: v };

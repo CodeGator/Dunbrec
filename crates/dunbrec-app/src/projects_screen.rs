@@ -1,8 +1,9 @@
-//! The Projects screen: everything that is shown while no project is open.
+//! The Projects screen: what is shown, below the menu bar, while no project is
+//! open.
 //!
 //! Every piece of work in Dunbrec belongs to a project, so with none open
-//! this is the whole window: make a project, open one, and look after the list of recent
-//! projects (open, rename, remove one, or clear the list).
+//! this is all there is to do: make a project, open one, and look after the
+//! list of recent projects (open, rename, remove one, or clear the list).
 
 use std::path::{Path, PathBuf};
 
@@ -29,9 +30,6 @@ pub enum Command {
     },
     /// Show the project's folder in the system's file browser.
     ShowFolder(PathBuf),
-    Settings,
-    /// Close the program.
-    Quit,
     /// Make a project for the circuit file that was waiting for one.
     ProjectForWaiting,
     DismissWaiting,
@@ -250,19 +248,6 @@ impl ProjectsScreen {
         } else {
             self.list(ui, view, width, &mut out);
         }
-        ui.add_space(24.0);
-        ui.horizontal(|ui| {
-            if ui.small_button("Settings…").clicked() {
-                out = Some(Command::Settings);
-            }
-            if ui
-                .small_button("Quit")
-                .on_hover_text("Close Dunbrec")
-                .clicked()
-            {
-                out = Some(Command::Quit);
-            }
-        });
         out
     }
 

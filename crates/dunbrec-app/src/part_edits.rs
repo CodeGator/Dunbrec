@@ -37,7 +37,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use dunbrec_core::units::{format_value, parse_eng};
+use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
     CD4066_DEFAULT_R_ON, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
     DEFAULT_MCU_CLOCK, GateOp, LedColour, ModelKind, ModelLibrary, Netlist, NodeId, OPAMP_PARTS,
@@ -195,6 +195,8 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("inductor", "1m", "henries"),
     ("potentiometer", "10k", "total ohms"),
     ("switch", "open", "open or closed"),
+    ("transformer", "10:1", TURNS),
+    ("transformer-ct", "10:1", TURNS),
     ("vsource", "5", "DC volts"),
     ("vsine", "0.1@1k", "sine source: peak volts@hertz"),
     ("isource", "1m", "DC amps"),
@@ -248,6 +250,9 @@ const KINDS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// What the value of a transformer is.
+const TURNS: &str = "the turns ratio, primary to the whole secondary: 10:1 steps down";
+
 /// What the value of a LED or display is.
 const COLOURS: &str = "the colour: red, yellow, green, blue or white";
 
@@ -298,6 +303,10 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "res" => "resistor",
         "ind" => "inductor",
         "pot" => "potentiometer",
+        "xfmr" => "transformer",
+        "transformer_ct" | "centre-tapped-transformer" | "center-tapped-transformer" => {
+            "transformer-ct"
+        }
         "bjt" | "npn_bjt" => "npn",
         "pulse" | "square" => "vpulse",
         "pushbutton" => "button",
@@ -346,6 +355,17 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
                 },
                 format!("potentiometer {}", format_value(v, "Ω")),
             )
+        }
+        "transformer" | "transformer-ct" => {
+            let tapped = word == "transformer-ct";
+            let mut kind = K::transformer(tapped);
+            if let K::Transformer { ratio, .. } = &mut kind
+                && !value.eq_ignore_ascii_case("default")
+            {
+                *ratio = parse_ratio(value).ok_or("write the turns ratio such as 10:1.")?;
+            }
+            let summary = transformer_summary(&kind);
+            (kind, summary)
         }
         "switch" => {
             let closed = match value.to_ascii_lowercase().as_str() {
@@ -662,6 +682,21 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             ));
         }
     })
+}
+
+/// "transformer 10:1", for the card.
+fn transformer_summary(kind: &K) -> String {
+    match kind {
+        K::Transformer {
+            ratio,
+            centre_tapped,
+            ..
+        } => {
+            let tapped = if *centre_tapped { "centre-tapped " } else { "" };
+            format!("{tapped}transformer {}", format_ratio(*ratio))
+        }
+        other => crate::properties::kind_name(other).to_string(),
+    }
 }
 
 /// The colour of a LED: its name, or the word `default` for red.
@@ -2153,6 +2188,7 @@ pub fn describe(s: &Schematic, designator: &str) -> Option<String> {
         K::Potentiometer { resistance, .. } => {
             format!("potentiometer {}", format_value(*resistance, "Ω"))
         }
+        kind @ K::Transformer { .. } => transformer_summary(kind),
         other => crate::properties::kind_name(other).to_string(),
     };
     Some(format!("{} ({what})", c.designator))
@@ -2506,6 +2542,14 @@ C1 capacitor 10u INPUT BASE
                     (K::Bjt { polarity: a, .. }, K::Bjt { polarity: b, .. }) => a == b,
                     (K::Mosfet { polarity: a, .. }, K::Mosfet { polarity: b, .. }) => a == b,
                     (K::MultiSwitch { form: a, .. }, K::MultiSwitch { form: b, .. }) => a == b,
+                    (
+                        K::Transformer {
+                            centre_tapped: a, ..
+                        },
+                        K::Transformer {
+                            centre_tapped: b, ..
+                        },
+                    ) => a == b,
                     (K::Switch { momentary: a, .. }, K::Switch { momentary: b, .. }) => a == b,
                     (K::Gate { op: a, .. }, K::Gate { op: b, .. }) => a == b,
                     (K::SevenSegment { common: a, .. }, K::SevenSegment { common: b, .. })
@@ -2532,6 +2576,33 @@ C1 capacitor 10u INPUT BASE
                 entry.name
             );
         }
+    }
+
+    #[test]
+    fn transformers_are_added_with_their_ratio_and_nets() {
+        let text = "T1 transformer 20:1 VOUT 0 SEC 0\nT2 xfmr default VOUT 0 A 0\n\
+                    T3 transformer-ct 1:2 VOUT 0 HIGH 0 LOW";
+        let parts = parse_add(text).unwrap();
+        assert!(matches!(
+            parts[0].kind,
+            K::Transformer { ratio, centre_tapped: false, .. } if ratio == 20.0
+        ));
+        assert_eq!(parts[0].summary, "transformer 20:1");
+        assert_eq!(parts[1].kind, K::transformer(false));
+        assert_eq!(parts[2].summary, "centre-tapped transformer 1:2");
+        let mut s = divider();
+        add_parts(&mut s, &parts).unwrap();
+        for (d, pin, net) in [
+            ("T1", 0, "VOUT"),
+            ("T1", 2, "SEC"),
+            ("T3", 2, "HIGH"),
+            ("T3", 4, "LOW"),
+        ] {
+            assert_eq!(node_of(&s, d, pin), net, "{d} pin {pin}");
+        }
+        assert_eq!(node_of(&s, "T3", 3), "0");
+        assert!(parse_add("T4 transformer ten a 0 b 0").is_err());
+        assert!(parse_add("T4 transformer 10:1 a 0 b").is_err());
     }
 
     #[test]

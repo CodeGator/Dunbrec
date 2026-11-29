@@ -313,6 +313,12 @@ impl Fixture {
         self.open(&self.divider.clone());
     }
 
+    /// Leave a circuit that is new to the project unsaved.
+    fn not_now(&mut self) {
+        self.rig.click("Not now");
+        assert!(self.rig.app.name_prompt.is_none());
+    }
+
     fn add_a_resistor(&mut self) {
         self.rig.app.active_mut().doc.edit(|s| {
             s.add_component(
@@ -1187,9 +1193,10 @@ fn a_new_file_is_made_from_the_chips_properties() {
     // A circuit with no file yet keeps the new one until it is saved.
     f.rig.app.request(Pending::Example(8));
     f.rig.settle();
+    f.not_now();
     let chip = f.chip();
     f.rig.app.new_source_for(chip, SourceLanguage::Asm);
-    assert!(f.rig.app.name_prompt.is_none());
+    assert!(f.rig.app.name_prompt.is_none(), "no name is asked for");
     assert!(
         f.rig
             .app
@@ -1226,6 +1233,7 @@ fn three_open(tag: &str) -> (Fixture, String) {
     f.open_both();
     f.rig.app.request(Pending::Example(1));
     f.rig.settle();
+    f.not_now();
     let third = f.rig.active_name();
     (f, third)
 }
@@ -2085,6 +2093,165 @@ fn a_circuit_never_saved_runs_without_asking_for_a_name() {
     // A Save dialog here would hang the test.
     assert!(f.rig.app.save_before_build());
     assert!(f.rig.app.active().doc.path().is_none());
+}
+
+// ------------------------------- the menu without a project ---
+
+#[test]
+fn with_no_project_the_menu_offers_only_what_makes_sense() {
+    let mut f = fixture("screen-menu");
+    // In a project, File makes and opens projects too.
+    f.rig.click("File");
+    assert!(shows(&f, "Open project…"), "{:?}", f.rig.seen);
+    f.rig.click("New project…");
+    assert!(f.rig.app.new_project_box.take().is_some());
+    f.rig.settle();
+    f.rig.click("File");
+    f.rig.click("Close project");
+    assert!(f.rig.app.project.is_none());
+    for heading in [
+        "File",
+        "Edit",
+        "Simulate",
+        "Instruments",
+        "View",
+        "Window",
+        "Help",
+    ] {
+        assert!(shows(&f, heading), "{heading}: {:?}", f.rig.seen);
+    }
+    // The screen has no buttons of its own for what the menu does.
+    assert!(!shows(&f, "Settings…") && !shows(&f, "Quit"));
+    // The greyed headings do not open.
+    for (heading, item) in [
+        ("Edit", "Undo   Ctrl+Z"),
+        ("Simulate", "Recalculate DC now"),
+        ("View", "Reset layout"),
+        ("Window", "Close all circuits"),
+    ] {
+        f.rig.click(heading);
+        assert!(!shows(&f, item), "{heading} opened");
+    }
+    // The greyed items of File do nothing.
+    for item in [
+        "New circuit…   Ctrl+N",
+        "Close project",
+        "Save       Ctrl+S",
+    ] {
+        choose_in_file_menu(&mut f, item);
+        assert!(!f.rig.app.asking() && !f.rig.app.circuit_open, "{item}");
+    }
+    choose_in_file_menu(&mut f, "Open example ⏵");
+    assert!(!shows(&f, examples()[0].name), "{:?}", f.rig.seen);
+    choose_in_file_menu(&mut f, "Settings…");
+    assert!(f.rig.app.settings_dialog.open);
+    f.rig.app.settings_dialog.open = false;
+    f.rig.settle();
+    f.rig.click("Help");
+    f.rig.click("About Dunbrec");
+    assert!(f.rig.app.show_about);
+}
+
+/// Click `item` of the File menu, opening the menu if a click has closed it.
+fn choose_in_file_menu(f: &mut Fixture, item: &str) {
+    if !shows(f, item) {
+        f.rig.click("File");
+    }
+    assert!(shows(f, item), "{item}: {:?}", f.rig.seen);
+    f.rig.click(item);
+}
+
+// ------------------------------------- new to the project ---
+
+#[test]
+fn a_circuit_new_to_the_project_is_saved_into_it_when_asked() {
+    let mut f = fixture("ask-save");
+    // A circuit opened from its file is in no doubt.
+    f.open_both();
+    assert!(f.rig.app.name_prompt.is_none());
+    open_blink_example(&mut f);
+    let question = "“Arduino blink” and its source file “blink.ino” are not part of P until \
+                    the circuit is saved. Save it as:";
+    assert!(shows(&f, question), "{:?}", f.rig.seen);
+    f.rig.click("Save");
+    let circuit = f.root.join("Arduino blink.dbr");
+    assert!(f.rig.app.name_prompt.is_none() && f.rig.app.message.is_none());
+    assert_eq!(f.rig.app.active().doc.path(), Some(circuit.as_path()));
+    assert!(!f.rig.app.active().doc.is_dirty());
+    let project = f.rig.app.project.as_ref().unwrap();
+    for file in [circuit, f.root.join("blink.ino")] {
+        assert!(file.is_file() && project.contains(&file), "{file:?}");
+    }
+    // Opened again, it suggests a name that is free.
+    open_blink_example(&mut f);
+    f.rig.click("Save");
+    assert!(f.root.join("Arduino blink 2.dbr").is_file());
+}
+
+#[test]
+fn not_now_is_asked_again_only_for_a_new_source_file() {
+    let mut f = fixture("ask-later");
+    open_blink_example(&mut f);
+    f.not_now();
+    // Neither later frames nor changes to the drawing bring it back.
+    f.add_a_resistor();
+    assert!(f.rig.app.name_prompt.is_none());
+    f.give_the_chip_a_file();
+    let question = "The new file “blink.asm” is not written, or part of P, until the \
+                    circuit “Arduino blink” is saved. Save the circuit as:";
+    assert!(shows(&f, question), "{:?}", f.rig.seen);
+    assert!(!f.root.join("blink.asm").exists());
+    f.rig.click("Save");
+    let file = f.root.join("blink.asm");
+    assert!(file.is_file() && f.rig.app.project.as_ref().unwrap().contains(&file));
+    // Saved, it is not asked about again.
+    f.give_the_chip_a_file();
+    assert!(f.rig.app.name_prompt.is_none());
+}
+
+#[test]
+fn a_circuit_given_at_start_is_asked_about_once_there_is_a_project() {
+    let root = std::env::temp_dir().join(format!("dunbrec-ask-start-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let (project, _) = Project::create(&root.join("P")).unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let initial = Some((example("Arduino blink"), None));
+    let app = DunbrecApp::new(&cc, initial, None);
+    let mut rig = Rig {
+        ctx,
+        app,
+        time: 0.0,
+        seen: Vec::new(),
+    };
+    rig.settle();
+    assert!(rig.app.name_prompt.is_none(), "no project to save it in");
+    rig.app.open_project(&project.file);
+    rig.settle();
+    rig.click("Save");
+    let circuit = rig.app.active();
+    assert!(circuit.doc.path().is_some_and(|p| p.starts_with(&root)));
+    // The circuit knows the project's folder: a file made for its chip is
+    // inside it.
+    let chip = circuit.doc.schematic().components.iter();
+    let chip = chip
+        .filter(|c| matches!(c.kind, dunbrec_core::ComponentKind::Mcu { .. }))
+        .map(|c| c.id)
+        .next()
+        .expect("a microcontroller");
+    let request = DemoRequest {
+        chip,
+        demo: "blink",
+        language: SourceLanguage::Asm,
+    };
+    let ctx = rig.ctx.clone();
+    rig.app.use_demo(&ctx, request);
+    rig.settle();
+    assert!(rig.app.message.is_none(), "{:?}", rig.app.message);
+    assert!(root.join("blink.asm").is_file());
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 // --------------------------------- program files by themselves ---

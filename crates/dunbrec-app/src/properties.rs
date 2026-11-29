@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use dunbrec_core::{
     CommonPin, ComponentId, ComponentKind, LedColour, ModelKind, Polarity, Schematic,
     SourceLanguage, SwitchForm, Waveform,
-    units::{format_value, parse_eng, parse_spice},
+    units::{format_ratio, format_value, parse_eng, parse_ratio, parse_spice},
 };
 use egui::{Color32, RichText, Ui};
 
@@ -150,6 +150,20 @@ impl Properties {
                     } => {
                         self.value(ui, id, "Inductance", "H", inductance)
                             | self.optional_value(ui, id, "Initial current", "A", initial_current)
+                    }
+                    ComponentKind::Transformer {
+                        ratio,
+                        primary_inductance,
+                        coupling,
+                        primary_resistance,
+                        secondary_resistance,
+                        ..
+                    } => {
+                        self.ratio(ui, id, ratio)
+                            | self.value(ui, id, "Primary inductance", "H", primary_inductance)
+                            | self.number(ui, id, "Coupling", coupling)
+                            | self.value(ui, id, "Primary resistance", "Ω", primary_resistance)
+                            | self.value(ui, id, "Secondary resistance", "Ω", secondary_resistance)
                     }
                     ComponentKind::VoltageSource { waveform } => {
                         self.waveform(ui, id, "V", waveform)
@@ -496,6 +510,19 @@ impl Properties {
                 }
             });
 
+        if let ComponentKind::Transformer {
+            ratio,
+            primary_inductance,
+            centre_tapped,
+            ..
+        } = c.kind
+        {
+            ui.add_space(8.0);
+            // Below the fields, so that it wraps to the whole panel.
+            let note = transformer_note(primary_inductance / (ratio * ratio), centre_tapped);
+            ui.add(egui::Label::new(RichText::new(note).weak()).wrap());
+        }
+
         // Model parameters, edited in place in the schematic's library.
         if let Some(model_name) = c.kind.model_name()
             && let Some(model) = schematic.models.get(model_name)
@@ -565,6 +592,50 @@ impl Properties {
                     k,
                     format!("{label}: '{text}' is not a value (try 4k7, 10u, 2.2M)"),
                 );
+                false
+            }
+        }
+    }
+
+    /// A turns ratio field ("10:1", "1:20"); true if `ratio` changed.
+    fn ratio(&mut self, ui: &mut Ui, id: ComponentId, ratio: &mut f64) -> bool {
+        const LABEL: &str = "Turns ratio";
+        let k = key(id, LABEL);
+        let Some(text) = self.text_field(ui, &k, LABEL, &format_ratio(*ratio)) else {
+            return false;
+        };
+        match parse_ratio(&text) {
+            Some(v) => {
+                self.errors.remove(&k);
+                *ratio = v;
+                true
+            }
+            None => {
+                self.errors.insert(
+                    k,
+                    format!("{LABEL}: '{text}' is not a ratio (try 10:1, 1:20 or 4.5)"),
+                );
+                false
+            }
+        }
+    }
+
+    /// A plain number, shown without the prefixes of a quantity (0.999, not
+    /// "999 m"); true if `value` changed.
+    fn number(&mut self, ui: &mut Ui, id: ComponentId, label: &str, value: &mut f64) -> bool {
+        let k = key(id, label);
+        let Some(text) = self.text_field(ui, &k, label, &value.to_string()) else {
+            return false;
+        };
+        match parse_eng(&text) {
+            Ok(v) if v.is_finite() => {
+                self.errors.remove(&k);
+                *value = v;
+                true
+            }
+            _ => {
+                self.errors
+                    .insert(k, format!("{label}: '{text}' is not a number"));
                 false
             }
         }
@@ -908,6 +979,11 @@ pub fn kind_name(kind: &ComponentKind) -> &'static str {
         } => "DPST switch",
         ComponentKind::MultiSwitch { .. } => "DPDT switch",
         ComponentKind::Potentiometer { .. } => "Potentiometer",
+        ComponentKind::Transformer {
+            centre_tapped: false,
+            ..
+        } => "Transformer",
+        ComponentKind::Transformer { .. } => "Centre-tapped transformer",
         ComponentKind::Vcvs { .. } => "Voltage-controlled voltage source",
         ComponentKind::Vccs { .. } => "Voltage-controlled current source",
         ComponentKind::Ccvs { .. } => "Current-controlled voltage source",
@@ -928,6 +1004,24 @@ pub fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Timer555 => "555 timer",
         ComponentKind::Cd4066 { .. } => "CD4066 analog switch",
     }
+}
+
+/// What to know about a transformer whose whole secondary has the inductance
+/// `secondary` (H).
+fn transformer_note(secondary: f64, centre_tapped: bool) -> String {
+    let ratio = if centre_tapped {
+        "The ratio and secondary values are for the whole secondary, S1 to S2: each half \
+         has half the voltage."
+    } else {
+        "A ratio of 10:1 steps down, and 1:10 steps up."
+    };
+    format!(
+        "{ratio}\n\nSecondary inductance: {}.\n\nThe dots mark the ends in phase. It passes \
+         no DC, and its core never saturates. Join each side to ground.\n\nCoupling is at \
+         most 1; above 0.9999 counts as 0.9999. The current listed and probed is the \
+         primary's.",
+        format_value(secondary, "H")
+    )
 }
 
 /// The colour of an LED part, and what that means for wiring it. True if it

@@ -11,6 +11,7 @@ use egui::{Color32, RichText, Ui};
 
 use crate::dialog::{self, Dialog};
 use crate::fence;
+use crate::open_circuit::Unasked;
 use crate::project::{
     CircuitCode, Entry, EntryKind, Project, Use, path_eq, relative_to, valid_name,
 };
@@ -84,6 +85,12 @@ pub enum Command {
     CreateCircuit {
         dir: PathBuf,
         name: String,
+    },
+    /// Save an open circuit that has no file, by its id, as a file of the
+    /// project (asked for in a [`NamePrompt`]).
+    SaveNew {
+        circuit: u32,
+        path: PathBuf,
     },
     /// Make a new source file for a microcontroller (asked for in the chip's
     /// properties, and named in a [`NamePrompt`]).
@@ -623,6 +630,14 @@ enum PromptKind {
     Rename {
         path: PathBuf,
     },
+    SaveNew {
+        /// The project's folder.
+        dir: PathBuf,
+        /// The circuit's id, and its name as its tab shows it.
+        circuit: u32,
+        title: String,
+        new: Unasked,
+    },
 }
 
 impl NamePrompt {
@@ -652,6 +667,39 @@ impl NamePrompt {
         }
     }
 
+    /// A circuit with no file, to be saved in the project's folder `dir`.
+    pub fn save_new(dir: &Path, circuit: u32, title: &str, new: Unasked) -> Self {
+        // Its own name if a file can have it and none does.
+        let base = match valid_name(title) {
+            true => title.to_string(),
+            false => "Circuit".to_string(),
+        };
+        let free = |name: &String| !circuit_file(dir, name).exists();
+        let name = std::iter::once(base.clone())
+            .chain((2..).map(|n| format!("{base} {n}")))
+            .find(free)
+            .expect("a free number");
+        NamePrompt {
+            name,
+            kind: PromptKind::SaveNew {
+                dir: dir.to_path_buf(),
+                circuit,
+                title: title.to_string(),
+                new,
+            },
+            fresh: true,
+        }
+    }
+
+    /// Whether the name asked for is that of a file already there, which a
+    /// new circuit must not replace.
+    fn taken(&self) -> bool {
+        match &self.kind {
+            PromptKind::SaveNew { dir, .. } => circuit_file(dir, self.name.trim()).exists(),
+            _ => false,
+        }
+    }
+
     pub fn rename(path: &Path) -> Self {
         NamePrompt {
             name: file_name_of(path),
@@ -666,7 +714,7 @@ impl NamePrompt {
     /// not acceptable (empty, not a legal file name, or unchanged).
     fn command(&self) -> Option<Command> {
         let name = self.name.trim();
-        if !valid_name(name) {
+        if !valid_name(name) || self.taken() {
             return None;
         }
         match &self.kind {
@@ -689,17 +737,23 @@ impl NamePrompt {
                 from: path.clone(),
                 to: path.with_file_name(name),
             }),
+            PromptKind::SaveNew { dir, circuit, .. } => Some(Command::SaveNew {
+                circuit: *circuit,
+                path: circuit_file(dir, name),
+            }),
         }
     }
 
     /// Draw the box. `None` while it is open; `Some(None)` when the user
     /// cancelled; `Some(Some(command))` when they accepted a good name.
     pub fn show(&mut self, ctx: &egui::Context, project: &Project) -> Option<Option<Command>> {
-        let (title, ok_label) = match &self.kind {
-            PromptKind::Circuit { .. } => (Create::Schematic.title(), "Create"),
-            PromptKind::Source { what, .. } => (what.title(), "Create"),
-            PromptKind::Rename { .. } => ("Rename", "Rename"),
+        let (title, ok_label, cancel_label) = match &self.kind {
+            PromptKind::Circuit { .. } => (Create::Schematic.title(), "Create", "Cancel"),
+            PromptKind::Source { what, .. } => (what.title(), "Create", "Cancel"),
+            PromptKind::Rename { .. } => ("Rename", "Rename", "Cancel"),
+            PromptKind::SaveNew { .. } => ("Save to the project", "Save", "Not now"),
         };
+        let taken = self.taken();
         let heading = match &self.kind {
             PromptKind::Circuit { dir } => {
                 let place = relative_to(&project.root, dir);
@@ -712,6 +766,7 @@ impl NamePrompt {
             }
             PromptKind::Source { who, .. } => format!("Name of the new file for {who}:"),
             PromptKind::Rename { path } => format!("New name for “{}”:", file_name_of(path)),
+            PromptKind::SaveNew { title, new, .. } => save_question(&project.name(), title, new),
         };
         let note = match &self.kind {
             PromptKind::Rename { .. } => {
@@ -725,7 +780,7 @@ impl NamePrompt {
             id: "project_name",
             kind: dialog::Kind::Question,
             title,
-            buttons: &[ok_label, "Cancel"],
+            buttons: &[ok_label, cancel_label],
             default: 0,
             cancel: Some(1),
         }
@@ -746,6 +801,12 @@ impl NamePrompt {
                     Color32::from_rgb(225, 70, 70),
                     "That is not a name a file can have.",
                 );
+            } else if taken {
+                ui.add_space(4.0);
+                ui.colored_label(
+                    Color32::from_rgb(225, 70, 70),
+                    "There is already a circuit of that name.",
+                );
             }
             if let Some(note) = note {
                 ui.add_space(4.0);
@@ -757,6 +818,38 @@ impl NamePrompt {
             Some(_) => Some(None),
             None => None,
         }
+    }
+}
+
+/// The file a new circuit called `name` would be in the folder `dir`.
+fn circuit_file(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}.dbr"))
+}
+
+/// Why the circuit `title` should be saved now, in the project `project`.
+fn save_question(project: &str, title: &str, new: &Unasked) -> String {
+    let files = new
+        .files
+        .iter()
+        .map(|f| format!("“{f}”"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (s, are) = match new.files.len() {
+        1 => ("", "is"),
+        _ => ("s", "are"),
+    };
+    if new.again {
+        format!(
+            "The new file{s} {files} {are} not written, or part of {project}, until the \
+             circuit “{title}” is saved. Save the circuit as:"
+        )
+    } else if new.files.is_empty() {
+        format!("“{title}” is not part of {project} until it is saved. Save it as:")
+    } else {
+        format!(
+            "“{title}” and its source file{s} {files} are not part of {project} until the \
+             circuit is saved. Save it as:"
+        )
     }
 }
 
@@ -1061,6 +1154,30 @@ mod tests {
             assert_eq!(p.command(), None, "{bad:?}");
         }
 
+        // A new circuit never replaces a file that is there.
+        let real = std::env::temp_dir().join(format!("dunbrec-taken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&real);
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join("Taken.dbr"), "x").unwrap();
+        let new = Unasked {
+            again: false,
+            files: Vec::new(),
+        };
+        let mut s = NamePrompt::save_new(&real, 3, "Taken", new.clone());
+        assert_eq!(s.name, "Taken 2");
+        assert_eq!(
+            s.command(),
+            Some(Command::SaveNew {
+                circuit: 3,
+                path: real.join("Taken 2.dbr")
+            })
+        );
+        s.name = "Taken".into();
+        assert!(s.taken() && s.command().is_none());
+        // Nor does it take a name no file can have.
+        let odd = NamePrompt::save_new(&real, 3, "a/b", new);
+        assert_eq!(odd.name, "Circuit");
+        std::fs::remove_dir_all(&real).unwrap();
         let mut r = NamePrompt::rename(&dir.join("a.dbr"));
         assert_eq!(r.name, "a.dbr");
         assert_eq!(r.command(), None, "an unchanged name asks for nothing");

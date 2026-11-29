@@ -54,7 +54,8 @@ RV1.wiper = 0.5
 SW1 = closed
 ```
 Values are plain engineering numbers (4.7k, 100n, 2.2M). This works for resistors, \
-capacitors, inductors, DC voltage and current sources, potentiometers and switches. \
+capacitors, inductors, DC voltage and current sources, potentiometers, switches and the \
+turns ratio of a transformer (T1 = 12:1). \
 For anything else, describe the change in words.
 
 2. To change firmware, write a fenced block tagged dunbrec-file followed by the exact \
@@ -108,7 +109,9 @@ Every LED, and every segment of a display, needs its own resistor in series (abo
 from 5 V, 150 Ω for blue or white). The ATmega328P is powered at 5 V without any wiring. \
 A new one has no program unless its value names a file the circuit already has: to give it \
 one, ask the user to choose or create a program in the chip's properties first. Controlled \
-sources take their two output pins and then their two control pins.
+sources take their two output pins and then their two control pins. A transformer passes \
+only changing signals; the top ends of its windings, P1 and S1, are in phase, and each \
+side needs a net joined to ground.
 
 4. To remove parts, write a fenced block tagged dunbrec-remove with one designator per \
 line. Wires the user drew to a part stay where they are.
@@ -234,14 +237,16 @@ fn unclosed(text: &str) -> String {
 }
 
 /// The circuit as SPICE, if the model is to be given it that way. SPICE has
-/// other names for LEDs and displays, and none for logic parts or chips:
-/// `None` for those circuits, which are listed part by part.
+/// other names for LEDs, displays and transformers, and none for logic parts or
+/// chips: `None` for those circuits, which are listed part by part.
 fn as_spice(title: &str, schematic: &Schematic, netlist: &Netlist) -> Option<String> {
-    let has_leds = netlist
-        .elements
-        .iter()
-        .any(|e| matches!(e.kind, ComponentKind::Led { .. }) || e.kind.led_segments().is_some());
-    if has_leds {
+    let renamed = netlist.elements.iter().any(|e| {
+        matches!(
+            e.kind,
+            ComponentKind::Led { .. } | ComponentKind::Transformer { .. }
+        ) || e.kind.led_segments().is_some()
+    });
+    if renamed {
         return None;
     }
     dunbrec_io::spice_export::export(schematic, title, &[]).ok()

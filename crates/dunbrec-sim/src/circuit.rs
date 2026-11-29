@@ -6,8 +6,8 @@ use dunbrec_core::{ComponentKind, Element, ModelLibrary, Netlist, NodeId, Polari
 
 use crate::device::StampContext;
 use crate::device::{
-    Capacitor, Cccs, Ccvs, ControlledPins, CurrentSource, Device, Inductor, Potentiometer,
-    Resistor, SwitchContacts, Vccs, Vcvs, VoltageSource,
+    Capacitor, Cccs, Ccvs, ControlledPins, CoupledWindings, CurrentSource, Device, Inductor,
+    Potentiometer, Resistor, SwitchContacts, Vccs, Vcvs, VoltageSource,
 };
 use crate::digital::{CMOS_5V, DigitalDriver, InputSense, NullDevice, PartSpec, SwitchDriver};
 use crate::error::{SimError, SimWarning};
@@ -671,6 +671,36 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
                 check_positive(e, "inductance", *inductance)?,
                 ic,
             ))
+        }
+        &ComponentKind::Transformer {
+            ratio,
+            primary_inductance,
+            coupling,
+            primary_resistance,
+            secondary_resistance,
+            ..
+        } => {
+            check_positive(e, "turns ratio", ratio)?;
+            check_positive(e, "primary inductance", primary_inductance)?;
+            if !(coupling > 0.0 && coupling <= 1.0) {
+                return Err(invalid(e, "coupling must be above 0 and at most 1"));
+            }
+            for (what, r) in [
+                ("primary resistance", primary_resistance),
+                ("secondary resistance", secondary_resistance),
+            ] {
+                if !(r.is_finite() && r >= 0.0) {
+                    return Err(invalid(e, format!("{what} must not be below zero")));
+                }
+            }
+            let mut windings = Vec::new();
+            for w in e.kind.windings() {
+                // Extreme ratios can take the secondary out of range.
+                let inductance = check_positive(e, "winding inductance", w.inductance)?;
+                let (p, n) = (node(w.pins.0), node(w.pins.1));
+                windings.push((p, n, inductance, w.resistance));
+            }
+            Box::new(CoupledWindings::new(name, &windings, coupling))
         }
         ComponentKind::VoltageSource { waveform } => {
             check_finite(e, "source value", waveform.dc_value())?;

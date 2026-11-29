@@ -4,7 +4,7 @@ use dunbrec_core::{
     ComponentId, ComponentKind as K, Point, Polarity, Rotation, Schematic, Waveform,
 };
 
-use crate::library::{GENERIC_NMOS, GENERIC_PMOS, ensure_model};
+use crate::library::{GENERIC_DIODE, GENERIC_NMOS, GENERIC_PMOS, ensure_model};
 
 pub struct Example {
     pub name: &'static str,
@@ -72,6 +72,10 @@ pub fn examples() -> &'static [Example] {
         Example {
             name: "CD4066 gated tone",
             build: gated_tone,
+        },
+        Example {
+            name: "Transformer power supply",
+            build: transformer_supply,
         },
     ]
 }
@@ -521,6 +525,58 @@ pub fn zener_regulator() -> Schematic {
     s
 }
 
+/// Mains (325 V peak, 50 Hz: 230 V) stepped down 20:1, rectified by a bridge
+/// of four diodes and smoothed by 470 µF into 1 kΩ: about 14.5 V with a
+/// little ripple. Scope VOUT, and AC1 and AC2, the two ends of the secondary.
+pub fn transformer_supply() -> Schematic {
+    let mut s = Schematic::new();
+    place(&mut s, sine(325.0, 50.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    let mut transformer = K::transformer(false);
+    if let K::Transformer {
+        ratio,
+        primary_resistance,
+        secondary_resistance,
+        ..
+    } = &mut transformer
+    {
+        (*ratio, *primary_resistance, *secondary_resistance) = (20.0, 40.0, 0.2);
+    }
+    // P1 (-8,-2) P2 (-8,2) S1 (-2,-2) S2 (-2,2).
+    place(&mut s, transformer, -5, 0, Rotation::R0);
+    place(&mut s, K::Ground, -13, 2, Rotation::R0);
+    wire(&mut s, &[(-18, -2), (-8, -2)]);
+    wire(&mut s, &[(-18, 2), (-8, 2)]);
+    // The bridge: two columns of diodes, all pointing up, between the output
+    // (y = -8) and ground (y = 8), with a secondary end to each middle.
+    for x in [4, 10] {
+        for y in [-5, 5] {
+            let diode = K::Diode {
+                model: GENERIC_DIODE.into(),
+            };
+            place(&mut s, diode, x, y, Rotation::R270); // K (x,y-2) A (x,y+2)
+        }
+        wire(&mut s, &[(x, -3), (x, 3)]);
+        wire(&mut s, &[(x, -7), (x, -8)]);
+        wire(&mut s, &[(x, 7), (x, 8)]);
+    }
+    wire(&mut s, &[(-2, -2), (4, -2)]);
+    wire(&mut s, &[(-2, 2), (10, 2)]);
+    wire(&mut s, &[(4, -8), (22, -8)]);
+    wire(&mut s, &[(4, 8), (22, 8)]);
+    place(&mut s, c(470e-6), 16, 0, Rotation::R90); // (16,-2) (16,2)
+    place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
+    for x in [16, 22] {
+        wire(&mut s, &[(x, -8), (x, -2)]);
+        wire(&mut s, &[(x, 2), (x, 8)]);
+    }
+    place(&mut s, K::Ground, 13, 8, Rotation::R0);
+    s.add_label("VIN", Point::new(-14, -2));
+    s.add_label("AC1", Point::new(0, -2));
+    s.add_label("AC2", Point::new(0, 2));
+    s.add_label("VOUT", Point::new(19, -8));
+    s
+}
+
 /// A complementary MOSFET pair. Use Instruments → DC transfer on VIN.
 pub fn cmos_inverter() -> Schematic {
     let mut s = Schematic::new();
@@ -747,7 +803,7 @@ mod tests {
                 "Voltage divider" => assert!((vout - 5.0).abs() < 1e-9),
                 "Common-emitter amplifier" => assert!(vout > 3.0 && vout < 10.0, "VOUT = {vout}"),
                 // Sine sources are 0 V at the operating point.
-                "RC low-pass filter" | "Half-wave rectifier" => {
+                "RC low-pass filter" | "Half-wave rectifier" | "Transformer power supply" => {
                     assert!(vout.abs() < 1e-6, "{vout}")
                 }
                 "Zener regulator" => assert!(vout > 4.4 && vout < 4.9, "VOUT = {vout}"),
@@ -831,6 +887,35 @@ mod tests {
             assert!(lo > -0.05 && hi < 0.05, "silence {k}: {lo} .. {hi} V");
         }
         assert!(gate.iter().any(|&g| g > 8.9));
+    }
+
+    #[test]
+    fn the_transformer_supply_gives_a_smooth_dc_output() {
+        use dunbrec_sim::{TransientOptions, transient};
+        let s = transformer_supply();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        assert!(circuit.warnings().is_empty(), "{:?}", circuit.warnings());
+        let res = transient(circuit, TransientOptions::new(0.2).with_max_step(200e-6)).unwrap();
+        let settled: Vec<f64> = res
+            .times
+            .iter()
+            .zip(res.voltage("VOUT").unwrap())
+            .filter(|(t, _)| **t > 0.1)
+            .map(|(_, v)| *v)
+            .collect();
+        let low = settled.iter().cloned().fold(f64::MAX, f64::min);
+        let high = settled.iter().cloned().fold(f64::MIN, f64::max);
+        println!("{low} .. {high} V in {} steps", res.times.len());
+        assert!(low > 13.5 && high < 15.5, "{low} .. {high}");
+        assert!(
+            high - low > 0.1 && high - low < 0.5,
+            "ripple {}",
+            high - low
+        );
+        // Ringing between the leakage inductance and the diodes must not
+        // slow it to a crawl.
+        assert!(res.times.len() < 5000, "{} steps", res.times.len());
     }
 
     #[test]
