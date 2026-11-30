@@ -251,7 +251,9 @@ pub fn ac_analysis(
             e.designator == source
                 && matches!(
                     e.kind,
-                    ComponentKind::VoltageSource { .. } | ComponentKind::CurrentSource { .. }
+                    ComponentKind::VoltageSource { .. }
+                        | ComponentKind::CurrentSource { .. }
+                        | ComponentKind::Antenna { .. }
                 )
         })
         .ok_or_else(|| {

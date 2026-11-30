@@ -786,6 +786,38 @@ impl Bench {
     }
 }
 
+/// A trace with many more points than the screen has columns, reduced to the
+/// highest and lowest in each, in the order they came: it looks the same and is
+/// quick to draw.
+fn thinned(points: Vec<egui::Pos2>) -> Vec<egui::Pos2> {
+    /// More than this are thinned.
+    const MOST: usize = 4_000;
+    if points.len() <= MOST {
+        return points;
+    }
+    let mut thin = Vec::with_capacity(MOST);
+    // Two columns to a point of width, as sharp screens have.
+    for column in points.chunk_by(|a, b| (a.x * 2.0).floor() == (b.x * 2.0).floor()) {
+        let by_height = |a: &&egui::Pos2, b: &&egui::Pos2| a.y.total_cmp(&b.y);
+        let (Some(&top), Some(&bottom)) = (
+            column.iter().min_by(by_height),
+            column.iter().max_by(by_height),
+        ) else {
+            continue;
+        };
+        let (first, last) = if top.x <= bottom.x {
+            (top, bottom)
+        } else {
+            (bottom, top)
+        };
+        thin.push(first);
+        if last != first {
+            thin.push(last);
+        }
+    }
+    thin
+}
+
 fn draw_screen(ui: &Ui, rect: Rect, scope: &Scope) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 4.0, Color32::from_rgb(8, 14, 12));
@@ -856,6 +888,7 @@ fn draw_screen(ui: &Ui, rect: Rect, scope: &Scope) {
                     pos2(x, y_of(ch, v).clamp(rect.top() - 2.0, rect.bottom() + 2.0))
                 })
                 .collect();
+            let points = thinned(points);
             if points.len() >= 2 {
                 painter.add(Shape::line(
                     points,
@@ -947,6 +980,23 @@ fn draw_screen(ui: &Ui, rect: Rect, scope: &Scope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crowded_trace_keeps_its_height_with_few_points() {
+        let points: Vec<_> = (0..100_000)
+            .map(|n| pos2(n as f32 * 0.005, (n as f32 * 0.7).sin() * 50.0))
+            .collect();
+        let thin = thinned(points.clone());
+        assert!(thin.len() <= 2_100, "{}", thin.len());
+        assert!(thin.windows(2).all(|w| w[0].x <= w[1].x));
+        let height = |p: &[egui::Pos2]| {
+            p.iter()
+                .fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.y), b.max(p.y)))
+        };
+        assert_eq!(height(&thin), height(&points));
+        // A sparse one is left as it is.
+        assert_eq!(thinned(points[..100].to_vec()), points[..100]);
+    }
 
     #[test]
     fn one_two_five_sequence() {

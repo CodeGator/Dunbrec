@@ -130,6 +130,8 @@ const GUIDE: &[Section] = &[
             "• Digital: gates, a flip-flop, a counter, a clock, logic switches and logic LEDs.",
             "• Microcontrollers: the ATmega328P of an Arduino Uno or Nano.",
             "• Controlled sources: the four ideal controlled sources.",
+            "• Radio: an antenna, a variable capacitor and a crystal earphone. See Radio \
+             circuits.",
         ],
         pictures: &[],
     },
@@ -198,6 +200,31 @@ const GUIDE: &[Section] = &[
              reset, steps one instruction at a time, and shows registers and memory.",
             "Instruments > Serial monitor shows what each microcontroller sends on its TX pin, \
              D1.",
+        ],
+        pictures: &[],
+    },
+    Section {
+        title: "Radio circuits",
+        text: &[
+            "Open the Crystal radio example, press Run, select the variable capacitor and drag \
+             its Setting in Properties. Beside the earphone the pitch and strength of what \
+             reaches it appear: 500 Hz at about 0.30, 800 Hz at 0.07 and 300 Hz at 0.70. \
+             There is no sound.",
+            "• Antenna: there are no radio waves to catch, so it makes up its stations, and \
+             Properties lists them. Its other end is ground. It looks like 200 pF in series \
+             with 25 Ω, which detunes a circuit joined straight to it: couple it through a \
+             small capacitor, about 30 pF.",
+            "• Variable capacitor: the tuning knob, 15 to 365 pF unless changed.",
+            "• Coils: give an inductor the Resistance of its wire, a few ohms. Without any, a \
+             tuned circuit is sharper than a real one.",
+            "• Detector: the 1N34A germanium diode, under Diodes, works on signals far weaker \
+             than a silicon diode needs.",
+            "• Crystal earphone: put about 47 kΩ across it.",
+            "A radio runs far slower than real time, often a hundred times or more, because \
+             every cycle of the carrier is worked out. Allow a second or two before the \
+             earphone shows anything, and after turning the knob. On the oscilloscope, \
+             1 µs a division shows the carrier and 1 ms a division the audio. The Bode \
+             plotter can use the antenna as its input to show how a circuit tunes.",
         ],
         pictures: &[],
     },

@@ -1,8 +1,8 @@
 //! Example schematics, opened from the File menu.
 
 use dunbrec_core::{
-    ComponentId, ComponentKind as K, LedColour, Point, Polarity, RelayForm, Rotation, Schematic,
-    Waveform,
+    ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColour, Point, Polarity, RelayForm,
+    Rotation, Schematic, Waveform,
 };
 
 use crate::library::{
@@ -19,17 +19,19 @@ pub enum Category {
     Timers,
     Digital,
     Microcontrollers,
+    Radio,
 }
 
 impl Category {
     /// In the order they are listed.
-    pub const ALL: [Category; 6] = [
+    pub const ALL: [Category; 7] = [
         Category::Basics,
         Category::Power,
         Category::Amplifiers,
         Category::Timers,
         Category::Digital,
         Category::Microcontrollers,
+        Category::Radio,
     ];
 
     pub fn name(self) -> &'static str {
@@ -40,6 +42,7 @@ impl Category {
             Category::Timers => "Timers and switches",
             Category::Digital => "Digital logic",
             Category::Microcontrollers => "Microcontrollers",
+            Category::Radio => "Radio",
         }
     }
 }
@@ -175,6 +178,13 @@ pub fn examples() -> &'static [Example] {
                     double-click the switch",
             build: relay_driver,
         },
+        Example {
+            name: "Crystal radio",
+            category: Category::Radio,
+            about: "An antenna, a tuned circuit and a germanium diode: run it, and turn \
+                    the variable capacitor to find the stations",
+            build: crystal_radio,
+        },
     ]
 }
 
@@ -232,6 +242,58 @@ pub fn opamp_inverting() -> Schematic {
     supply(&mut s, 19, 15.0, true, "-15V");
     s.add_label("VIN", Point::new(-10, -1));
     s.add_label("VOUT", Point::new(4, 0));
+    s
+}
+
+/// A medium wave crystal radio. The antenna feeds a coil and variable
+/// capacitor through 30 pF; a 1N34A detects, into 47 kΩ and a crystal
+/// earphone. The capacitor at 0.30 is tuned to the 850 kHz station (a 500 Hz
+/// tone); 0.07 finds 1200 kHz (800 Hz) and 0.70 finds 600 kHz (300 Hz).
+/// Scope TANK and AUDIO.
+pub fn crystal_radio() -> Schematic {
+    let mut s = Schematic::new();
+    // The antenna's pin is at (-18,-4).
+    place(&mut s, K::antenna(), -18, -6, Rotation::R0);
+    place(&mut s, c(30e-12), -9, -4, Rotation::R0); // (-11,-4) (-7,-4)
+    wire(&mut s, &[(-18, -4), (-11, -4)]);
+    // The tuned circuit: coil and variable capacitor from the top rail to
+    // ground.
+    let coil = K::Inductor {
+        inductance: 240e-6,
+        initial_current: None,
+        resistance: 5.0,
+    };
+    place(&mut s, coil, -4, 0, Rotation::R90); // (-4,-2) (-4,2)
+    let mut tuner = K::variable_capacitor();
+    if let K::VariableCapacitor { setting, .. } = &mut tuner {
+        *setting = 0.3;
+    }
+    place(&mut s, tuner, 2, 0, Rotation::R90); // (2,-2) (2,2)
+    wire(&mut s, &[(-7, -4), (6, -4)]);
+    for x in [-4, 2] {
+        wire(&mut s, &[(x, -4), (x, -2)]);
+        wire(&mut s, &[(x, 2), (x, 4)]);
+    }
+    // The detector, and what it feeds.
+    let diode = K::Diode {
+        model: "1N34A".into(),
+    };
+    place(&mut s, diode, 8, -4, Rotation::R0); // (6,-4) (10,-4)
+    place(&mut s, r(47e3), 13, 0, Rotation::R90); // (13,-2) (13,2)
+    let earphone = K::Earphone {
+        capacitance: EARPHONE_CAPACITANCE,
+    };
+    place(&mut s, earphone, 21, -1, Rotation::R0); // (18,-2) (18,0)
+    wire(&mut s, &[(10, -4), (18, -4), (18, -2)]);
+    wire(&mut s, &[(13, -4), (13, -2)]);
+    wire(&mut s, &[(13, 2), (13, 4)]);
+    wire(&mut s, &[(18, 0), (18, 4)]);
+    // One ground rail under it all.
+    wire(&mut s, &[(-4, 4), (18, 4)]);
+    place(&mut s, K::Ground, 7, 4, Rotation::R0);
+    s.add_label("ANT", Point::new(-15, -4));
+    s.add_label("TANK", Point::new(-2, -4));
+    s.add_label("AUDIO", Point::new(15, -4));
     s
 }
 
@@ -1160,6 +1222,11 @@ mod tests {
                     assert!(!high("OUT"), "waits for a trigger");
                     continue;
                 }
+                // Stations are silent at the operating point.
+                "Crystal radio" => {
+                    assert!(op.voltage_by_name("AUDIO").unwrap().abs() < 1e-3);
+                    continue;
+                }
                 // At rest the green LED is fed and the red one is not.
                 "Relay driver" => {
                     let at = |net: &str| op.voltage_by_name(net).unwrap();
@@ -1268,6 +1335,35 @@ mod tests {
             assert_eq!(sample.voltages[node("NC")] > 11.9, !closed);
         }
         assert!((5.4..6.2).contains(&highest), "{highest}");
+    }
+
+    #[test]
+    fn the_crystal_radio_tunes_each_of_its_stations() {
+        use crate::earphones::EarMeter;
+        use dunbrec_sim::{Transient, TransientOptions};
+        let radio = crystal_radio();
+        // Where the knob is, and the tone heard there.
+        for (turned, tone) in [(0.30, 500.0), (0.07, 800.0), (0.70, 300.0)] {
+            let mut s = radio.clone();
+            for part in &mut s.components {
+                if let K::VariableCapacitor { setting, .. } = &mut part.kind {
+                    *setting = turned;
+                }
+            }
+            let netlist = build_netlist(&s);
+            let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+            let options = TransientOptions::free_running(4e-6);
+            let mut sim = Transient::new(circuit, options).unwrap();
+            let mut meter = EarMeter::new(&netlist);
+            while sim.time() < 13e-3 {
+                let sample = sim.step().unwrap().unwrap().sample;
+                meter.add(&sample);
+            }
+            let heard = meter.heard().into_values().next().unwrap();
+            let pitch = heard.frequency.unwrap();
+            assert!((pitch / tone - 1.0).abs() < 0.08, "{turned}: {heard:?}");
+            assert!(heard.level > 0.08, "{turned}: {heard:?}");
+        }
     }
 
     #[test]

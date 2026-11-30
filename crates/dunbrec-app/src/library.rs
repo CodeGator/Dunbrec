@@ -10,8 +10,8 @@
 //! generic one, and is recognisable by its part number.
 
 use dunbrec_core::{
-    ComponentKind, DEFAULT_LOGIC_DELAY, DeviceModel, GateOp, ModelKind, Polarity, RelayForm,
-    Schematic, SwitchForm, Waveform,
+    ComponentKind, DEFAULT_LOGIC_DELAY, DeviceModel, EARPHONE_CAPACITANCE, GateOp, ModelKind,
+    Polarity, RelayForm, Schematic, SwitchForm, Waveform,
 };
 
 pub struct PaletteEntry {
@@ -52,6 +52,7 @@ pub fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Inductor {
                 inductance: 1e-3,
                 initial_current: None,
+                resistance: 0.0,
             },
         },
         PaletteEntry {
@@ -141,6 +142,23 @@ pub fn palette() -> &'static [PaletteEntry] {
             name: "DPDT relay",
             group: "Switches",
             make: || ComponentKind::relay(RelayForm::Dpdt, 5.0),
+        },
+        PaletteEntry {
+            name: "Antenna",
+            group: "Radio",
+            make: ComponentKind::antenna,
+        },
+        PaletteEntry {
+            name: "Variable capacitor",
+            group: "Radio",
+            make: ComponentKind::variable_capacitor,
+        },
+        PaletteEntry {
+            name: "Crystal earphone",
+            group: "Radio",
+            make: || ComponentKind::Earphone {
+                capacitance: EARPHONE_CAPACITANCE,
+            },
         },
         PaletteEntry {
             name: "Junction (connect crossing wires)",
@@ -269,6 +287,13 @@ pub fn palette() -> &'static [PaletteEntry] {
             group: "Diodes",
             make: || ComponentKind::Diode {
                 model: "1N914".into(),
+            },
+        },
+        PaletteEntry {
+            name: "1N34A germanium diode",
+            group: "Diodes",
+            make: || ComponentKind::Diode {
+                model: "1N34A".into(),
             },
         },
         PaletteEntry {

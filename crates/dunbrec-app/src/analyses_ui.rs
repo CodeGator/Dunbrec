@@ -92,21 +92,24 @@ impl Analyses {
     }
 }
 
-/// Designators of the independent sources in a netlist.
-fn sources(netlist: &Netlist) -> Vec<(String, bool)> {
+/// Designators of the independent sources in a netlist, each with whether it
+/// is a voltage; `antennas` takes those in too, which have a signal to give a
+/// frequency response but no steady value to sweep.
+fn sources(netlist: &Netlist, antennas: bool) -> Vec<(String, bool)> {
     netlist
         .elements
         .iter()
         .filter_map(|e| match e.kind {
             K::VoltageSource { .. } => Some((e.designator.clone(), true)),
             K::CurrentSource { .. } => Some((e.designator.clone(), false)),
+            K::Antenna { .. } if antennas => Some((e.designator.clone(), true)),
             _ => None,
         })
         .collect()
 }
 
-fn source_combo(ui: &mut Ui, id: &str, netlist: &Netlist, chosen: &mut String) {
-    let list = sources(netlist);
+fn source_combo(ui: &mut Ui, id: &str, netlist: &Netlist, antennas: bool, chosen: &mut String) {
+    let list = sources(netlist, antennas);
     if !list.iter().any(|(d, _)| d == chosen) {
         *chosen = list.first().map(|(d, _)| d.clone()).unwrap_or_default();
     }
@@ -253,7 +256,7 @@ impl Bode {
         let decades = [1.0, 10.0, 100.0, 1e3, 10e3, 100e3, 1e6, 10e6, 100e6, 1e9];
         ui.horizontal_wrapped(|ui| {
             ui.label("Input");
-            source_combo(ui, "bode_src", inp.netlist, &mut self.source);
+            source_combo(ui, "bode_src", inp.netlist, true, &mut self.source);
             ui.separator();
             ui.label("Output");
             probe_clicked = inp.bench.probe_button(ui, ProbeSlot::BodeOut, inp.probing);
@@ -400,7 +403,7 @@ impl Transfer {
             return;
         };
         let values = linear_steps(self.start, self.stop, self.points.max(2));
-        let is_voltage = sources(inp.netlist)
+        let is_voltage = sources(inp.netlist, false)
             .iter()
             .any(|(d, v)| *d == self.source && *v);
         match dc_sweep(inp.netlist, &s.models, &self.source, &values) {
@@ -425,7 +428,7 @@ impl Transfer {
         let mut probe_clicked = false;
         ui.horizontal_wrapped(|ui| {
             ui.label("Sweep");
-            source_combo(ui, "transfer_src", inp.netlist, &mut self.source);
+            source_combo(ui, "transfer_src", inp.netlist, false, &mut self.source);
             ui.add(
                 egui::DragValue::new(&mut self.start)
                     .speed(0.05)

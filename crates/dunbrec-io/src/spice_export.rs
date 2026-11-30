@@ -5,6 +5,9 @@
 //! * a switch becomes a resistor of its present on/off resistance;
 //! * a relay becomes the resistances and inductance of its coil, and its
 //!   contacts resistors as at rest: they do not move;
+//! * an antenna becomes sine sources for the carrier and sidebands of each
+//!   station, with the resistance and capacitance of its wire;
+//! * a variable capacitor becomes a capacitor as it is set;
 //! * a transformer becomes an inductor for each winding, with a resistor in
 //!   series for its wire, and `K` lines coupling them;
 //! * a current-controlled source (F/H) gets a 0 V sensing source for its
@@ -240,15 +243,78 @@ fn write_netlist(
             K::Inductor {
                 inductance,
                 initial_current,
+                resistance,
             } => {
                 let ic = initial_current.map_or(String::new(), |i| format!(" IC={}", num(i)));
+                let name = element_name('L', d);
+                let (mut text, mut from) = (String::new(), n[0].clone());
+                if *resistance > 0.0 {
+                    // The wire's resistance, then the coil.
+                    let inner = unused_net(netlist, format!("{}_x", sanitize(d)));
+                    let r = num(*resistance);
+                    let _ = writeln!(text, "R{name}_wire {from} {inner} {r}");
+                    from = inner;
+                }
+                let _ = write!(text, "{name} {from} {} {}{ic}", n[1], num(*inductance));
+                text
+            }
+            K::VariableCapacitor { .. } => {
+                let now = e.kind.variable_capacitance().unwrap_or_default();
                 format!(
-                    "{} {} {} {}{ic}",
-                    element_name('L', d),
+                    "* variable capacitor {d}, as it is set\n{} {} {} {}",
+                    element_name('C', d),
                     n[0],
                     n[1],
-                    num(*inductance)
+                    num(now)
                 )
+            }
+            &K::Earphone { capacitance } => {
+                let name = element_name('C', d);
+                format!(
+                    "* crystal earphone {d}\n{name} {} {} {}\nR{}_leak {} {} {}",
+                    n[0],
+                    n[1],
+                    num(capacitance),
+                    sanitize(d),
+                    n[0],
+                    n[1],
+                    num(dunbrec_core::EARPHONE_LEAK)
+                )
+            }
+            // Each station is its carrier and two sidebands, as sources in
+            // series from ground: what amplitude modulation is.
+            K::Antenna { stations } => {
+                let name = sanitize(d);
+                let mut text = format!("* antenna {d}: its stations as sine sources");
+                let mut from = "0".to_string();
+                let mut number = 0;
+                for station in stations {
+                    let side = station.amplitude * station.depth / 2.0;
+                    for (amplitude, frequency, phase) in [
+                        (station.amplitude, station.frequency, 0.0),
+                        (side, station.frequency - station.tone, 90.0),
+                        (side, station.frequency + station.tone, -90.0),
+                    ] {
+                        number += 1;
+                        let to = unused_net(netlist, format!("{name}_{number}"));
+                        let _ = write!(
+                            text,
+                            "\nV{name}_{number} {to} {from} SIN(0 {} {} 0 0 {})",
+                            num(amplitude),
+                            num(frequency),
+                            num(phase)
+                        );
+                        from = to;
+                    }
+                }
+                let middle = unused_net(netlist, format!("{name}_x"));
+                let r = num(dunbrec_core::ANTENNA_RESISTANCE);
+                let c = num(dunbrec_core::ANTENNA_CAPACITANCE);
+                let leak = num(dunbrec_core::ANTENNA_LEAK);
+                let _ = write!(text, "\nR{name} {from} {middle} {r}");
+                let _ = write!(text, "\nC{name} {middle} {} {c}", n[0]);
+                let _ = write!(text, "\nR{name}_leak {} 0 {leak}", n[0]);
+                text
             }
             K::Transformer {
                 ratio, coupling, ..
@@ -877,6 +943,70 @@ mod tests {
         assert!(text.contains("RLS1 0 LS1_x 8e0\n"), "{text}");
         assert!(text.contains("LS1 LS1_x b 2e-4\n"), "{text}");
         assert_eq!(import(&text).unwrap().parts.len(), 2);
+    }
+
+    #[test]
+    fn radio_parts_are_written_and_an_antenna_keeps_its_signal() {
+        let antenna = K::Antenna {
+            stations: vec![dunbrec_core::Station {
+                frequency: 1e6,
+                amplitude: 0.5,
+                tone: 1e3,
+                depth: 0.8,
+            }],
+        };
+        let text = export(&lone_part(antenna, &["a"]), "antenna", &[]).unwrap();
+        for line in [
+            "VANT1_1 ANT1_1 0 SIN(0 5e-1 1e6 0 0 0e0)\n",
+            "VANT1_2 ANT1_2 ANT1_1 SIN(0 2e-1 9.99e5 0 0 9e1)\n",
+            "VANT1_3 ANT1_3 ANT1_2 SIN(0 2e-1 1.001e6 0 0 -9e1)\n",
+            "RANT1 ANT1_3 ANT1_x 2.5e1\n",
+            "CANT1 ANT1_x 0 2e-10\n",
+        ] {
+            assert!(text.contains(line), "{line:?} in:\n{text}");
+        }
+        // Read back, the three sources add up to the station.
+        let back = import(&text).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        let sources: Vec<_> = back
+            .parts
+            .iter()
+            .filter_map(|p| match &p.kind {
+                K::VoltageSource { waveform } => Some(waveform),
+                _ => None,
+            })
+            .collect();
+        let station = dunbrec_core::Station {
+            frequency: 1e6,
+            amplitude: 0.5,
+            tone: 1e3,
+            depth: 0.8,
+        };
+        for n in 0..500 {
+            let t = f64::from(n) * 3.7e-6;
+            let sum: f64 = sources.iter().map(|w| w.value_at(t)).sum();
+            assert!((sum - station.value_at(t)).abs() < 1e-6, "{t}: {sum}");
+        }
+
+        let coil = K::Inductor {
+            inductance: 240e-6,
+            initial_current: None,
+            resistance: 5.0,
+        };
+        let text = export(&lone_part(coil, &["a", "b"]), "coil", &[]).unwrap();
+        assert!(
+            text.contains("RL1_wire 0 L1_x 5e0\nL1 L1_x b 2.4e-4\n"),
+            "{text}"
+        );
+        let varcap = lone_part(K::variable_capacitor(), &["a", "b"]);
+        let text = export(&varcap, "c", &[]).unwrap();
+        assert!(text.contains("C1 0 b 1.9e-10\n"), "{text}");
+        let earphone = K::Earphone { capacitance: 5e-9 };
+        let text = export(&lone_part(earphone, &["a", "b"]), "e", &[]).unwrap();
+        assert!(
+            text.contains("CEP1 0 b 5e-9\nREP1_leak 0 b 1e7\n"),
+            "{text}"
+        );
     }
 
     #[test]

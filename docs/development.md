@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–20, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–21, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -96,6 +96,20 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   `TimestepTooSmall`.
 - A relay differs from other digital parts: its inputs hold between the two thresholds, and a
   newer output event overtakes an older one, so a short pulse moves nothing.
+
+## Radio
+
+- The antenna (`radio.rs`) is the sum of its stations behind 25 Ω and 200 pF, with a 10 MΩ
+  leak so that a pin joined only to capacitors does not float. It asks for 30 steps per cycle
+  of its highest carrier (`STEPS_PER_CARRIER`), which keeps resonance within about 0.5 %.
+  SPICE export writes it exactly, as three sine sources a station.
+- A crystal radio takes about 50 million steps for each simulated second: some 5 ms of circuit
+  time a second in a release build.
+- The oscilloscope passes over points closer than it can use (`Scope::push`) and draws a
+  crowded trace as its highs and lows (`thinned`).
+- `earphones.rs` filters off the carrier and judges 10 ms of what is left for its strength and
+  pitch.
+- The 1N34A model is our own fit, not a maker's.
 
 ## The app
 

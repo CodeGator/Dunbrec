@@ -632,3 +632,34 @@ fn each_colour_of_led_drops_its_own_voltage() {
         assert!(off.abs() < 1e-6, "{colour:?}: {off}");
     }
 }
+
+#[test]
+fn d1n34a_is_a_germanium_diode() {
+    // Data sheet: at least 5 mA at 1 V, little leakage at -10 V; and a
+    // germanium diode conducts from about a quarter of a volt.
+    let diode = || K::Diode {
+        model: "1N34A".into(),
+    };
+    let current = |volts: f64| {
+        let netlist = NetlistBuilder::new()
+            .element(
+                "V",
+                K::VoltageSource {
+                    waveform: dc(volts),
+                },
+                &["a", "0"],
+            )
+            .element("D", diode(), &["a", "0"])
+            .build();
+        DcSweeper::new(&netlist, &library())
+            .unwrap()
+            .solve()
+            .unwrap()
+            .current("D")
+            .unwrap()
+    };
+    assert!(current(1.0) >= 5e-3, "{}", current(1.0));
+    assert!(current(-10.0).abs() <= 30e-6, "{}", current(-10.0));
+    assert!(current(0.25) > 100e-6, "{}", current(0.25));
+    assert!(current(0.1) < 100e-6, "{}", current(0.1));
+}

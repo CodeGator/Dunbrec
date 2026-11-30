@@ -332,6 +332,7 @@ fn classify(inst: &Instance) -> Option<(K, &'static [&'static str])> {
                 K::Inductor {
                     inductance: 1e-3,
                     initial_current: None,
+                    resistance: 0.0,
                 },
                 TWO,
             ),

@@ -1,6 +1,7 @@
 //! Keyboard shortcuts, the running simulation, the toolbar and the panels.
 
 use super::*;
+use crate::earphones::Heard;
 
 impl DunbrecApp {
     // ------------------------------------------------- simulation ---
@@ -182,6 +183,18 @@ impl DunbrecApp {
         }
     }
 
+    /// What reaches each earphone of the running simulation.
+    pub(super) fn heard_in_earphones(
+        &self,
+    ) -> std::collections::HashMap<dunbrec_core::ComponentId, Heard> {
+        match &self.live {
+            Some(_) if self.live_generation == self.active().doc.generation() => {
+                self.ear_meter.heard()
+            }
+            _ => Default::default(),
+        }
+    }
+
     /// The current through each LED, by part: from the running simulation, or from
     /// the DC operating point when stopped.
     pub(super) fn led_currents(
@@ -304,6 +317,7 @@ impl DunbrecApp {
                 self.debugger.sim_started();
                 self.led_meter = LedMeter::new(&live.netlist);
                 self.speaker_meter = SpeakerMeter::new(&live.netlist);
+                self.ear_meter = EarMeter::new(&live.netlist);
                 self.live = Some(live);
                 self.live_generation = self.active().doc.generation();
                 self.live_error = None;
@@ -413,6 +427,7 @@ impl DunbrecApp {
                     for s in samples {
                         self.led_meter.add(&s, self.live_speed);
                         self.speaker_meter.add(&s);
+                        self.ear_meter.add(&s);
                         feed(&mut self.bench, &self.signals.1, &s);
                         self.latest = Some(s);
                     }
@@ -813,6 +828,7 @@ impl DunbrecApp {
             leds: self.led_currents(),
             speakers: self.speaker_powers(),
             relays: self.pulled_in_relays(),
+            earphones: self.heard_in_earphones(),
         };
         let markers = self.bench.markers(self.active().doc.schematic());
         let title = self.active().name();

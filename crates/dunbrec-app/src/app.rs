@@ -17,6 +17,7 @@ use crate::debugger_ui::{Action as DebugAction, Debugger};
 use crate::dialog::{self, Dialog, Message, Unsaved};
 use crate::dock::{self, LAYOUT_KEY, Pane};
 use crate::document::Document;
+use crate::earphones::EarMeter;
 use crate::examples::{Category, examples};
 use crate::examples_ui::ExamplesWindow;
 use crate::guide::Guide;
@@ -265,6 +266,8 @@ pub struct DunbrecApp {
     led_meter: LedMeter,
     /// The power reaching each speaker of the running circuit.
     speaker_meter: SpeakerMeter,
+    /// What reaches each earphone of the running circuit.
+    ear_meter: EarMeter,
     /// Probe signals, keyed by (document generation, probe revision).
     signals: ((u64, u64), Signals),
     /// Bode plotter, curve tracer, DC transfer, function generator.
@@ -429,6 +432,7 @@ impl DunbrecApp {
             latest: None,
             led_meter: LedMeter::default(),
             speaker_meter: SpeakerMeter::default(),
+            ear_meter: EarMeter::default(),
             circuits: vec![OpenCircuit::new(doc)],
             active: 0,
             next_id: 1,

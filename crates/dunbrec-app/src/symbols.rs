@@ -420,6 +420,39 @@ pub fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
             p.push(line(&[(-0.25, -0.9), (-0.25, 0.9)]));
             p.push(line(&[(0.25, -0.9), (0.25, 0.9)]));
         }
+        ComponentKind::VariableCapacitor { .. } => {
+            p.push(line(&[(-2.0, 0.0), (-0.25, 0.0)]));
+            p.push(line(&[(0.25, 0.0), (2.0, 0.0)]));
+            p.push(line(&[(-0.25, -0.9), (-0.25, 0.9)]));
+            p.push(line(&[(0.25, -0.9), (0.25, 0.9)]));
+            // The arrow through it: it can be turned.
+            p.push(line(&[(-1.1, 1.1), (1.1, -1.1)]));
+            p.push(arrow_head((-1.1, 1.1), (1.2, -1.2), 0.45));
+            label = pos2(0.0, -1.6);
+        }
+        ComponentKind::Antenna { .. } => {
+            p.push(line(&[(0.0, 2.0), (0.0, -2.0)]));
+            p.push(line(&[
+                (-1.3, -2.0),
+                (0.0, -0.4),
+                (1.3, -2.0),
+                (-1.3, -2.0),
+            ]));
+            label = pos2(1.5, -1.0);
+        }
+        ComponentKind::Earphone { .. } => {
+            // The case, and the spout that goes into the ear.
+            p.push(Prim::Circle {
+                center: pos2(0.0, 0.0),
+                radius: 1.5,
+            });
+            p.push(line(&[(1.45, -0.4), (2.5, -0.4), (2.5, 0.4), (1.45, 0.4)]));
+            // The leads meet the circle where y is 1 from its middle.
+            for y in [-1.0, 1.0] {
+                p.push(line(&[(-3.0, y), (-1.12, y)]));
+            }
+            label = pos2(0.0, -2.6);
+        }
         ComponentKind::Inductor { .. } => {
             p.push(line(&[(-2.0, 0.0), (-1.2, 0.0)]));
             p.push(line(&[(1.2, 0.0), (2.0, 0.0)]));

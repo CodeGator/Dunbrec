@@ -40,9 +40,9 @@ use std::collections::{HashMap, HashSet};
 use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
     CD4066_DEFAULT_R_ON, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
-    DEFAULT_MCU_CLOCK, GateOp, LedColour, MICROPHONE_CURRENT, ModelKind, ModelLibrary, Netlist,
-    NodeId, OPAMP_PARTS, Point, Polarity, RelayForm, Rotation, Schematic, SwitchForm, Waveform,
-    build_netlist,
+    DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, LedColour, MICROPHONE_CURRENT, ModelKind,
+    ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Point, Polarity, RelayForm, Rotation, Schematic,
+    SwitchForm, Waveform, build_netlist,
 };
 use dunbrec_io::layout::{
     self, MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, pin_direction,
@@ -212,6 +212,21 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("transformer-ct", "10:1", TURNS),
     ("relay", "5", COIL),
     ("relay-dpdt", "5", COIL),
+    (
+        "varcap",
+        "365p",
+        "a variable capacitor's most capacitance; it starts at the middle",
+    ),
+    (
+        "antenna",
+        "default",
+        "the word default: medium wave stations at 600, 850 and 1200 kHz",
+    ),
+    (
+        "earphone",
+        "default",
+        "the word default: a crystal earphone",
+    ),
     ("vsource", "5", "DC volts"),
     ("vsine", "0.1@1k", "sine source: peak volts@hertz"),
     ("isource", "1m", "DC amps"),
@@ -333,6 +348,9 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "317" => "lm317",
         "xfmr" => "transformer",
         "spdt-relay" | "relay-spdt" => "relay",
+        "variable-capacitor" | "variablecapacitor" | "varicap" | "trimmer" => "varcap",
+        "aerial" => "antenna",
+        "crystal-earphone" | "earpiece" => "earphone",
         "dpdt-relay" | "relay_dpdt" => "relay-dpdt",
         "transformer_ct" | "centre-tapped-transformer" | "center-tapped-transformer" => {
             "transformer-ct"
@@ -372,6 +390,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
                 K::Inductor {
                     inductance: v,
                     initial_current: None,
+                    resistance: 0.0,
                 },
                 format!("inductor {}", format_value(v, "H")),
             )
@@ -453,6 +472,33 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
                 format!("{} relay, {} coil", form.name(), format_value(volts, "V")),
             )
         }
+        "varcap" => {
+            let mut kind = K::variable_capacitor();
+            if !value.eq_ignore_ascii_case("default") {
+                let most = positive()?;
+                if let K::VariableCapacitor {
+                    minimum, maximum, ..
+                } = &mut kind
+                {
+                    // A small one has a small least value too.
+                    *minimum = minimum.min(most / 20.0);
+                    *maximum = most;
+                }
+            }
+            let most = match kind {
+                K::VariableCapacitor { maximum, .. } => maximum,
+                _ => 0.0,
+            };
+            let summary = format!("variable capacitor, up to {}", format_value(most, "F"));
+            (kind, summary)
+        }
+        "antenna" => (K::antenna(), "antenna".to_string()),
+        "earphone" => (
+            K::Earphone {
+                capacitance: EARPHONE_CAPACITANCE,
+            },
+            "crystal earphone".to_string(),
+        ),
         "switch" => {
             let closed = match value.to_ascii_lowercase().as_str() {
                 "closed" => true,
@@ -2776,6 +2822,33 @@ C1 capacitor 10u INPUT BASE
         for bad in ["K3 relay 9 a 0 b c d", "K3 relay five a 0 b c d"] {
             assert!(parse_add(bad).unwrap_err().contains("5, 12 or 24"), "{bad}");
         }
+    }
+
+    #[test]
+    fn radio_parts_are_added_and_join_their_nets() {
+        let parts = parse_add(
+            "ANT1 antenna default AIR
+C1 capacitor 30p AIR TANK
+L1 inductor 240u TANK 0
+             C2 varcap 365p TANK 0
+D1 diode 1N34A TANK AUDIO
+R1 resistor 47k AUDIO 0
+             EP1 earphone default AUDIO 0",
+        )
+        .unwrap();
+        assert_eq!(parts[3].kind, K::variable_capacitor());
+        assert_eq!(parts[3].summary, "variable capacitor, up to 365 pF");
+        let mut s = Schematic::new();
+        add_parts(&mut s, &parts).unwrap();
+        for (d, pin, net) in [
+            ("ANT1", 0, "AIR"),
+            ("C2", 0, "TANK"),
+            ("D1", 1, "AUDIO"),
+            ("EP1", 0, "AUDIO"),
+        ] {
+            assert_eq!(node_of(&s, d, pin), net, "{d} pin {pin}");
+        }
+        assert_eq!(s.models.get("1N34A").unwrap().get_or("EG", 0.0), 0.67);
     }
 
     #[test]

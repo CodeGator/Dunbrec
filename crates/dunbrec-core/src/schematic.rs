@@ -397,6 +397,11 @@ const MICROPHONE: &[PinDef] = &[pin("+", 3, -1), pin("-", 3, 1)];
 /// Loudspeaker pins, both on the left; the cone faces right.
 const SPEAKER: &[PinDef] = &[pin("+", -3, -1), pin("-", -3, 1)];
 
+/// An antenna's one pin, below it.
+const ANTENNA: &[PinDef] = &[pin("ANT", 0, 2)];
+/// Earphone pins, both on the left.
+const EARPHONE: &[PinDef] = &[pin("1", -3, -1), pin("2", -3, 1)];
+
 /// 7805 pins in package order (pin 1 to pin 3).
 const LM7805: &[PinDef] = &[pin("IN", -5, 0), pin("GND", 0, 4), pin("OUT", 5, 0)];
 /// LM317 pins in package order (pin 1 to pin 3).
@@ -722,6 +727,26 @@ pub enum ComponentKind {
         inductance: f64,
         #[serde(default)]
         initial_current: Option<f64>,
+        /// Resistance of its wire (Ω), which sets how sharply it tunes.
+        #[serde(default)]
+        resistance: f64,
+    },
+    /// A capacitor turned by a knob, from `minimum` farads to `maximum`.
+    VariableCapacitor {
+        minimum: f64,
+        maximum: f64,
+        /// Where the knob is, from 0 (least) to 1 (most).
+        setting: f64,
+    },
+    /// A long wire aerial, with the stations it picks up. Its other end is
+    /// ground. See [`ANTENNA_CAPACITANCE`].
+    Antenna {
+        stations: Vec<Station>,
+    },
+    /// A crystal (piezo) earphone: its capacitance, with next to no current
+    /// through it.
+    Earphone {
+        capacitance: f64,
     },
     /// Holds V(+) - V(-) at the waveform value.
     VoltageSource {
@@ -941,6 +966,64 @@ pub enum ComponentKind {
     },
 }
 
+/// An amplitude-modulated radio station as an [`ComponentKind::Antenna`]
+/// receives it: a carrier whose strength follows a steady tone.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Station {
+    /// Carrier frequency (Hz).
+    pub frequency: f64,
+    /// Peak voltage of the carrier with no sound (V).
+    pub amplitude: f64,
+    /// Frequency of the tone it broadcasts (Hz).
+    pub tone: f64,
+    /// How far the tone swings the carrier's strength, from 0 to 1.
+    pub depth: f64,
+}
+
+impl Station {
+    /// The voltage it induces at time `t`.
+    pub fn value_at(&self, t: f64) -> f64 {
+        let tau = std::f64::consts::TAU;
+        let strength = 1.0 + self.depth * (tau * self.tone * t).sin();
+        self.amplitude * strength * (tau * self.frequency * t).sin()
+    }
+}
+
+/// The stations a new antenna picks up, across the medium wave band, each with
+/// a tone of its own.
+pub const STATIONS: [Station; 3] = [
+    Station {
+        frequency: 600e3,
+        amplitude: 0.2,
+        tone: 300.0,
+        depth: 0.8,
+    },
+    Station {
+        frequency: 850e3,
+        amplitude: 0.2,
+        tone: 500.0,
+        depth: 0.8,
+    },
+    Station {
+        frequency: 1200e3,
+        amplitude: 0.2,
+        tone: 800.0,
+        depth: 0.8,
+    },
+];
+
+/// What an antenna looks like to a circuit: the voltage the stations induce,
+/// behind this resistance (Ω) and the capacitance of the wire (F), the
+/// figures usual for a long wire on the medium wave band.
+pub const ANTENNA_RESISTANCE: f64 = 25.0;
+pub const ANTENNA_CAPACITANCE: f64 = 200e-12;
+/// The leak from an antenna to ground, which takes its static charge (Ω).
+pub const ANTENNA_LEAK: f64 = 10e6;
+/// The leak through a crystal earphone (Ω).
+pub const EARPHONE_LEAK: f64 = 10e6;
+/// The capacitance of a new crystal earphone (F).
+pub const EARPHONE_CAPACITANCE: f64 = 5e-9;
+
 /// The resistance across a relay's coil that stands for the losses in its iron
 /// and the capacitance of its winding, for each ohm of the coil. It sets how
 /// high the spike is when the current is cut off with nothing else to take it:
@@ -1159,6 +1242,36 @@ const RELAY_THRESHOLDS: (f64, f64) = (0.75, 0.1);
 const RELAY_TIMES: (f64, f64) = (7e-3, 5e-3);
 
 impl ComponentKind {
+    /// A variable capacitor of the kind made for medium wave radios, turned
+    /// to the middle.
+    pub fn variable_capacitor() -> ComponentKind {
+        ComponentKind::VariableCapacitor {
+            minimum: 15e-12,
+            maximum: 365e-12,
+            setting: 0.5,
+        }
+    }
+
+    /// An antenna picking up the [`STATIONS`].
+    pub fn antenna() -> ComponentKind {
+        ComponentKind::Antenna {
+            stations: STATIONS.to_vec(),
+        }
+    }
+
+    /// The capacitance of a variable capacitor where its knob is (F); `None`
+    /// for any other part.
+    pub fn variable_capacitance(&self) -> Option<f64> {
+        match *self {
+            ComponentKind::VariableCapacitor {
+                minimum,
+                maximum,
+                setting,
+            } => Some(minimum + (maximum - minimum) * setting),
+            _ => None,
+        }
+    }
+
     /// A relay with the usual values for a coil of `coil_voltage` volts: the
     /// nearest of [`RELAY_COILS`], scaled to the voltage asked for at the
     /// same power.
@@ -1191,7 +1304,10 @@ impl ComponentKind {
             ComponentKind::Resistor { .. }
             | ComponentKind::Capacitor { .. }
             | ComponentKind::Inductor { .. }
+            | ComponentKind::VariableCapacitor { .. }
             | ComponentKind::Switch { .. } => TWO_TERMINAL,
+            ComponentKind::Antenna { .. } => ANTENNA,
+            ComponentKind::Earphone { .. } => EARPHONE,
             ComponentKind::VoltageSource { .. } => VOLTAGE_SOURCE,
             ComponentKind::CurrentSource { .. } => CURRENT_SOURCE,
             ComponentKind::Diode { .. } | ComponentKind::Led { .. } => DIODE,
@@ -1242,7 +1358,9 @@ impl ComponentKind {
         match self {
             ComponentKind::Ground | ComponentKind::Junction => "",
             ComponentKind::Resistor { .. } => "R",
-            ComponentKind::Capacitor { .. } => "C",
+            ComponentKind::Capacitor { .. } | ComponentKind::VariableCapacitor { .. } => "C",
+            ComponentKind::Antenna { .. } => "ANT",
+            ComponentKind::Earphone { .. } => "EP",
             ComponentKind::Inductor { .. } => "L",
             ComponentKind::VoltageSource { .. } => "V",
             ComponentKind::CurrentSource { .. } => "I",

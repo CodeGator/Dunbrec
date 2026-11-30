@@ -165,6 +165,7 @@ fn inductor_shorts_and_capacitor_opens_in_dc() {
                 K::Inductor {
                     inductance: 1e-3,
                     initial_current: None,
+                    resistance: 0.0,
                 },
                 &["a", "b"],
             )

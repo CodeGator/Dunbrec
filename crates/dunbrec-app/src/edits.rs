@@ -191,6 +191,28 @@ pub fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String> {
             kind = K::relay(form, new);
             change(&name, old, new, "V")
         }
+        (
+            K::VariableCapacitor {
+                minimum,
+                maximum,
+                setting,
+            },
+            false,
+        ) => {
+            // The knob is turned to give the capacitance asked for.
+            let (least, most, new) = (*minimum, *maximum, positive()?);
+            // A hair over either end is that end.
+            if !(least * 0.999..=most * 1.001).contains(&new) || most <= least {
+                return Err(format!(
+                    "{name} goes from {} to {}.",
+                    format_value(least, "F"),
+                    format_value(most, "F")
+                ));
+            }
+            let old = least + (most - least) * *setting;
+            *setting = ((new - least) / (most - least)).clamp(0.0, 1.0);
+            change(&name, old, new, "F")
+        }
         (K::Potentiometer { resistance, .. }, false) => {
             let (old, new) = (*resistance, positive()?);
             *resistance = new;
@@ -420,6 +442,22 @@ mod tests {
             .unwrap()
             .designator
             .clone()
+    }
+
+    #[test]
+    fn a_variable_capacitor_is_turned_to_a_capacitance() {
+        let mut s = Schematic::new();
+        s.add_component(K::variable_capacitor(), Point::new(0, 0));
+        let line = |value: &str| SetLine {
+            part: "C1".into(),
+            wiper: false,
+            value: value.into(),
+        };
+        let planned = plan_set(&s, &line("120p")).unwrap();
+        let farads = planned.kind.variable_capacitance().unwrap();
+        assert!((farads - 120e-12).abs() < 1e-18, "{farads}");
+        let refused = plan_set(&s, &line("1n")).unwrap_err();
+        assert!(refused.contains("15 pF to 365 pF"), "{refused}");
     }
 
     #[test]

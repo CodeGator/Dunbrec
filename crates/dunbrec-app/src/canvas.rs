@@ -13,6 +13,7 @@ use egui::{
 };
 
 use crate::document::Document;
+use crate::earphones;
 use crate::leds::{self, Lights};
 use crate::library::ensure_model;
 use crate::speakers;
@@ -927,7 +928,26 @@ pub fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Ground | ComponentKind::Junction => String::new(),
         ComponentKind::Resistor { resistance } => format_value(*resistance, "Ω"),
         ComponentKind::Capacitor { capacitance, .. } => format_value(*capacitance, "F"),
-        ComponentKind::Inductor { inductance, .. } => format_value(*inductance, "H"),
+        ComponentKind::Inductor {
+            inductance,
+            resistance,
+            ..
+        } => {
+            let henries = format_value(*inductance, "H");
+            if *resistance > 0.0 {
+                format!("{henries}, {}", format_value(*resistance, "Ω"))
+            } else {
+                henries
+            }
+        }
+        ComponentKind::VariableCapacitor { .. } => {
+            format_value(kind.variable_capacitance().unwrap_or_default(), "F")
+        }
+        ComponentKind::Antenna { stations } => match stations.len() {
+            1 => "1 station".into(),
+            n => format!("{n} stations"),
+        },
+        ComponentKind::Earphone { capacitance } => format_value(*capacitance, "F"),
         ComponentKind::VoltageSource { waveform } => wave(waveform, "V"),
         ComponentKind::CurrentSource { waveform } => wave(waveform, "A"),
         ComponentKind::Diode { model }
@@ -1735,6 +1755,22 @@ impl Canvas {
             let box_rect = Rect::from_min_size(at, galley.size()).expand(3.0);
             painter.rect_filled(box_rect, 3.0, colors.annotation_bg);
             painter.galley(at, galley, colors.annotation_fg);
+        }
+
+        // What reaches each earphone: how strong the audio is, and its pitch.
+        for c in &s.components {
+            if let Some(heard) = lights.earphones.get(&c.id) {
+                let centre = p.screen(symbols::to_schematic(c, pos2(0.0, 0.0)));
+                let drop = symbols::bounds(c).bottom() - c.position.y as f32 + 0.3;
+                let below = centre + vec2(-self.camera.scale, self.camera.scale * drop);
+                painter.text(
+                    below,
+                    Align2::LEFT_TOP,
+                    earphones::describe(heard),
+                    FontId::proportional(14.0),
+                    colors.text,
+                );
+            }
         }
 
         // The sound each speaker is making, and the power reaching it.

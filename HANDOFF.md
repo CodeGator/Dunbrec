@@ -21,6 +21,9 @@ quotes; git has those.
 - **In 0.9.0, not yet tried by the user:** SPDT and DPDT relays (5, 12 or 24 V coil) and the
   example "Relay driver". The 12 and 24 V coil resistances, the inductances and the switching
   times were not checked against a maker's data sheet.
+- **In 0.9.0, not yet tried by the user:** radio parts: an antenna with AM stations, a
+  variable capacitor, a crystal earphone, the 1N34A diode, wire resistance for inductors and the
+  example "Crystal radio" (new category Radio).
 - **Next:** item H4 of the 30 November audit, a private report in `docs/` (not in Git; keep its
   details out of this file and commit messages). Walk the user through it step by step; they
   make the change. The report records what is done.
@@ -28,13 +31,13 @@ quotes; git has those.
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 727 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 749 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–20
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–21
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -116,6 +119,11 @@ cargo fmt --all
 **Parts**
 
 - Transformers are two coupled coils: no saturating core, no ideal version.
+- Radio: the user wants to build radio circuits. The first set (above) was agreed. Proposed,
+  not agreed: a quartz crystal, a JFET, a tapped coil, a spectrum view and oscilloscope settings
+  faster than 1 µs a division; later a mixer chip. FM broadcast frequencies are left out. Test
+  that a crystal oscillator starts and is on frequency before promising it.
+- The antenna makes up its stations; its other end is ground.
 - Relays are electrically real (coil resistance, inductance, pull-in, drop-out, switching
   times), with SPDT or DPDT contacts. Left out: bounce, sound, latching, solid-state and
   AC-coil relays. SPICE export writes the contacts at rest.

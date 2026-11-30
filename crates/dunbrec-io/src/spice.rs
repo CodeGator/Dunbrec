@@ -501,6 +501,7 @@ impl Importer {
                         K::Inductor {
                             inductance: l,
                             initial_current: ic,
+                            resistance: 0.0,
                         },
                         vec![net(&t[1]), net(&t[2])],
                     )

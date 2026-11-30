@@ -21,6 +21,7 @@ fn l(henries: f64, ic: Option<f64>) -> K {
     K::Inductor {
         inductance: henries,
         initial_current: ic,
+        resistance: 0.0,
     }
 }
 /// A 0 → `v` step at t = 0 with a 1 ns rise, held for the whole run.

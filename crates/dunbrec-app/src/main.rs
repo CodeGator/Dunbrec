@@ -19,6 +19,7 @@ mod debugger_ui;
 mod dialog;
 mod dock;
 mod document;
+mod earphones;
 mod edits;
 mod examples;
 mod examples_ui;

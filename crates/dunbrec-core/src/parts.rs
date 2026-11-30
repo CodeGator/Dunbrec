@@ -2,8 +2,9 @@
 //!
 //! These are the published manufacturer SPICE parameter sets (Fairchild /
 //! ON Semiconductor for the transistors; the industry-standard models for
-//! the diodes, as distributed with common SPICE tools). Dunbrec's
-//! simulator tests check each against the part's datasheet limits.
+//! the diodes, as distributed with common SPICE tools), except the germanium
+//! 1N34A, which is our own fit. Dunbrec's simulator tests check each against
+//! the part's datasheet limits.
 //!
 //! Parameters Dunbrec does not model yet (temperature coefficients such as
 //! XTI/XTB/EG, ITF/VTF/XTF, soft-breakdown terms) are kept so the models
@@ -124,6 +125,26 @@ pub fn standard_parts() -> Vec<LibraryPart> {
                     ("CJO", 4e-12),
                     ("M", 0.4),
                     ("TT", 20e-9),
+                ],
+            ),
+        },
+        LibraryPart {
+            description: "Germanium point-contact diode, the usual radio detector",
+            // Our own figures, fitted to the data sheet's limits (at least
+            // 5 mA at 1 V, little leakage at -10 V) and a germanium diode's
+            // low forward voltage. No breakdown voltage: it would be drawn as
+            // a zener.
+            model: m(
+                "1N34A",
+                ModelKind::Diode,
+                &[
+                    ("IS", 2e-7),
+                    ("N", 1.3),
+                    ("RS", 50.0),
+                    ("CJO", 0.8e-12),
+                    ("M", 0.3),
+                    ("VJ", 0.45),
+                    ("EG", 0.67),
                 ],
             ),
         },

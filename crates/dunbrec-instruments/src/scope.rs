@@ -198,6 +198,13 @@ impl Scope {
             // Time went backwards: a new run. Start afresh.
             self.clear();
         }
+        // Points closer together than the screen can use are passed over,
+        // or a radio's carrier would fill the memory with less than a
+        // screen of them.
+        let spacing = self.window() * HISTORY_WINDOWS / MAX_SAMPLES as f64;
+        if self.samples.back().is_some_and(|p| t - p.t < spacing) {
+            return;
+        }
         self.samples.push_back(Point { t, v });
         let keep_after = t - HISTORY_WINDOWS * self.window();
         while self.samples.len() > MAX_SAMPLES
@@ -339,6 +346,23 @@ mod tests {
             scope.push(t, [v, -v, f64::NAN, f64::NAN]);
             t += dt;
         }
+    }
+
+    #[test]
+    fn a_fast_signal_still_fills_the_screen() {
+        let mut s = Scope::default();
+        // A point every 20 ns for 20 ms, at 1 ms a division.
+        for n in 0..1_000_000 {
+            let t = f64::from(n) * 20e-9;
+            s.push(t, [(TAU * 1e3 * t).sin(), 0.0, 0.0, 0.0]);
+        }
+        s.update();
+        let sweep = s.sweep().unwrap();
+        let points = &sweep.points;
+        let shown = points.last().unwrap().t - points.first().unwrap().t;
+        assert!(shown >= s.window(), "{shown}");
+        assert!(points.len() <= 110_000, "{}", points.len());
+        assert_relative_eq!(sweep.frequency(0).unwrap(), 1e3, max_relative = 1e-2);
     }
 
     #[test]

@@ -17,10 +17,11 @@ use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, TIMER555_EDGE, TIMER555_PORTS, TIMER555_R_OFF,
-    TIMER555_R_ON, cd4066, led_display, lm317, lm386, lm7805, opamp, speaker, timer555,
+    TIMER555_R_ON, cd4066, earphone, led_display, lm317, lm386, lm7805, opamp, speaker, timer555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
+use crate::radio::Antenna;
 use crate::relay::{COIL_NET, RelayCoil};
 use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
 use crate::stamp::{BranchId, Stamper, node_rows};
@@ -792,17 +793,58 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         ComponentKind::Inductor {
             inductance,
             initial_current,
+            resistance,
         } => {
             let ic = initial_current
                 .map(|i| check_finite(e, "initial current", i))
                 .transpose()?;
-            Box::new(Inductor::new(
+            if !(resistance.is_finite() && *resistance >= 0.0) {
+                return Err(invalid(e, "wire resistance must not be below zero"));
+            }
+            let coil = Inductor::new(
                 name,
                 node(0),
                 node(1),
                 check_positive(e, "inductance", *inductance)?,
                 ic,
-            ))
+            );
+            Box::new(coil.with_resistance(*resistance))
+        }
+        &ComponentKind::VariableCapacitor {
+            minimum,
+            maximum,
+            setting,
+        } => {
+            check_positive(e, "least capacitance", minimum)?;
+            check_positive(e, "most capacitance", maximum)?;
+            if maximum < minimum {
+                return Err(invalid(
+                    e,
+                    "the most capacitance must not be below the least",
+                ));
+            }
+            if !(0.0..=1.0).contains(&setting) {
+                return Err(invalid(e, "the setting must be between 0 and 1"));
+            }
+            let now = e.kind.variable_capacitance().expect("a variable capacitor");
+            Box::new(Capacitor::new(name, node(0), node(1), now, None))
+        }
+        ComponentKind::Antenna { stations } => {
+            for station in stations {
+                check_positive(e, "station frequency", station.frequency)?;
+                check_positive(e, "station tone", station.tone)?;
+                if !(station.amplitude.is_finite() && station.amplitude >= 0.0) {
+                    return Err(invalid(e, "a station's strength must not be below zero"));
+                }
+                if !(0.0..=1.0).contains(&station.depth) {
+                    return Err(invalid(e, "a station's depth must be between 0 and 1"));
+                }
+            }
+            Box::new(Antenna::new(name, node(0), stations.clone()))
+        }
+        &ComponentKind::Earphone { capacitance } => {
+            let farads = check_positive(e, "capacitance", capacitance)?;
+            Box::new(Composite::new(name, earphone(farads), &e.nodes)?)
         }
         &ComponentKind::Transformer {
             ratio,
