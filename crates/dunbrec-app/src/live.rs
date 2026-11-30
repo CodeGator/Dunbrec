@@ -79,6 +79,11 @@ pub struct DebugSetup {
 
 /// How often the worker sends samples to the UI.
 const FLUSH_INTERVAL: Duration = Duration::from_millis(15);
+/// How long after the clock was last set a simulation must still be abreast of
+/// it to count as keeping pace again. Just after, even a slow one is.
+const PROOF: Duration = Duration::from_millis(500);
+/// It is abreast while no further behind than it would go in this long (s).
+const SLACK: f64 = 0.02;
 /// Most steps taken between checks of the clock and command queue.
 const STEPS_PER_SLICE: usize = 400;
 /// Most simulation steps a single microcontroller step may take. A sleeping
@@ -246,6 +251,8 @@ fn run(
                     speed = s;
                     wall_start = Instant::now();
                     sim_start = sim.time();
+                    // What was true of the old speed says nothing of this one.
+                    keeping_up = 1.0;
                 }
                 Ok(Command::SetMaxStep(h)) => {
                     if let Err(e) = sim.set_max_step(h) {
@@ -367,11 +374,18 @@ fn run(
                 };
                 wall_start = Instant::now();
                 sim_start = sim.time();
-            } else {
-                keeping_up = 1.0;
             }
         } else {
             thread::sleep(Duration::from_millis(1));
+        }
+        // A share once measured stands until the simulation has shown that it
+        // can stay abreast of the clock.
+        let elapsed = wall_start.elapsed();
+        if elapsed >= PROOF {
+            let due = sim_start + speed * elapsed.as_secs_f64();
+            if due - sim.time() <= SLACK * speed {
+                keeping_up = 1.0;
+            }
         }
 
         if last_flush.elapsed() >= FLUSH_INTERVAL {
@@ -473,6 +487,40 @@ mod tests {
             "{}",
             last.voltages[out]
         );
+    }
+
+    /// What the worker says of keeping up, over a second and a half, leaving
+    /// out what came in the first.
+    fn shares(max_step: f64, speed: f64) -> Vec<f64> {
+        let live = LiveSim::start(rc(), ModelLibrary::new(), max_step, speed, None).unwrap();
+        let begun = Instant::now();
+        let mut said = Vec::new();
+        while begun.elapsed() < Duration::from_millis(2500) {
+            for e in live.poll() {
+                if let Event::Status { keeping_up, .. } = e
+                    && begun.elapsed() > Duration::from_secs(1)
+                {
+                    said.push(keeping_up);
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(said.len() > 10, "{said:?}");
+        said
+    }
+
+    #[test]
+    fn a_circuit_too_slow_for_its_speed_goes_on_saying_so() {
+        // 100 s of circuit time a second in steps of 0.1 µs: far out of reach.
+        let said = shares(1e-7, 100.0);
+        assert!(said.iter().all(|&share| share < 0.5), "{said:?}");
+    }
+
+    #[test]
+    fn a_circuit_that_keeps_pace_says_that() {
+        // A thousand steps a second.
+        let said = shares(1e-5, 0.01);
+        assert!(said.iter().all(|&share| share == 1.0), "{said:?}");
     }
 
     #[test]
