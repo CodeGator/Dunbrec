@@ -4,7 +4,8 @@
 //! symbol has a lead ending exactly on each pin.
 
 use dunbrec_core::{
-    CommonPin, Component, ComponentKind, GateOp, Polarity, Rotation, SwitchForm, Waveform,
+    CommonPin, Component, ComponentKind, GateOp, Polarity, RelayForm, Rotation, SwitchForm,
+    Waveform,
 };
 use egui::{Pos2, Rect, pos2};
 
@@ -99,6 +100,61 @@ fn changeover_pole(prims: &mut Vec<Prim>, y: f32, up: f32, down: f32, thrown: bo
     let tip_y = y + (target - y) * 0.92;
     prims.push(line(&[(-1.0, y), (0.88, tip_y)]));
     y + (tip_y - y) * 0.53
+}
+
+/// The corners of a relay coil's box, from its top left to its bottom right.
+pub const RELAY_COIL: [(f32, f32); 2] = [(-4.0, -1.2), (-2.0, 1.2)];
+/// How far apart a relay's contacts are drawn.
+const RELAY_POLE_SPACING: f32 = 8.0;
+
+/// A relay: the coil on the left, and to its right each contact, its common
+/// end at the bottom and its blade towards NC at the top left, or towards NO
+/// at the top right while `pulled_in`. A broken line shows the coil moving
+/// them.
+pub fn relay(form: RelayForm, pulled_in: bool) -> Symbol {
+    let mut p = Vec::new();
+    let [(left, top), (right, bottom)] = RELAY_COIL;
+    p.push(rect(left, top, right, bottom));
+    p.push(line(&[(-3.0, -3.0), (-3.0, top)]));
+    p.push(line(&[(-3.0, bottom), (-3.0, 3.0)]));
+    p.push(text(-2.2, -2.4, "A1", 0.55));
+    p.push(text(-2.2, 2.4, "A2", 0.55));
+    let poles = match form {
+        RelayForm::Spdt => 1,
+        RelayForm::Dpdt => 2,
+    };
+    // Where the linkage has got to, on its way from the coil.
+    let mut from = right;
+    for pole in 0..poles {
+        let x = 2.0 + RELAY_POLE_SPACING * pole as f32;
+        p.push(line(&[(x, 3.0), (x, 1.0)]));
+        for side in [-1.0, 1.0] {
+            let throw = x + 2.0 * side;
+            p.push(line(&[(throw, -3.0), (throw, -1.0)]));
+        }
+        for (cx, cy) in [(x, 1.0), (x - 2.0, -1.0), (x + 2.0, -1.0)] {
+            p.push(Prim::Circle {
+                center: pos2(cx, cy),
+                radius: 0.12,
+            });
+        }
+        let side = if pulled_in { 1.0 } else { -1.0 };
+        p.push(line(&[(x, 1.0), (x + 1.88 * side, -0.88)]));
+        // Dashes as far as the middle of the blade.
+        let to = x + 0.94 * side;
+        while from + 0.15 < to {
+            p.push(line(&[(from + 0.15, 0.08), ((from + 0.5).min(to), 0.08)]));
+            from += 0.6;
+        }
+        from = to;
+        p.push(text(x - 1.2, -2.2, "NC", 0.5));
+        p.push(text(x + 2.8, -2.2, "NO", 0.5));
+        p.push(text(x + 0.75, 2.3, "C", 0.5));
+    }
+    Symbol {
+        prims: p,
+        label_anchor: pos2(-4.6, 0.0),
+    }
 }
 
 /// A regular polygon close enough to a circle to fill as a dot.
@@ -582,6 +638,7 @@ pub fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
                 label = pos2(0.0, -4.0);
             }
         },
+        ComponentKind::Relay { form, .. } => return relay(*form, false),
         ComponentKind::Gate { op, .. } => {
             gate_symbol(&mut p, *op);
             label = pos2(0.0, -2.2);

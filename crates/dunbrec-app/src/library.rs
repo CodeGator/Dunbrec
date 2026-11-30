@@ -10,8 +10,8 @@
 //! generic one, and is recognisable by its part number.
 
 use dunbrec_core::{
-    ComponentKind, DEFAULT_LOGIC_DELAY, DeviceModel, GateOp, ModelKind, Polarity, Schematic,
-    SwitchForm, Waveform,
+    ComponentKind, DEFAULT_LOGIC_DELAY, DeviceModel, GateOp, ModelKind, Polarity, RelayForm,
+    Schematic, SwitchForm, Waveform,
 };
 
 pub struct PaletteEntry {
@@ -131,6 +131,16 @@ pub fn palette() -> &'static [PaletteEntry] {
                 r_off: SWITCH_R_OFF,
                 momentary: true,
             },
+        },
+        PaletteEntry {
+            name: "SPDT relay",
+            group: "Switches",
+            make: || ComponentKind::relay(RelayForm::Spdt, 5.0),
+        },
+        PaletteEntry {
+            name: "DPDT relay",
+            group: "Switches",
+            make: || ComponentKind::relay(RelayForm::Dpdt, 5.0),
         },
         PaletteEntry {
             name: "Junction (connect crossing wires)",
@@ -668,7 +678,9 @@ mod tests {
                 "DPST switch",
                 "DPDT switch",
                 "Push button (normally open)",
-                "Push button (normally closed)"
+                "Push button (normally closed)",
+                "SPDT relay",
+                "DPDT relay"
             ]
         );
         // Searching by part type finds them.

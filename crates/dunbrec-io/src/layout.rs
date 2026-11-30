@@ -87,6 +87,10 @@ pub fn outward(offset: Point) -> Point {
 pub fn pin_direction(c: &Component, offset: Point) -> Point {
     let pins = c.kind.pins();
     let turn = |p: Point| c.transform(p) - c.position;
+    // A relay's pins are all along its top and bottom.
+    if matches!(c.kind, ComponentKind::Relay { .. }) {
+        return turn(Point::new(0, offset.y.signum()));
+    }
     if pins.len() <= MANY_PINS {
         return outward(turn(offset));
     }
@@ -125,7 +129,8 @@ fn spread(slots: &[(usize, i32)], spacing: i32) -> Vec<i32> {
 /// The room a part needs, across and down.
 fn room(kind: &ComponentKind) -> (i32, i32) {
     let pins = kind.pins();
-    if pins.len() <= MANY_PINS {
+    // A relay reaches further to one side of its middle than the other.
+    if pins.len() <= MANY_PINS && !matches!(kind, ComponentKind::Relay { .. }) {
         return (SPACING_X, SPACING_Y);
     }
     let span = |of: fn(Point) -> i32| {

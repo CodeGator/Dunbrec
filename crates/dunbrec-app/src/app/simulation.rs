@@ -128,6 +128,48 @@ impl DunbrecApp {
             .collect()
     }
 
+    /// Relays whose contacts have moved over: in the running simulation, or
+    /// at the DC operating point when stopped.
+    pub(super) fn pulled_in_relays(&self) -> std::collections::HashSet<dunbrec_core::ComponentId> {
+        let current = self.active().doc.generation();
+        let elements = &self.active().netlist.1.elements;
+        match (&self.live, &self.latest, &self.active().dc) {
+            (Some(_), Some(sample), _) if self.live_generation == current => sample
+                .relays
+                .iter()
+                .filter(|(_, pulled_in)| *pulled_in)
+                .filter_map(|&(index, _)| Some(elements.get(index)?.component))
+                .collect(),
+            (
+                None,
+                _,
+                Some(DcResults {
+                    outcome: Ok(t),
+                    generation,
+                }),
+            ) if *generation == current => elements
+                .iter()
+                .filter(|e| {
+                    let dunbrec_core::ComponentKind::Relay {
+                        coil_resistance,
+                        pull_in,
+                        ..
+                    } = e.kind
+                    else {
+                        return false;
+                    };
+                    // At a steady current the coil is its resistance, and
+                    // below its pull-in voltage it has not moved.
+                    t.currents
+                        .iter()
+                        .any(|(d, i)| *d == e.designator && i.abs() * coil_resistance >= pull_in)
+                })
+                .map(|e| e.component)
+                .collect(),
+            _ => Default::default(),
+        }
+    }
+
     /// The power reaching each speaker of the running simulation (W).
     pub(super) fn speaker_powers(
         &self,
@@ -770,6 +812,7 @@ impl DunbrecApp {
             logic: self.lit_leds(),
             leds: self.led_currents(),
             speakers: self.speaker_powers(),
+            relays: self.pulled_in_relays(),
         };
         let markers = self.bench.markers(self.active().doc.schematic());
         let title = self.active().name();

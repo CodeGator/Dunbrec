@@ -202,6 +202,13 @@ pub trait Device: Send + std::fmt::Debug {
         None
     }
 
+    /// Largest first step after an abrupt change anywhere (a breakpoint, a
+    /// switch flipped), for a device that answers one so quickly that a
+    /// longer step would pass over it. That step's error is not estimated.
+    fn first_step(&self) -> Option<f64> {
+        None
+    }
+
     /// True if the last accepted steps show trapezoidal ringing (see
     /// [`RingDetector`]); the scheduler then takes one damped step.
     fn ringing(&self) -> bool {

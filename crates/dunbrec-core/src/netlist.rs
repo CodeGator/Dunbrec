@@ -128,7 +128,8 @@ impl Netlist {
     /// for or remarking on (no other pin, no label): an unused
     /// microcontroller I/O pin, and the pins that only unused LEDs of a
     /// display are on. An LED is unused if neither of its pins is joined, or
-    /// if one that is often left open (a decimal point) is not.
+    /// if one that is often left open (a decimal point) is not. A relay may
+    /// have a whole contact spare, or one of a contact's two throws.
     pub fn unused_nets(&self) -> HashSet<NodeId> {
         let mut pins: HashMap<NodeId, usize> = HashMap::new();
         for &n in self.elements.iter().flat_map(|e| &e.nodes) {
@@ -140,6 +141,21 @@ impl Netlist {
             for (pin, &n) in e.kind.pins().iter().zip(&e.nodes) {
                 if pin.domain == crate::schematic::PinDomain::DigitalIo && alone(n) {
                     unused.insert(n);
+                }
+            }
+            if let crate::schematic::ComponentKind::Relay { form, .. } = e.kind {
+                let contacts: Vec<_> = form.contacts().collect();
+                // Each changeover contact is a pair: (COM, NC), (COM, NO).
+                for pole in contacts.chunks(2) {
+                    let (com, throws) = (pole[0].0, [pole[0].1, pole[1].1]);
+                    let open = |p: usize| alone(e.nodes[p]);
+                    let spare: Vec<usize> = match (open(com), throws.map(open)) {
+                        (true, [true, true]) => vec![com, throws[0], throws[1]],
+                        (false, [true, false]) => vec![throws[0]],
+                        (false, [false, true]) => vec![throws[1]],
+                        _ => Vec::new(),
+                    };
+                    unused.extend(spare.into_iter().map(|p| e.nodes[p]));
                 }
             }
             let segments = e.kind.led_segments().map_or(&[][..], |s| s.1);

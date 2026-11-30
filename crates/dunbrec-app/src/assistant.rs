@@ -54,8 +54,8 @@ RV1.wiper = 0.5
 SW1 = closed
 ```
 Values are plain engineering numbers (4.7k, 100n, 2.2M). This works for resistors, \
-capacitors, inductors, DC voltage and current sources, potentiometers, switches and the \
-turns ratio of a transformer (T1 = 12:1). \
+capacitors, inductors, DC voltage and current sources, potentiometers, switches, the \
+turns ratio of a transformer (T1 = 12:1) and the coil voltage of a relay (K1 = 12). \
 For anything else, describe the change in words.
 
 2. To change firmware, write a fenced block tagged dunbrec-file followed by the exact \
@@ -111,7 +111,10 @@ A new one has no program unless its value names a file the circuit already has: 
 one, ask the user to choose or create a program in the chip's properties first. Controlled \
 sources take their two output pins and then their two control pins. A transformer passes \
 only changing signals; the top ends of its windings, P1 and S1, are in phase, and each \
-side needs a net joined to ground.
+side needs a net joined to ground. A relay's coil, A1 and A2, takes far more current \
+than a chip pin can give (70 mA at 5 V): switch it with a transistor, and put a diode \
+across the coil with its cathode to the positive end. A contact's COM rests on NC and \
+moves to NO while the coil pulls it in.
 
 4. To remove parts, write a fenced block tagged dunbrec-remove with one designator per \
 line. Wires the user drew to a part stay where they are.

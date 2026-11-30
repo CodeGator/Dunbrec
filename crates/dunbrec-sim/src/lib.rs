@@ -34,6 +34,7 @@ pub mod macromodel;
 pub mod mcu;
 pub mod microphone;
 mod newton;
+pub mod relay;
 pub mod semiconductor;
 pub mod stamp;
 pub mod sweep;
@@ -67,6 +68,8 @@ mod nonlinear_tests;
 mod parts_tests;
 #[cfg(test)]
 mod regulator_tests;
+#[cfg(test)]
+mod relay_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

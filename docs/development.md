@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–19, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–20, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -82,6 +82,20 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   primary and two equal halves in series.
 - KiCad's `Transformer_1P_1S` and `_1P_SS` have no polarity dots: the top ends are taken to be
   in phase.
+
+## Relays
+
+- The coil (`relay.rs`) is the wire's resistance and the inductance in series, with a loss
+  resistance of 100 times the coil's across both (`relay_coil_resistances`): it sets the
+  switch-off spike. Its first step after any abrupt change is kept short (`Device::first_step`),
+  or the spike is stepped over.
+- The contacts are `SwitchDriver`s run by the digital engine, as the 555's switches are. The
+  coil's current is watched as the voltage on the wire's resistance, once each way round.
+- **A watched voltage must not jump.** With the losses across the inductance alone that voltage
+  did, and the scheduler, cutting the step towards a crossing that stayed put, gave up with
+  `TimestepTooSmall`.
+- A relay differs from other digital parts: its inputs hold between the two thresholds, and a
+  newer output event overtakes an older one, so a short pulse moves nothing.
 
 ## The app
 

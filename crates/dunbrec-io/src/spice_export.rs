@@ -3,6 +3,8 @@
 //! Dunbrec parts with no direct SPICE element are converted:
 //! * a potentiometer becomes two resistors meeting at the wiper;
 //! * a switch becomes a resistor of its present on/off resistance;
+//! * a relay becomes the resistances and inductance of its coil, and its
+//!   contacts resistors as at rest: they do not move;
 //! * a transformer becomes an inductor for each winding, with a resistor in
 //!   series for its wire, and `K` lines coupling them;
 //! * a current-controlled source (F/H) gets a 0 V sensing source for its
@@ -281,6 +283,32 @@ fn write_netlist(
                         };
                         let _ = write!(text, "\nK{name}{number} {a} {b} {}", num(*coupling));
                     }
+                }
+                text
+            }
+            &K::Relay {
+                form,
+                coil_resistance,
+                coil_inductance,
+                ..
+            } => {
+                let inner = unused_net(netlist, format!("{}_x", sanitize(d)));
+                let name = element_name('R', d);
+                let (wire, loss) = dunbrec_core::relay_coil_resistances(coil_resistance);
+                let mut text = format!(
+                    "* relay {d}: its coil, and its contacts at rest (they do not move here)"
+                );
+                let _ = write!(text, "\n{name} {} {inner} {}", n[0], num(wire));
+                let coil = element_name('L', d);
+                let _ = write!(text, "\n{coil} {inner} {} {}", n[1], num(coil_inductance));
+                let _ = write!(text, "\n{name}_loss {} {} {}", n[0], n[1], num(loss));
+                for (i, (a, b, when)) in form.contacts().enumerate() {
+                    let r = if when {
+                        dunbrec_core::RELAY_R_OFF
+                    } else {
+                        dunbrec_core::RELAY_R_ON
+                    };
+                    let _ = write!(text, "\n{name}_{} {} {} {}", i + 1, n[a], n[b], num(r));
                 }
                 text
             }
@@ -610,6 +638,7 @@ mod tests {
                 r_off: 1e9,
             },
             K::transformer(false),
+            K::relay(dunbrec_core::RelayForm::Spdt, 5.0),
             K::Microphone {
                 amplitude: 1e-4,
                 frequency: 1e3,
@@ -635,6 +664,7 @@ mod tests {
             "transformer",
             "switch",
             "microphone",
+            "relay",
             "no SPICE model",
             ".model DX",
         ] {
@@ -847,6 +877,21 @@ mod tests {
         assert!(text.contains("RLS1 0 LS1_x 8e0\n"), "{text}");
         assert!(text.contains("LS1 LS1_x b 2e-4\n"), "{text}");
         assert_eq!(import(&text).unwrap().parts.len(), 2);
+    }
+
+    #[test]
+    fn a_relay_is_written_as_its_coil_and_its_contacts_at_rest() {
+        let kind = K::relay(dunbrec_core::RelayForm::Spdt, 5.0);
+        let names = ["a", "b", "com", "nc", "no"];
+        let text = export(&lone_part(kind, &names), "relay", &[]).unwrap();
+        // The first pin's net is the helper's ground. The wire and the losses
+        // across the coil come to its 70 ohms.
+        assert!(text.contains("RK1 0 K1_x 7.0707070707070"), "{text}");
+        assert!(text.contains("LK1 K1_x b 1e-1\n"), "{text}");
+        assert!(text.contains("RK1_loss 0 b 7e3\n"), "{text}");
+        assert!(text.contains("RK1_1 com nc 5e-2\n"), "{text}");
+        assert!(text.contains("RK1_2 com no 1e9\n"), "{text}");
+        assert_eq!(import(&text).unwrap().parts.len(), 5);
     }
 
     #[test]

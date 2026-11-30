@@ -146,6 +146,25 @@ const DPDT: &[PinDef] = &[
     pin("2B", 2, 3),
 ];
 const POT: &[PinDef] = &[pin("A", -2, 0), pin("B", 2, 0), pin("W", 0, -2)];
+/// Relay pins: the coil's two on the left, then each contact's common pin at
+/// the bottom and its two throws at the top.
+const RELAY_SPDT: &[PinDef] = &[
+    pin("A1", -3, -3),
+    pin("A2", -3, 3),
+    pin("COM", 2, 3),
+    pin("NC", 0, -3),
+    pin("NO", 4, -3),
+];
+const RELAY_DPDT: &[PinDef] = &[
+    pin("A1", -3, -3),
+    pin("A2", -3, 3),
+    pin("COM1", 2, 3),
+    pin("NC1", 0, -3),
+    pin("NO1", 4, -3),
+    pin("COM2", 10, 3),
+    pin("NC2", 8, -3),
+    pin("NO2", 12, -3),
+];
 /// Transformer pins: the primary on the left, the secondary on the right. The
 /// top pin of each winding is in phase with the other's.
 const TRANSFORMER: &[PinDef] = &[
@@ -741,6 +760,28 @@ pub enum ComponentKind {
         r_on: f64,
         r_off: f64,
     },
+    /// An electromagnetic relay: a coil, electrically separate from one or
+    /// two changeover contacts that move when enough current flows in it,
+    /// either way round. See [`ComponentKind::relay`].
+    Relay {
+        form: RelayForm,
+        /// The voltage the coil is sold for (V). A label: the coil behaves
+        /// as the values below say.
+        coil_voltage: f64,
+        /// Resistance of the coil's wire (Ω).
+        coil_resistance: f64,
+        /// Inductance of the coil (H).
+        coil_inductance: f64,
+        /// The contacts move over once the coil's current reaches what this
+        /// voltage drives through its resistance (V)...
+        pull_in: f64,
+        /// ...and fall back once it is down to what this one does (V).
+        drop_out: f64,
+        /// How long the contacts take to move over (s)...
+        operate_time: f64,
+        /// ...and to fall back (s).
+        release_time: f64,
+    },
     /// Total resistance between A and B; `wiper` is 0.0 (at A) to 1.0 (at B).
     Potentiometer {
         resistance: f64,
@@ -900,6 +941,26 @@ pub enum ComponentKind {
     },
 }
 
+/// The resistance across a relay's coil that stands for the losses in its iron
+/// and the capacitance of its winding, for each ohm of the coil. It sets how
+/// high the spike is when the current is cut off with nothing else to take it:
+/// about this many times the voltage that was driving the coil.
+pub const RELAY_COIL_LOSS_RATIO: f64 = 100.0;
+
+/// The two resistances of a relay coil of `resistance` ohms: that in series
+/// with its inductance, and that of the losses across both. The first is a
+/// little more than the coil's, so that the two come to it exactly.
+pub fn relay_coil_resistances(resistance: f64) -> (f64, f64) {
+    let loss = resistance * RELAY_COIL_LOSS_RATIO;
+    let wire = 1.0 / (1.0 / resistance - 1.0 / loss);
+    (wire, loss)
+}
+
+/// Resistance of a relay's closed contact (Ω)...
+pub const RELAY_R_ON: f64 = 0.05;
+/// ...and of an open one.
+pub const RELAY_R_OFF: f64 = 1e9;
+
 /// One winding of a transformer, between two of its pins.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Winding {
@@ -1048,7 +1109,81 @@ impl SwitchForm {
     }
 }
 
+/// The contacts of a [`ComponentKind::Relay`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RelayForm {
+    /// One changeover contact: COM goes to NC, or to NO while pulled in.
+    Spdt,
+    /// Two changeover contacts that move together.
+    Dpdt,
+}
+
+impl RelayForm {
+    pub const ALL: [RelayForm; 2] = [RelayForm::Spdt, RelayForm::Dpdt];
+
+    pub fn name(self) -> &'static str {
+        self.switch().name()
+    }
+
+    /// The switch whose contacts are arranged the same way.
+    fn switch(self) -> SwitchForm {
+        match self {
+            RelayForm::Spdt => SwitchForm::Spdt,
+            RelayForm::Dpdt => SwitchForm::Dpdt,
+        }
+    }
+
+    /// The contacts as `(pin, pin, closed_when_pulled_in)`, the pins counted
+    /// as in [`ComponentKind::pins`], after the coil's two.
+    pub fn contacts(self) -> impl Iterator<Item = (usize, usize, bool)> {
+        self.switch()
+            .contacts()
+            .iter()
+            .map(|&(a, b, when)| (a + RELAY_COIL_PINS, b + RELAY_COIL_PINS, when))
+    }
+}
+
+/// A relay's coil is its first two pins.
+const RELAY_COIL_PINS: usize = 2;
+
+/// The coil voltages relays are commonly sold for, with the resistance (Ω)
+/// and inductance (H) of each coil. The resistances are those of the common
+/// 0.36 W relay modules; the inductances are typical figures.
+pub const RELAY_COILS: [(f64, f64, f64); 3] =
+    [(5.0, 70.0, 0.1), (12.0, 400.0, 0.57), (24.0, 1600.0, 2.3)];
+
+/// The part of its coil voltage at which a new relay pulls in, and the part
+/// at which it drops out again.
+const RELAY_THRESHOLDS: (f64, f64) = (0.75, 0.1);
+/// How long a new relay's contacts take to move over and to fall back (s).
+const RELAY_TIMES: (f64, f64) = (7e-3, 5e-3);
+
 impl ComponentKind {
+    /// A relay with the usual values for a coil of `coil_voltage` volts: the
+    /// nearest of [`RELAY_COILS`], scaled to the voltage asked for at the
+    /// same power.
+    pub fn relay(form: RelayForm, coil_voltage: f64) -> ComponentKind {
+        let &(volts, ohms, henries) = RELAY_COILS
+            .iter()
+            .min_by(|a, b| {
+                (a.0 - coil_voltage)
+                    .abs()
+                    .total_cmp(&(b.0 - coil_voltage).abs())
+            })
+            .expect("there are coils");
+        let scale = (coil_voltage / volts).powi(2);
+        ComponentKind::Relay {
+            form,
+            coil_voltage,
+            coil_resistance: ohms * scale,
+            coil_inductance: henries * scale,
+            pull_in: RELAY_THRESHOLDS.0 * coil_voltage,
+            drop_out: RELAY_THRESHOLDS.1 * coil_voltage,
+            operate_time: RELAY_TIMES.0,
+            release_time: RELAY_TIMES.1,
+        }
+    }
+
     pub fn pins(&self) -> &'static [PinDef] {
         match self {
             ComponentKind::Ground => GROUND,
@@ -1068,6 +1203,10 @@ impl ComponentKind {
                 SwitchForm::Dpdt => DPDT,
             },
             ComponentKind::Potentiometer { .. } => POT,
+            ComponentKind::Relay { form, .. } => match form {
+                RelayForm::Spdt => RELAY_SPDT,
+                RelayForm::Dpdt => RELAY_DPDT,
+            },
             ComponentKind::Transformer {
                 centre_tapped: false,
                 ..
@@ -1112,6 +1251,7 @@ impl ComponentKind {
             ComponentKind::Mosfet { .. } => "M",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",
             ComponentKind::Potentiometer { .. } => "RV",
+            ComponentKind::Relay { .. } => "K",
             ComponentKind::Transformer { .. } => "T",
             ComponentKind::Speaker { .. } => "LS",
             ComponentKind::Microphone { .. } => "MK",

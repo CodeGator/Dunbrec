@@ -218,6 +218,7 @@ impl Properties {
                         a | self.value(ui, id, "On resistance", "Ω", r_on)
                             | self.value(ui, id, "Off resistance", "Ω", r_off)
                     }
+                    kind @ ComponentKind::Relay { .. } => self.relay(ui, id, kind),
                     ComponentKind::Potentiometer { resistance, wiper } => {
                         let a = self.value(ui, id, "Resistance", "Ω", resistance);
                         ui.label("Wiper");
@@ -655,6 +656,61 @@ impl Properties {
         }
     }
 
+    /// A relay's fields: a choice of the usual coils, which fills in the
+    /// values below it, and those values. True if anything changed.
+    fn relay(&mut self, ui: &mut Ui, id: ComponentId, kind: &mut ComponentKind) -> bool {
+        let ComponentKind::Relay {
+            form,
+            coil_voltage,
+            coil_resistance,
+            coil_inductance,
+            pull_in,
+            drop_out,
+            operate_time,
+            release_time,
+        } = kind
+        else {
+            unreachable!("a relay");
+        };
+        ui.label("Coil");
+        let mut chosen = None;
+        egui::ComboBox::from_id_salt(("relay", id))
+            .selected_text(format_value(*coil_voltage, "V"))
+            .show_ui(ui, |ui| {
+                for (volts, ..) in dunbrec_core::RELAY_COILS {
+                    let name = format_value(volts, "V");
+                    // Choosing the present one again restores its values.
+                    if ui.selectable_label(*coil_voltage == volts, name).clicked() {
+                        chosen = Some(volts);
+                    }
+                }
+            });
+        ui.end_row();
+        if let Some(volts) = chosen {
+            let form = *form;
+            *kind = ComponentKind::relay(form, volts);
+            return true;
+        }
+        // Short names: a wide first column cuts off a narrow panel.
+        let mut changed = self.value(ui, id, "Resistance", "Ω", coil_resistance);
+        changed |= self.value(ui, id, "Inductance", "H", coil_inductance);
+        changed |= self.value(ui, id, "Pull-in", "V", pull_in);
+        changed |= self.value(ui, id, "Drop-out", "V", drop_out);
+        changed |= self.value(ui, id, "Operate time", "s", operate_time);
+        changed |= self.value(ui, id, "Release time", "s", release_time);
+        help_row(
+            ui,
+            "A1 and A2 are the coil, either way round. Each common contact, C, \
+             rests on NC and moves to NO when the coil's current reaches what \
+             the pull-in voltage drives; it stays until the current falls to \
+             that of the drop-out voltage. Put a diode across the coil, its \
+             cathode to the positive end: switching the coil off otherwise \
+             makes a spike of hundreds of volts. Changing a value while the \
+             circuit runs restarts it.",
+        );
+        changed
+    }
+
     /// A turns ratio field ("10:1", "1:20"); true if `ratio` changed.
     fn ratio(&mut self, ui: &mut Ui, id: ComponentId, ratio: &mut f64) -> bool {
         const LABEL: &str = "Turns ratio";
@@ -1036,6 +1092,11 @@ pub fn kind_name(kind: &ComponentKind) -> &'static str {
             ..
         } => "DPST switch",
         ComponentKind::MultiSwitch { .. } => "DPDT switch",
+        ComponentKind::Relay {
+            form: dunbrec_core::RelayForm::Spdt,
+            ..
+        } => "SPDT relay",
+        ComponentKind::Relay { .. } => "DPDT relay",
         ComponentKind::Potentiometer { .. } => "Potentiometer",
         ComponentKind::Transformer {
             centre_tapped: false,

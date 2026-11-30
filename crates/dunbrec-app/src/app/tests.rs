@@ -2629,6 +2629,41 @@ fn a_running_speaker_shows_the_power_reaching_it() {
 }
 
 #[test]
+fn a_relay_is_shown_pulled_in_while_its_coil_holds_it() {
+    let mut f = fixture("relay-shown");
+    let index = examples()
+        .iter()
+        .position(|e| e.name == "Relay driver")
+        .unwrap();
+    f.rig.app.request(Pending::Example(index));
+    f.rig.settle();
+    f.not_now();
+    // The switch is open: at rest, stopped and running.
+    assert!(f.rig.app.pulled_in_relays().is_empty());
+    let doc = &mut f.rig.app.active_mut().doc;
+    let switch = doc
+        .schematic()
+        .components
+        .iter()
+        .find(|c| matches!(c.kind, dunbrec_core::ComponentKind::Switch { .. }))
+        .unwrap()
+        .id;
+    doc.edit(|s| crate::canvas::toggle_switch(s, switch));
+    f.rig.settle();
+    f.rig.app.run_pressed(false);
+    let started = std::time::Instant::now();
+    while f.rig.app.pulled_in_relays().len() != 1 {
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "{:?}",
+            f.rig.app.live_error
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        f.rig.frame(vec![]);
+    }
+}
+
+#[test]
 fn updates_are_checked_for_from_the_help_menu_even_with_no_project() {
     let mut f = fixture("updates");
     let (url, server) = crate::updates::stand_in("200 OK", r#"{"tag_name":"v999.0.0"}"#);

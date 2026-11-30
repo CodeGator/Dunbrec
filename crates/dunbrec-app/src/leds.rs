@@ -33,6 +33,8 @@ pub struct Lights {
     pub leds: HashMap<ComponentId, Vec<f64>>,
     /// The power reaching each speaker of a running circuit (W).
     pub speakers: HashMap<ComponentId, f64>,
+    /// Relays whose contacts have moved over.
+    pub relays: HashSet<ComponentId>,
 }
 
 /// How brightly an LED carrying `current` shines, from 0 to 1. The eye sees
@@ -215,6 +217,7 @@ mod tests {
             voltages: Vec::new(),
             currents: currents.to_vec(),
             lamps: Vec::new(),
+            relays: Vec::new(),
         }
     }
 

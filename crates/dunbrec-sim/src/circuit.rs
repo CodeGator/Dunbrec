@@ -3,7 +3,8 @@
 use std::collections::{BTreeSet, HashSet};
 
 use dunbrec_core::{
-    ComponentKind, Element, MICROPHONE_CURRENT, ModelLibrary, Netlist, NodeId, Polarity, Severity,
+    ComponentKind, Element, MICROPHONE_CURRENT, ModelLibrary, Netlist, NodeId, Polarity,
+    RELAY_R_OFF, RELAY_R_ON, Severity,
 };
 
 use crate::device::StampContext;
@@ -20,6 +21,7 @@ use crate::macromodel::{
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
+use crate::relay::{COIL_NET, RelayCoil};
 use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
 use crate::stamp::{BranchId, Stamper, node_rows};
 
@@ -100,6 +102,21 @@ impl Circuit {
         let mut digital = Vec::new();
         let mut mcus = Vec::new();
         for (index, element) in netlist.elements.iter().enumerate() {
+            if let ComponentKind::Relay { .. } = element.kind {
+                let (spec, switches) = relay_logic(
+                    index,
+                    element,
+                    devices[index].as_ref(),
+                    slots[index],
+                    devices.len(),
+                )?;
+                for switch in switches {
+                    devices.push(Box::new(switch));
+                    slots.push((None, None));
+                }
+                digital.push(spec);
+                continue;
+            }
             if let ComponentKind::Timer555 = element.kind {
                 let (spec, switches) = timer555_logic(
                     index,
@@ -510,6 +527,76 @@ fn cd4066_logic(
     Ok((spec, switches))
 }
 
+/// The contacts of a relay placed as element `index`, whose coil is
+/// `device` (a [`RelayCoil`]): one input reads the voltage across the coil's
+/// resistance, one the same the other way round, and each contact is a switch
+/// between its two pins, in [`RelayForm::contacts`] order.
+fn relay_logic(
+    index: usize,
+    element: &Element,
+    device: &dyn Device,
+    (_, first_internal): (Option<BranchId>, Option<NodeId>),
+    first_driver: usize,
+) -> Result<(PartSpec, Vec<SwitchDriver>), SimError> {
+    let ComponentKind::Relay {
+        form,
+        pull_in,
+        drop_out,
+        operate_time,
+        release_time,
+        ..
+    } = element.kind
+    else {
+        unreachable!("only relays come here");
+    };
+    let pull_in = check_positive(element, "pull-in voltage", pull_in)?;
+    let drop_out = check_positive(element, "drop-out voltage", drop_out)?;
+    if drop_out >= pull_in {
+        return Err(invalid(
+            element,
+            "the drop-out voltage must be below the pull-in voltage",
+        ));
+    }
+    check_positive(element, "operate time", operate_time)?;
+    check_positive(element, "release time", release_time)?;
+    debug_assert_eq!(device.internal_nodes(), [COIL_NET]);
+    let (p, middle) = (
+        element.nodes[0],
+        first_internal.expect("a relay coil has an internal net"),
+    );
+    let sense = |p, n| InputSense {
+        p,
+        n,
+        rise: pull_in,
+        fall: drop_out,
+    };
+    let switches: Vec<SwitchDriver> = form
+        .contacts()
+        .map(|(a, b, _)| {
+            let pins = element.kind.pins();
+            SwitchDriver::new(
+                format!("{}:{}-{}", element.designator, pins[a].name, pins[b].name),
+                (element.nodes[a], element.nodes[b]),
+                (RELAY_R_ON, RELAY_R_OFF),
+                RELAY_EDGE,
+                CMOS_5V,
+            )
+        })
+        .collect();
+    let spec = PartSpec {
+        element: index,
+        kind: element.kind.clone(),
+        inputs: vec![sense(p, middle), sense(middle, p)],
+        drivers: (first_driver..first_driver + switches.len()).collect(),
+        output_nodes: vec![None; switches.len()],
+    };
+    Ok((spec, switches))
+}
+
+/// How long a relay's contact takes to change between open and closed as it
+/// parts or touches (s).
+const RELAY_EDGE: f64 = 1e-6;
+
 fn invalid(e: &Element, message: impl Into<String>) -> SimError {
     SimError::InvalidParameter {
         designator: e.designator.clone(),
@@ -657,6 +744,21 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
                 n: node(1),
                 resistance: if *closed { r_on } else { r_off },
             })
+        }
+        &ComponentKind::Relay {
+            coil_voltage,
+            coil_resistance,
+            coil_inductance,
+            ..
+        } => {
+            check_positive(e, "coil voltage", coil_voltage)?;
+            Box::new(RelayCoil::new(
+                name,
+                node(0),
+                node(1),
+                check_positive(e, "coil resistance", coil_resistance)?,
+                check_positive(e, "coil inductance", coil_inductance)?,
+            ))
         }
         ComponentKind::Potentiometer { resistance, wiper } => {
             let resistance = check_positive(e, "resistance", *resistance)?;

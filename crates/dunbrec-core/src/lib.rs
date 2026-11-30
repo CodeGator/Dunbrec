@@ -25,7 +25,8 @@ pub use netlist::{
 pub use schematic::{
     CD4066_DEFAULT_R_ON, CD4066_PINS, CD4066_R_ON, CD4066_SWITCHES, CommonPin, Component,
     ComponentId, ComponentKind, DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, GateOp, LabelId, LedColour,
-    MICROPHONE_CURRENT, NetLabel, OPAMP_PARTS, PinDomain, Point, Polarity, Rotation, SOURCE_PREFIX,
-    SPEAKER_COIL, SPEAKER_IMPEDANCES, Schematic, SourceFile, SourceLanguage, SwitchForm, Waveform,
-    Winding, Wire, WireId, source_language_of,
+    MICROPHONE_CURRENT, NetLabel, OPAMP_PARTS, PinDomain, Point, Polarity, RELAY_COIL_LOSS_RATIO,
+    RELAY_COILS, RELAY_R_OFF, RELAY_R_ON, RelayForm, Rotation, SOURCE_PREFIX, SPEAKER_COIL,
+    SPEAKER_IMPEDANCES, Schematic, SourceFile, SourceLanguage, SwitchForm, Waveform, Winding, Wire,
+    WireId, relay_coil_resistances, source_language_of,
 };

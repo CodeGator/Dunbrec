@@ -109,6 +109,15 @@ const GUIDE: &[Section] = &[
             "• Passive: resistors, capacitors, inductors, potentiometers and transformers.",
             "• Switches: double-click a switch to flip it, also while running; a push button is \
              pressed for as long as the mouse is held on it.",
+            "• Relays, also under Switches: current in the coil (A1 and A2, either way round) \
+             moves each common contact, C, from NC to NO. Choose a 5, 12 or 24 V coil in \
+             Properties. It pulls in at three quarters of that voltage, holds until it falls to \
+             a tenth, and takes a few milliseconds to move; while it is pulled in its coil is \
+             filled with colour. Put a diode across the coil, cathode to the positive end, or \
+             switching it off makes a spike of hundreds of volts. A 5 V coil takes about \
+             70 mA, more than a microcontroller pin can give: use a transistor. Not simulated: \
+             contact bounce and latching relays. A DC transfer analysis shows where a relay \
+             pulls in, but not that it holds on below that.",
             "• Wiring: the junction. Sources: ground, and voltage, sine, pulse and current \
              sources.",
             "• Diodes and Transistors: generic parts and some real ones.",
@@ -199,8 +208,9 @@ const GUIDE: &[Section] = &[
              They are drawn with wires if there are up to 60 parts, and otherwise joined by net \
              labels. KiCad's own arrangement is not kept.",
             "File > Export SPICE netlist… writes the circuit for other simulators. Logic parts, \
-             microcontrollers, 555 timers and CD4066 switches cannot be exported. For now, \
-             Dunbrec cannot import its own export if it holds a chip such as an op-amp.",
+             microcontrollers, 555 timers and CD4066 switches cannot be exported. A relay is \
+             exported with its contacts at rest: they do not move there. For now, Dunbrec \
+             cannot import its own export if it holds a chip such as an op-amp.",
         ],
         pictures: &[],
     },

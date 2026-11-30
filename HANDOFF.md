@@ -18,6 +18,9 @@ quotes; git has those.
   supply". Then Help > Check for updates, and the About box: a Contributors tab (from
   `CONTRIBUTORS.md`, as in Adua) and shorter text. The app icon beside the title on the
   Projects screen. A user guide (also on F1), and the Help menu reordered.
+- **In 0.9.0, not yet tried by the user:** SPDT and DPDT relays (5, 12 or 24 V coil) and the
+  example "Relay driver". The 12 and 24 V coil resistances, the inductances and the switching
+  times were not checked against a maker's data sheet.
 - **Next:** item H4 of the 30 November audit, a private report in `docs/` (not in Git; keep its
   details out of this file and commit messages). Walk the user through it step by step; they
   make the change. The report records what is done.
@@ -25,13 +28,13 @@ quotes; git has those.
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 707 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 727 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–19
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–20
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -113,6 +116,9 @@ cargo fmt --all
 **Parts**
 
 - Transformers are two coupled coils: no saturating core, no ideal version.
+- Relays are electrically real (coil resistance, inductance, pull-in, drop-out, switching
+  times), with SPDT or DPDT contacts. Left out: bounce, sound, latching, solid-state and
+  AC-coil relays. SPICE export writes the contacts at rest.
 - Dual op-amps are placed one triangle per amplifier: no 8-pin package, no linked U1A/U1B.
 - Noise and distortion are not analysed.
 - The microphone is an electret that hears a sine wave. No live input, no sound files.
@@ -152,9 +158,13 @@ cargo fmt --all
     thread. Moving them off it is a redesign: only if sluggishness shows, and agreed first.
 11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
     as "singular", as transformers did before they were guarded (see the development notes).
+    A relay's coil with its diode is guarded and tested.
 12. **Our own SPICE export with a chip model can't be imported back:** the importer wants a
     `.subckt` before its use, and the export writes it after.
-13. **Properties descriptions cut off** in a narrow panel for the 555, CD4066, displays and other
+13. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
+    one end of the jump may end the run as "timestep too small" (see Relays in the
+    development notes).
+14. **Properties descriptions cut off** in a narrow panel for the 555, CD4066, displays and other
     older parts; the speaker, LM386 and op-amps use `help_row`, which wraps.
 
 ## Offered, not agreed (ask first)
