@@ -18,12 +18,14 @@ quotes; git has those.
   supply". Then Help > Check for updates, and the About box: a Contributors tab (from
   `CONTRIBUTORS.md`, as in Adua) and shorter text. The app icon beside the title on the
   Projects screen. A user guide (also on F1), and the Help menu reordered.
-- **Next:** not chosen.
+- **Next:** item H4 of the 30 November audit, a private report in `docs/` (not in Git; keep its
+  details out of this file and commit messages). Walk the user through it step by step; they
+  make the change. The report records what is done.
 - **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 706 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 707 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
