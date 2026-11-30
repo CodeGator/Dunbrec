@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       # Pinned, so that a release is built with the Rust that Dunbrec was tested with. Change it
-      # deliberately.
+      # deliberately, here and in check.yml.
       - name: Install Rust
         env:
           RUST_VERSION: "1.99.1"
@@ -42,7 +42,7 @@ jobs:
       - name: Check that Cargo.lock is up to date
         run: cargo metadata --locked --format-version 1 > /dev/null
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # No build cache: a release is built from nothing but the source and the locked dependencies.
 
       # The version is the workspace's, in the root Cargo.toml; the app's package carries it.
       - name: Read the version

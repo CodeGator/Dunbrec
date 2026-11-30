@@ -1,0 +1,53 @@
+# Checks formatting, lint and tests on every pull request, and on pushes to main and the version
+# branches. A pull request from a fork runs its author's code here, so this workflow gets a
+# read-only token and no secrets. Keep it that way: never use pull_request_target to run it.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main, "[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    # The branch rules require a check of this name. Change both together.
+    name: Checks
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The same Rust as in release.yml. Change both together.
+      - name: Install Rust
+        env:
+          RUST_VERSION: "1.99.1"
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
+
+      # Before anything that could quietly rewrite the lock file.
+      - name: Check that Cargo.lock is up to date
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      # Not in Git's bash, whose own programs on PATH could change what the tests find.
+      - name: Test
+        shell: pwsh
+        run: cargo test --locked --workspace
