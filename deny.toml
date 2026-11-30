@@ -1,0 +1,41 @@
+# What the dependencies may be, checked by `cargo deny` on every pull request and once a week
+# (.github/workflows/check.yml).
+
+[graph]
+# Every system the program can be built for.
+all-features = true
+
+[advisories]
+# A crate that is no longer looked after fails the check only if we ask for it ourselves; one that
+# comes with another crate is that crate's to replace.
+unmaintained = "workspace"
+yanked = "deny"
+# Known and not failing the check, as of 2026-11-30: paste (RUSTSEC-2024-0436, with egui_dock) and
+# ttf-parser (RUSTSEC-2026-0192, with egui) are no longer looked after, nor are zbus_names,
+# zvariant and zvariant_derive (RUSTSEC-2026-0370 to -0372, Linux only, with rfd). None reports a
+# vulnerability. Update them with egui.
+ignore = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[licenses]
+# Only licences that may be part of a program released under GPL-3.0-only. Add one only after
+# checking that.
+allow = [
+    "GPL-3.0-only",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    # Data, not code: the web certificate roots, and the fonts that egui builds in.
+    "CDLA-Permissive-2.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]

@@ -403,9 +403,15 @@ struct ExprErr {
     msg: String,
 }
 
+/// The most brackets, signs and functions inside one another. Each takes room
+/// on the stack, and running out of it ends the program with no message.
+const MAX_DEPTH: u32 = 64;
+
 struct Parser<'a> {
     s: &'a [u8],
     i: usize,
+    /// How many brackets, signs and functions are open.
+    depth: u32,
     ctx: &'a Ctx<'a>,
 }
 
@@ -489,7 +495,18 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Every way into a deeper expression comes through here.
     fn unary(&mut self) -> Result<i64, ExprErr> {
+        if self.depth == MAX_DEPTH {
+            return self.err(self.i, "this expression is nested too deeply");
+        }
+        self.depth += 1;
+        let value = self.signed_or_single();
+        self.depth -= 1;
+        value
+    }
+
+    fn signed_or_single(&mut self) -> Result<i64, ExprErr> {
         match self.peek() {
             Some(b'-') => {
                 self.i += 1;
@@ -628,6 +645,7 @@ fn evaluate(text: &str, ctx: &Ctx) -> Result<i64, ExprErr> {
     let mut p = Parser {
         s: text.as_bytes(),
         i: 0,
+        depth: 0,
         ctx,
     };
     let v = p.binary(0)?;

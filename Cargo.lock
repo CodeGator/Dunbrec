@@ -861,6 +861,9 @@ dependencies = [
 [[package]]
 name = "dunbrec-mcu"
 version = "0.9.0"
+dependencies = [
+ "dunbrec-core",
+]
 
 [[package]]
 name = "dunbrec-sim"

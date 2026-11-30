@@ -1196,6 +1196,8 @@ mod tests {
     fn examples_are_clean_and_simulate() {
         for ex in examples() {
             let s = (ex.build)();
+            // As anything loaded from a file must be.
+            assert!(s.check().is_ok(), "{}", ex.name);
             let netlist = build_netlist(&s);
             assert!(
                 netlist.diagnostics.is_empty(),

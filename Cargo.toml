@@ -27,6 +27,13 @@ thiserror = "2"
 approx = "0.5"
 num-complex = "0.4"
 
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+redundant_clone = "warn"
+assigning_clones = "warn"
+
 [profile.release]
 # Smaller, faster release builds (slower to compile).
 lto = "thin"

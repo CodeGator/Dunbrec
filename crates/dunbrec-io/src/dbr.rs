@@ -12,9 +12,10 @@
 //! Older versions are upgraded on load by [`migrate`]; files from a newer
 //! Dunbrec are rejected rather than silently misread.
 
-use std::fs;
+use std::borrow::Cow;
 use std::path::Path;
 
+use dunbrec_core::files::{MOST_CIRCUIT, read_text};
 use dunbrec_core::{Component, ComponentKind, SOURCE_PREFIX, Schematic, source_language_of};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -32,6 +33,8 @@ pub enum DbrError {
     UnsupportedVersion { found: u32, supported: u32 },
     #[error("malformed file: {0}")]
     Parse(String),
+    #[error("the file cannot be used: {0}")]
+    Invalid(&'static str),
     #[error("could not serialise schematic: {0}")]
     Serialise(String),
 }
@@ -86,6 +89,7 @@ pub fn from_str(text: &str) -> Result<Schematic, DbrError> {
         .from_str(&text)
         .map_err(|e| DbrError::Parse(e.to_string()))?;
     let mut schematic = doc.schematic;
+    schematic.check().map_err(DbrError::Invalid)?;
     unfile(&mut schematic);
     Ok(schematic)
 }
@@ -139,15 +143,15 @@ pub fn save(schematic: &Schematic, path: impl AsRef<Path>) -> Result<(), DbrErro
 }
 
 pub fn load(path: impl AsRef<Path>) -> Result<Schematic, DbrError> {
-    from_str(&fs::read_to_string(path)?)
+    from_str(&read_text(path, MOST_CIRCUIT)?)
 }
 
 /// Upgrade a document from `version` to [`CURRENT_VERSION`]. Version 1 is the
 /// first format, so there is nothing to do yet; future format changes add a
 /// step here.
-fn migrate(text: &str, version: u32) -> Result<String, DbrError> {
+fn migrate(text: &str, version: u32) -> Result<Cow<'_, str>, DbrError> {
     match version {
-        CURRENT_VERSION => Ok(text.to_string()),
+        CURRENT_VERSION => Ok(Cow::Borrowed(text)),
         other => Err(DbrError::Parse(format!("unknown file version {other}"))),
     }
 }
@@ -178,6 +182,7 @@ mod tests {
     use dunbrec_core::{
         ComponentKind, DeviceModel, ModelKind, Point, Polarity, Rotation, Waveform,
     };
+    use std::fs;
 
     fn sample() -> Schematic {
         let mut s = Schematic::new();
@@ -353,6 +358,43 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[test]
+    fn a_circuit_the_program_could_not_trust_is_refused() {
+        let good = to_string(&sample()).unwrap();
+        let refused = |changed: String| {
+            assert_ne!(changed, good, "nothing was changed");
+            matches!(from_str(&changed), Err(DbrError::Invalid(_)))
+        };
+        // The first x in the file, far away.
+        let at = good.find("x: ").unwrap() + 3;
+        let end = at + good[at..].find(',').unwrap();
+        let far = format!("{}2000000000{}", &good[..at], &good[end..]);
+        assert!(refused(far));
+        // Two items with one number, and a number with no room after it.
+        let mut twice = sample();
+        let second = twice.components[1].id;
+        twice.components[0].id = second;
+        assert!(matches!(
+            from_str(&to_string(&twice).unwrap()),
+            Err(DbrError::Invalid(_))
+        ));
+        let mut last = sample();
+        last.components[0].id = dunbrec_core::ComponentId(u32::MAX);
+        assert!(matches!(
+            from_str(&to_string(&last).unwrap()),
+            Err(DbrError::Invalid(_))
+        ));
+        let mut crowded = sample();
+        let antenna = ComponentKind::Antenna {
+            stations: vec![dunbrec_core::STATIONS[0]; 1000],
+        };
+        crowded.add_component(antenna, Point::new(50, 50));
+        assert!(matches!(
+            from_str(&to_string(&crowded).unwrap()),
+            Err(DbrError::Invalid(_))
+        ));
     }
 
     #[test]

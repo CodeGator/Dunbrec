@@ -387,7 +387,7 @@ pub fn apply(doc: &mut Document, edit: &Edit) -> Result<String, String> {
             check_file(doc.schematic(), name)?;
             doc.edit(|s| {
                 if let Some(f) = s.sources.get_mut(name) {
-                    f.text = text.clone();
+                    f.text.clone_from(text);
                 }
             });
             Ok(format!("Replaced {name}."))

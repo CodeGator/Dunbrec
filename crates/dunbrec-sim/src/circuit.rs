@@ -3,8 +3,8 @@
 use std::collections::{BTreeSet, HashSet};
 
 use dunbrec_core::{
-    ComponentKind, Element, MICROPHONE_CURRENT, ModelLibrary, Netlist, NodeId, Polarity,
-    RELAY_R_OFF, RELAY_R_ON, Severity,
+    ComponentKind, Element, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT, ModelLibrary, Netlist,
+    NodeId, Polarity, RELAY_R_OFF, RELAY_R_ON, Severity,
 };
 
 use crate::device::StampContext;
@@ -75,6 +75,18 @@ impl Circuit {
         let mut branch_owners = Vec::new();
         let mut node_names: Vec<String> = netlist.nodes.iter().map(|n| n.name.clone()).collect();
         for element in &netlist.elements {
+            // A netlist can be put together by hand: what the devices take
+            // for granted is checked first.
+            let places = !matches!(
+                element.kind,
+                ComponentKind::Ground | ComponentKind::Junction
+            );
+            if !places
+                || element.nodes.len() != element.kind.pins().len()
+                || element.nodes.iter().any(|n| n.0 >= netlist.nodes.len())
+            {
+                return Err(invalid(element, "its connections do not fit the part"));
+            }
             let mut device = make_device(element, models)?;
             let count = device.branch_count();
             let mut slot = (None, None);
@@ -621,6 +633,20 @@ fn check_positive(e: &Element, what: &str, v: f64) -> Result<f64, SimError> {
     }
 }
 
+/// A frequency the simulator can follow: above zero, and no higher than
+/// [`MAX_FREQUENCY`].
+fn check_frequency(e: &Element, what: &str, hz: f64) -> Result<f64, SimError> {
+    // Not a number, and infinity, fail the test too.
+    if hz > 0.0 && hz <= MAX_FREQUENCY {
+        Ok(hz)
+    } else {
+        Err(invalid(
+            e,
+            format!("{what} must be above 0 and at most 100 MHz"),
+        ))
+    }
+}
+
 fn controlled_pins(e: &Element) -> ControlledPins {
     ControlledPins {
         out_p: e.nodes[0],
@@ -645,7 +671,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         | ComponentKind::LogicSwitch { .. }
         | ComponentKind::LogicLed) => {
             if let ComponentKind::Clock { frequency, duty } = kind {
-                check_positive(e, "frequency", *frequency)?;
+                check_frequency(e, "frequency", *frequency)?;
                 if !(0.0 < *duty && *duty < 1.0) {
                     return Err(invalid(e, "duty cycle must be between 0 and 1"));
                 }
@@ -653,7 +679,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             Box::new(NullDevice { name })
         }
         ComponentKind::Mcu { clock, .. } => {
-            check_positive(e, "clock frequency", *clock)?;
+            check_frequency(e, "clock frequency", *clock)?;
             Box::new(NullDevice { name })
         }
         ComponentKind::OpAmp { part } => {
@@ -830,9 +856,12 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             Box::new(Capacitor::new(name, node(0), node(1), now, None))
         }
         ComponentKind::Antenna { stations } => {
+            if stations.len() > MAX_STATIONS {
+                return Err(invalid(e, format!("at most {MAX_STATIONS} stations")));
+            }
             for station in stations {
-                check_positive(e, "station frequency", station.frequency)?;
-                check_positive(e, "station tone", station.tone)?;
+                check_frequency(e, "station frequency", station.frequency)?;
+                check_frequency(e, "station tone", station.tone)?;
                 if !(station.amplitude.is_finite() && station.amplitude >= 0.0) {
                     return Err(invalid(e, "a station's strength must not be below zero"));
                 }

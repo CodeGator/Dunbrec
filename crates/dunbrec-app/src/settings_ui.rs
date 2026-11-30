@@ -70,7 +70,7 @@ pub struct SettingsDialog {
 impl SettingsDialog {
     pub fn open(&mut self) {
         self.open = true;
-        self.key_saved = ai::key::exists();
+        self.key_saved = ai::key::look_again();
         self.status = None;
         self.models.clear();
         self.refresh = true;
@@ -377,7 +377,7 @@ impl SettingsDialog {
                     && ai.ollama_model.trim().is_empty()
                     && let Some(first) = models.first()
                 {
-                    ai.ollama_model = first.clone();
+                    ai.ollama_model.clone_from(first);
                 }
                 self.models = models;
             }

@@ -68,23 +68,26 @@ pub fn parse(input: &str, dialect: Dialect) -> Result<f64, UnitError> {
         rest = &rest[frac_len..];
     }
 
+    let unreadable = || UnitError::NoNumber(s.to_string());
     match scale {
         // Build the decimal text and let the standard parser round it, so
         // "10u" is exactly the double nearest 1e-5 (multiplying by 1e-6,
         // which is not exact in binary, would be off in the last bit).
         Scale::Pow10(exp) => {
             let (mantissa, own_exp) = match number.find(['e', 'E']) {
-                Some(i) => (&number[..i], number[i + 1..].parse::<i32>().unwrap_or(0)),
+                Some(i) => (
+                    &number[..i],
+                    number[i + 1..].parse::<i32>().map_err(|_| unreadable())?,
+                ),
                 None => (number, 0),
             };
+            let exponent = own_exp.checked_add(exp).ok_or_else(unreadable)?;
             let text = if fraction.is_empty() {
-                format!("{mantissa}e{}", own_exp + exp)
+                format!("{mantissa}e{exponent}")
             } else {
-                format!("{mantissa}.{fraction}e{}", own_exp + exp)
+                format!("{mantissa}.{fraction}e{exponent}")
             };
-            value = text
-                .parse()
-                .map_err(|_| UnitError::NoNumber(s.to_string()))?;
+            value = text.parse().map_err(|_| unreadable())?;
         }
         Scale::Factor(f) => {
             if !fraction.is_empty() {
@@ -93,6 +96,11 @@ pub fn parse(input: &str, dialect: Dialect) -> Result<f64, UnitError> {
             }
             value *= f;
         }
+    }
+
+    // Too large for a number.
+    if !value.is_finite() {
+        return Err(unreadable());
     }
 
     // Remaining characters must be a unit name (letters / Ω / µ), which we ignore.
@@ -380,5 +388,20 @@ mod tests {
         assert_eq!(format_value(150e3, "Hz"), "150 kHz");
         assert_eq!(format_value(3.3, "V"), "3.3 V");
         assert_eq!(format_value(999.9999, ""), "1 k");
+    }
+
+    #[test]
+    fn numbers_too_large_to_hold_are_refused() {
+        for text in [
+            "1e99999999999",
+            "1e2147483647k",
+            "1e400",
+            "1e400mil",
+            "1e308k",
+        ] {
+            assert!(parse_spice(text).is_err(), "{text}");
+        }
+        assert!(parse_eng("1e400").is_err());
+        assert_eq!(parse_spice("1e-400"), Ok(0.0));
     }
 }

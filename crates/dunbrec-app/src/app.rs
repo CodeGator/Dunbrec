@@ -10,6 +10,7 @@ use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, ViewportCommand}
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 
+use crate::Startup;
 use crate::analyses_ui::{Analyses, Inputs};
 use crate::canvas::{Annotation, Canvas, Item, Marker, PartDrag, Tool};
 use crate::code_ui::CodeEditor;
@@ -368,6 +369,20 @@ fn feed(bench: &mut Bench, signals: &Signals, s: &Sample) {
 }
 
 impl DunbrecApp {
+    /// The app as the command line asks for it.
+    pub fn start(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
+        match startup {
+            Startup::Nothing => Self::new(cc, None, None),
+            Startup::Project(path) => Self::new(cc, None, Some(path)),
+            Startup::Circuit(circuit) => Self::new(cc, Some(*circuit), None),
+            Startup::Failed { path, why } => {
+                let mut app = Self::new(cc, None, None);
+                app.message = Some(Message::file_error("Could not open the file", &path, why));
+                app
+            }
+        }
+    }
+
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         initial: Option<(Schematic, Option<PathBuf>)>,
@@ -543,8 +558,8 @@ fn assistant_readings(
             }),
         ) if *g == generation => {
             r.heading = "The simulation is not running; this is the DC operating point.".into();
-            r.voltages = t.voltages.clone();
-            r.currents = t.currents.clone();
+            r.voltages.clone_from(&t.voltages);
+            r.currents.clone_from(&t.currents);
             for w in &t.warnings {
                 r.heading.push_str(&format!("\nWarning: {w}"));
             }

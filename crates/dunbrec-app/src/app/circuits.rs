@@ -297,11 +297,9 @@ impl DunbrecApp {
         if let Some(project) = self.project.as_mut()
             && !files.is_empty()
             && project.contains(circuit)
+            && let Err(e) = project.list(files)
         {
-            if let Err(e) = project.add_files(files) {
-                self.message = Some(Message::error("Could not update the project file", e));
-            }
-            project.refresh();
+            self.message = Some(Message::error("Could not update the project file", e));
         }
     }
 
@@ -327,7 +325,10 @@ impl DunbrecApp {
             return;
         }
         self.leave_active();
-        circuit.canvas.clipboard = self.active().canvas.clipboard.clone();
+        circuit
+            .canvas
+            .clipboard
+            .clone_from(&self.active().canvas.clipboard);
         self.circuits = vec![circuit];
         self.active = 0;
         self.circuit_open = true;
@@ -366,7 +367,10 @@ impl DunbrecApp {
         if open == 1 {
             self.leave_active();
             let mut blank = OpenCircuit::default();
-            blank.canvas.clipboard = self.active().canvas.clipboard.clone();
+            blank
+                .canvas
+                .clipboard
+                .clone_from(&self.active().canvas.clipboard);
             self.circuits = vec![blank];
             self.active = 0;
             self.circuit_open = false;
@@ -648,16 +652,16 @@ impl DunbrecApp {
                 self.circuits[index].rebuild_netlist();
                 // New source files of a schematic in the project are the project's.
                 if let Some(p) = &mut self.project {
-                    if first_time && let Err(e) = p.add_file(&path) {
+                    let mut listing = Vec::new();
+                    if first_time {
+                        listing.push(path.clone());
+                    }
+                    if first_time || p.contains(&path) {
+                        listing.extend(written);
+                    }
+                    if let Err(e) = p.list(&listing) {
                         self.message = Some(Message::error("Could not update the project file", e));
                     }
-                    if p.contains(&path)
-                        && !written.is_empty()
-                        && let Err(e) = p.add_files(&written)
-                    {
-                        self.message = Some(Message::error("Could not update the project file", e));
-                    }
-                    p.refresh();
                 }
                 true
             }

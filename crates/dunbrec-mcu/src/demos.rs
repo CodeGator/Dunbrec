@@ -176,7 +176,7 @@ mod tests {
     /// Runs the real tool, and does nothing on a machine without it.
     #[test]
     fn the_sketches_build_and_behave() {
-        let Some(cli) = arduino::find_cli(None) else {
+        let Some(cli) = arduino::find_cli() else {
             eprintln!("arduino-cli not installed: skipped");
             return;
         };

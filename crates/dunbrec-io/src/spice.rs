@@ -639,7 +639,13 @@ impl Importer {
                     }
                     let args: Vec<&String> =
                         t[1..].iter().take_while(|a| !a.contains('=')).collect();
-                    let sub_name = args.last().expect("need(2) checked").to_ascii_lowercase();
+                    let Some((sub_name, nodes)) = args.split_last() else {
+                        return Err(SpiceError {
+                            line: number,
+                            message: format!("{first}: the subcircuit's name is missing"),
+                        });
+                    };
+                    let sub_name = sub_name.to_ascii_lowercase();
                     let Some(sub) = self.subckts.get(&sub_name) else {
                         return Err(SpiceError {
                             line: number,
@@ -648,8 +654,7 @@ impl Importer {
                             ),
                         });
                     };
-                    let actual: Vec<String> =
-                        args[..args.len() - 1].iter().map(|a| net(a)).collect();
+                    let actual: Vec<String> = nodes.iter().map(|a| net(a)).collect();
                     if actual.len() != sub.ports.len() {
                         return Err(SpiceError {
                             line: number,
@@ -860,7 +865,7 @@ impl Importer {
                 sized.set("L", l);
             }
             if let K::Mosfet { model, .. } = &mut self.parts[index].kind {
-                *model = sized.name.clone();
+                model.clone_from(&sized.name);
             }
             self.models.insert(sized);
         }
@@ -1279,6 +1284,13 @@ mod tests {
             assert!(err.message.contains("expand"), "{err}");
         }
         assert!(import(&doubling(8, "")).unwrap().parts.is_empty());
+    }
+
+    #[test]
+    fn a_subcircuit_use_with_no_name_is_refused() {
+        let err = import("t\nX1 a=1\n").unwrap_err();
+        assert_eq!(err.line, 2);
+        assert!(err.message.contains("name is missing"), "{err}");
     }
 
     #[test]

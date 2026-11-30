@@ -711,8 +711,9 @@ impl DigitalSystem {
                 (1.0 - duty) * period
             };
             let generation = self.parts[p].clock_generation;
+            // An event must move time on, or `advance` would never leave it.
             self.push(
-                time + wait,
+                (time + wait).max(time.next_up()),
                 EventKind::ClockToggle {
                     part: p,
                     generation,
@@ -822,7 +823,7 @@ impl DigitalSystem {
             let outs = self.parts[p].evaluate();
             if outs != self.parts[p].outputs {
                 changed = true;
-                self.parts[p].outputs = outs.clone();
+                self.parts[p].outputs.clone_from(&outs);
                 self.parts[p].scheduled = outs;
             }
         }

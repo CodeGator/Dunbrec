@@ -186,7 +186,7 @@ fn choosing_a_demo_adds_a_file_to_the_project_and_it_runs_in_real_time() {
 
     rig.click("Choose…");
     rig.click("blink (assembly)");
-    let root = project.root.clone();
+    let root = project.root;
     assert!(
         root.join("blink.asm").is_file(),
         "written beside the circuit"
@@ -635,7 +635,7 @@ fn wait_for_the_build(rig: &mut Rig) {
 /// Runs the real Arduino tool, and does nothing on a machine without it.
 #[test]
 fn run_builds_a_changed_sketch_before_it_starts() {
-    if dunbrec_mcu::arduino::find_cli(None).is_none() {
+    if dunbrec_mcu::arduino::find_cli().is_none() {
         eprintln!("arduino-cli not installed: skipped");
         return;
     }

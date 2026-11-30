@@ -10,6 +10,9 @@ rust-version.workspace = true
 name = "dunbrec"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 dunbrec-core.workspace = true
 dunbrec-io.workspace = true

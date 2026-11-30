@@ -485,3 +485,21 @@ fn comments_do_not_hide_in_strings_and_strings_do_not_hide_comments() {
     // 61 3B 62 2F 2F 63 22, padded with a zero byte; then the .dw.
     assert_eq!(w, [0x3B61, 0x2F62, 0x632F, 0x0022, 0x003B]);
 }
+
+#[test]
+fn an_expression_nested_too_deeply_is_refused() {
+    let nested = |open: &str, close: &str, deep: usize| {
+        let source = format!("ldi r16, {}1{}", open.repeat(deep), close.repeat(deep));
+        assemble(&source)
+    };
+    // As deep as anyone writes.
+    assert!(nested("(", ")", 40).is_ok());
+    for (open, close) in [("(", ")"), ("-", ""), ("~", ""), ("+", ""), ("low(", ")")] {
+        let errors = nested(open, close, 100_000).unwrap_err();
+        assert!(
+            errors[0].message.contains("too deeply"),
+            "{open}: {}",
+            errors[0]
+        );
+    }
+}

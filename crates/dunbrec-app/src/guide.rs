@@ -210,8 +210,8 @@ const GUIDE: &[Section] = &[
              its Setting in Properties. Beside the earphone the pitch and strength of what \
              reaches it appear: 500 Hz at about 0.30, 800 Hz at 0.07 and 300 Hz at 0.70. \
              There is no sound.",
-            "• Antenna: there are no radio waves to catch, so it makes up its stations, and \
-             Properties lists them. Its other end is ground. It looks like 200 pF in series \
+            "• Antenna: there are no radio waves to catch, so it makes up its stations, up to \
+             eight of them at up to 100 MHz, and Properties lists them. Its other end is ground. It looks like 200 pF in series \
              with 25 Ω, which detunes a circuit joined straight to it: couple it through a \
              small capacitor, about 30 pF.",
             "• Variable capacitor: the tuning knob, 15 to 365 pF unless changed.",

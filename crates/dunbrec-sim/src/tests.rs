@@ -457,3 +457,61 @@ fn drawn_schematic_end_to_end() {
         .nodes[1];
     assert_relative_eq!(op.voltage(r1_out), 5.0, epsilon = EPS);
 }
+
+#[test]
+fn frequencies_the_simulator_cannot_follow_are_refused() {
+    use dunbrec_core::Station;
+    let station = |frequency| K::Antenna {
+        stations: vec![Station {
+            frequency,
+            amplitude: 0.1,
+            tone: 1e3,
+            depth: 0.5,
+        }],
+    };
+    let clock = |frequency| K::Clock {
+        frequency,
+        duty: 0.5,
+    };
+    let chip = |hz| K::Mcu {
+        firmware: "builtin:blink".into(),
+        clock: hz,
+    };
+    for hz in [1e30, f64::INFINITY, f64::NAN, 101e6] {
+        let pins: Vec<&str> = chip(hz).pins().iter().map(|p| p.name).collect();
+        for (kind, nodes) in [
+            (clock(hz), vec!["a"]),
+            (station(hz), vec!["a"]),
+            (chip(hz), pins),
+        ] {
+            let netlist = NetlistBuilder::new()
+                .element("X1", kind, &nodes)
+                .element("R1", K::Resistor { resistance: 1e3 }, &["a", "0"])
+                .build();
+            let made = Circuit::from_netlist(&netlist, &ModelLibrary::new());
+            assert!(
+                matches!(made, Err(SimError::InvalidParameter { .. })),
+                "{hz}: {made:?}"
+            );
+        }
+    }
+    let crowded = K::Antenna {
+        stations: vec![dunbrec_core::STATIONS[0]; 9],
+    };
+    let netlist = NetlistBuilder::new()
+        .element("ANT1", crowded, &["a"])
+        .element("R1", K::Resistor { resistance: 1e3 }, &["a", "0"])
+        .build();
+    assert!(Circuit::from_netlist(&netlist, &ModelLibrary::new()).is_err());
+}
+
+#[test]
+fn a_netlist_whose_connections_do_not_fit_is_refused() {
+    let mut netlist = NetlistBuilder::new()
+        .element("R1", K::Resistor { resistance: 1e3 }, &["a", "0"])
+        .build();
+    netlist.elements[0].nodes.pop();
+    assert!(Circuit::from_netlist(&netlist, &ModelLibrary::new()).is_err());
+    netlist.elements[0].nodes.push(dunbrec_core::NodeId(99));
+    assert!(Circuit::from_netlist(&netlist, &ModelLibrary::new()).is_err());
+}

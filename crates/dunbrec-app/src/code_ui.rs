@@ -447,7 +447,7 @@ impl CodeEditor {
 
     /// Compile sketch `name` on a worker thread.
     fn start_build(&mut self, ctx: &egui::Context, name: &str, text: &str) {
-        let Some(cli) = arduino::find_cli(None) else {
+        let Some(cli) = arduino::find_cli() else {
             self.cpp.insert(
                 name.to_string(),
                 CppBuild {
@@ -1083,7 +1083,7 @@ mod tests {
 
     #[test]
     fn the_starter_sketch_builds_and_the_result_is_kept() {
-        let Some(_) = arduino::find_cli(None) else {
+        let Some(_) = arduino::find_cli() else {
             eprintln!("arduino-cli not installed: skipped");
             return;
         };

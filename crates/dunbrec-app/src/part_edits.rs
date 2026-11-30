@@ -1169,7 +1169,8 @@ fn join_new_pins(parts: &mut [NewPart]) {
                 let p = &parts[part];
                 parts[part].nets[pin] = format!("{}_{}", p.designator, p.kind.pins()[pin].name);
             }
-            parts[i].nets[j] = parts[part].nets[pin].clone();
+            let net = parts[part].nets[pin].clone();
+            parts[i].nets[j] = net;
         }
     }
 }
@@ -3205,7 +3206,7 @@ R1 resistor 47k AUDIO 0
         // part must still be refused.
         let s = lone_chip();
         let before = build_netlist(&s);
-        let mut bad = s.clone();
+        let mut bad = s;
         let chip = bad.components[0].clone();
         let (_, at) = chip.pin_positions().find(|(d, _)| d.name == "D3").unwrap();
         let ground = bad.add_component(K::Ground, Point::new(at.x - 4, at.y));

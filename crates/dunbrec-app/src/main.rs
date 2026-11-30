@@ -48,70 +48,75 @@ mod speakers;
 mod symbols;
 mod updates;
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// A project file given on the command line (or by double-clicking one).
-fn initial_project() -> Option<PathBuf> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.as_slice() {
-        [path]
-            if path
-                .to_ascii_lowercase()
-                .ends_with(&format!(".{}", project::EXTENSION)) =>
-        {
-            Some(PathBuf::from(path))
+use dunbrec_core::files::{MOST_CIRCUIT, read_text};
+
+/// What the command line asks the app to open.
+pub enum Startup {
+    Nothing,
+    /// A project file (given, or double-clicked).
+    Project(PathBuf),
+    /// A circuit, and the file it is saved in: none for one imported, or an
+    /// example.
+    Circuit(Box<(dunbrec_core::Schematic, Option<PathBuf>)>),
+    /// A file that could not be opened, to be explained once the app is up.
+    Failed {
+        path: PathBuf,
+        why: String,
+    },
+}
+
+/// What `args`, the program's own name left out, ask for. They are taken as
+/// they come: a file's name need not be text.
+fn startup(args: &[OsString]) -> Startup {
+    match args {
+        [flag, n] if flag == "--example" => {
+            let number: Option<usize> = n.to_str().and_then(|n| n.parse().ok());
+            let example = number
+                .and_then(|n| n.checked_sub(1))
+                .and_then(|n| examples::examples().get(n));
+            match example {
+                Some(ex) => Startup::Circuit(Box::new(((ex.build)(), None))),
+                None => Startup::Nothing,
+            }
         }
-        _ => None,
+        [path] => open(PathBuf::from(path)),
+        _ => Startup::Nothing,
     }
 }
 
-fn initial_document() -> Option<(dunbrec_core::Schematic, Option<PathBuf>)> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.as_slice() {
-        [flag, n] if flag == "--example" => {
-            let i: usize = n.parse().ok()?;
-            let ex = examples::examples().get(i.checked_sub(1)?)?;
-            Some(((ex.build)(), None))
-        }
-        [path] if initial_project().is_some() => {
-            let _ = path;
-            None
-        }
-        [path] => {
-            let path = PathBuf::from(path);
-            let ext = path
-                .extension()
-                .map(|e| e.to_string_lossy().to_ascii_lowercase())
-                .unwrap_or_default();
-            // SPICE and KiCad files are imported as new, unsaved documents.
-            let result = match ext.as_str() {
-                "dbr" => dunbrec_io::dbr::load(&path)
-                    .map(|s| (s, Some(path.clone())))
-                    .map_err(|e| e.to_string()),
-                "kicad_sch" => std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|t| dunbrec_io::kicad::import(&t).map_err(|e| e.to_string()))
-                    .map(|imp| (imp.to_schematic(), None)),
-                _ => std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|t| dunbrec_io::spice::import(&t).map_err(|e| e.to_string()))
-                    .map(|imp| (imp.to_schematic(), None)),
-            };
-            match result {
-                Ok(doc) => Some(doc),
-                Err(e) => {
-                    eprintln!("Could not open {}: {e}", path.display());
-                    None
-                }
-            }
-        }
-        _ => None,
+fn open(path: PathBuf) -> Startup {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext == project::EXTENSION {
+        return Startup::Project(path);
+    }
+    // SPICE and KiCad files are imported as new, unsaved documents.
+    let text = || read_text(&path, MOST_CIRCUIT).map_err(|e| e.to_string());
+    let result = match ext.as_str() {
+        "dbr" => dunbrec_io::dbr::load(&path)
+            .map(|s| (s, Some(path.clone())))
+            .map_err(|e| e.to_string()),
+        "kicad_sch" => text()
+            .and_then(|t| dunbrec_io::kicad::import(&t).map_err(|e| e.to_string()))
+            .map(|imp| (imp.to_schematic(), None)),
+        _ => text()
+            .and_then(|t| dunbrec_io::spice::import(&t).map_err(|e| e.to_string()))
+            .map(|imp| (imp.to_schematic(), None)),
+    };
+    match result {
+        Ok(circuit) => Startup::Circuit(Box::new(circuit)),
+        Err(why) => Startup::Failed { path, why },
     }
 }
 
 fn main() -> eframe::Result {
-    let initial = initial_document();
-    let initial_project = initial_project();
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let initial = startup(&args);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Dunbrec")
@@ -127,9 +132,47 @@ fn main() -> eframe::Result {
     let ran = eframe::run_native(
         "Dunbrec",
         options,
-        Box::new(|cc| Ok(Box::new(app::DunbrecApp::new(cc, initial, initial_project)))),
+        Box::new(|cc| Ok(Box::new(app::DunbrecApp::start(cc, initial)))),
     );
-    // An answer still being written is no longer wanted.
+    // An answer still being written is no longer wanted, nor a build.
     ai::claude_code::close();
+    dunbrec_mcu::arduino::close();
     ran
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    fn asked(args: &[&str]) -> Startup {
+        startup(&args.iter().map(OsString::from).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn the_command_line_says_what_to_open() {
+        assert!(matches!(asked(&[]), Startup::Nothing));
+        assert!(matches!(asked(&["--example", "1"]), Startup::Circuit(_)));
+        for bad in ["0", "999", "one"] {
+            assert!(matches!(asked(&["--example", bad]), Startup::Nothing));
+        }
+        assert!(matches!(asked(&["a.dbrproj"]), Startup::Project(_)));
+        for missing in ["no-such.dbr", "no-such.cir", "no-such.kicad_sch"] {
+            match asked(&[missing]) {
+                Startup::Failed { path, why } => {
+                    assert_eq!(path, PathBuf::from(missing));
+                    assert!(!why.is_empty());
+                }
+                _ => panic!("{missing} was not reported"),
+            }
+        }
+    }
+
+    /// A name Windows allows that is not text: half of a surrogate pair.
+    #[cfg(windows)]
+    #[test]
+    fn a_name_that_is_not_text_is_no_trouble() {
+        use std::os::windows::ffi::OsStringExt;
+        let name = OsString::from_wide(&[0xd800, 0x2e, 0x64, 0x62, 0x72]);
+        assert!(matches!(startup(&[name]), Startup::Failed { .. }));
+    }
 }

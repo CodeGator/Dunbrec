@@ -40,6 +40,16 @@ cargo test -p dunbrec-mcu --release speed -- --ignored --nocapture   # emulator 
 python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ```
 
+## Files from elsewhere
+
+- Circuits, netlists, KiCad schematics, firmware and projects may come from anyone. Read them
+  with `dunbrec_core::files`, which stops at a size limit, and give a loaded circuit to
+  `Schematic::check` before using it.
+- The simulator limits what it is given (`MAX_FREQUENCY`, `MAX_STATIONS`, connections that fit
+  the part); a new reader or part needs its own limits.
+- `robustness_tests.rs` in `dunbrec-io` and `dunbrec-mcu` feed the readers damaged files. Add a
+  new reader to them.
+
 ## The engine
 
 - **The transient scheduler owns time** (`transient.rs`): it lands steps on breakpoints and cuts
@@ -113,6 +123,10 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 
 ## The app
 
+- **The simulation thread** (`live.rs`) has a short queue to the interface: it never waits in a
+  way that stops it reading commands for long, and holds back when nothing is read. Dropping
+  `LiveSim` asks it to stop and does not wait. Every long loop in it looks at that flag.
+- Run other programs with `process::run_limited`, which gives them a time limit.
 - `app.rs` holds the application's state and each frame; the rest of it is in `app/`, by
   subject.
 - **Panels** (`dock.rs`, `PaneViewer` in `app/viewers.rs`) are `egui_dock` tabs; the menu, toolbar and
@@ -218,6 +232,11 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   window, stopping a whole process tree).
 - The check (`check.yml`) and release workflows run fmt, clippy and the tests with a pinned
   toolchain, `--locked`. Raise the pinned version on purpose, in both.
+- The check workflow's `Dependencies` job runs `cargo deny` with `deny.toml` (advisories,
+  licences, sources), also weekly. It is not one of the checks the branch rules require. To run
+  it here: `cargo install --locked cargo-deny`, then
+  `cargo deny --locked check advisories sources licenses`.
+- Lints for the whole workspace are in the root `Cargo.toml`; `unsafe` is forbidden.
 - The release workflow uses no cache, on purpose. Actions must be pinned to a commit: GitHub
   refuses others.
 

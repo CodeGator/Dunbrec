@@ -309,7 +309,7 @@ pub fn ac_analysis(
     }
     Ok(AcResult {
         frequencies: frequencies.to_vec(),
-        node_names: circuit.node_names.clone(),
+        node_names: circuit.node_names,
         voltages,
     })
 }

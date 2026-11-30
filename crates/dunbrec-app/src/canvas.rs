@@ -1507,7 +1507,7 @@ impl Canvas {
                 if response.clicked()
                     && let Some(at) = snapped
                 {
-                    self.place(doc, kind.clone(), at, rotation, mirrored);
+                    self.place(doc, kind, at, rotation, mirrored);
                 }
                 if response.clicked_by(PointerButton::Secondary) {
                     self.cancel();

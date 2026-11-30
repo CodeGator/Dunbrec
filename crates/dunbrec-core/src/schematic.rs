@@ -4,13 +4,19 @@
 //! directly; it works on the [`Netlist`](crate::netlist::Netlist) produced by
 //! [`build_netlist`](crate::netlist::build_netlist).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::{Add, Sub};
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::models::{DeviceModel, ModelKind, ModelLibrary};
+
+/// How far from the middle of a drawing an item may be, in grid units: far
+/// beyond any drawing, and safe to add and multiply.
+pub const COORDINATE_LIMIT: u32 = 1 << 24;
+/// Item numbers in a file stay below this, leaving as many again for new ones.
+const ID_LIMIT: u32 = u32::MAX / 2;
 
 /// A point on the schematic grid.
 #[derive(
@@ -966,6 +972,14 @@ pub enum ComponentKind {
     },
 }
 
+/// The highest frequency of a logic clock, a microcontroller's clock or a
+/// radio station (Hz): far above anything the models are good for, and low
+/// enough that the simulator's steps in time still add up.
+pub const MAX_FREQUENCY: f64 = 100e6;
+
+/// The most stations an antenna can have.
+pub const MAX_STATIONS: usize = 8;
+
 /// An amplitude-modulated radio station as an [`ComponentKind::Antenna`]
 /// receives it: a carrier whose strength follows a steady tone.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1665,6 +1679,43 @@ pub struct Schematic {
 impl Schematic {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether what was read from a file can be trusted by the rest of the
+    /// program, and if not, why: items have numbers of their own that leave
+    /// room for more, stand near enough to the middle for their positions to
+    /// be added and multiplied, and no antenna has more stations than can be
+    /// shown.
+    pub fn check(&self) -> Result<(), &'static str> {
+        let mut seen = HashSet::new();
+        let ids = self
+            .components
+            .iter()
+            .map(|c| c.id.0)
+            .chain(self.wires.iter().map(|w| w.id.0))
+            .chain(self.labels.iter().map(|l| l.id.0));
+        for id in ids {
+            if id >= ID_LIMIT || !seen.insert(id) {
+                return Err("an item's number is repeated or out of range");
+            }
+        }
+        if self.next_id > ID_LIMIT {
+            return Err("the next item's number is out of range");
+        }
+        let mut points = self
+            .components
+            .iter()
+            .map(|c| c.position)
+            .chain(self.wires.iter().flat_map(|w| [w.a, w.b]))
+            .chain(self.labels.iter().map(|l| l.position));
+        if points.any(|p| p.x.unsigned_abs().max(p.y.unsigned_abs()) > COORDINATE_LIMIT) {
+            return Err("an item is too far from the rest of the drawing");
+        }
+        let crowded = |c: &Component| matches!(&c.kind, ComponentKind::Antenna { stations } if stations.len() > MAX_STATIONS);
+        if self.components.iter().any(crowded) {
+            return Err("an antenna has too many stations");
+        }
+        Ok(())
     }
 
     fn alloc_id(&mut self) -> u32 {

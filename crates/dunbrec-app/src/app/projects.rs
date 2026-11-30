@@ -369,10 +369,10 @@ impl DunbrecApp {
         let Some(project) = self.project.as_mut() else {
             return;
         };
-        let result = std::iter::once(path)
+        let gone: Vec<&std::path::Path> = std::iter::once(path)
             .chain(removal.extra.iter().map(PathBuf::as_path))
-            .try_for_each(|gone| project.remove(gone).map(|_| ()));
-        if let Err(e) = result {
+            .collect();
+        if let Err(e) = project.remove_all(&gone) {
             self.message = Some(Message::error("Could not update the project file", e));
         }
         self.refresh_project();

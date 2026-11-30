@@ -3,7 +3,6 @@
 
 // Channels are addressed by number (levels, edges and names are parallel
 // arrays), so index loops read most clearly.
-#![allow(clippy::needless_range_loop)]
 
 use std::collections::VecDeque;
 
@@ -118,6 +117,8 @@ impl LogicAnalyzer {
         let end = self.last_time;
         let start = end - self.window();
         let x_of = |t: f64| plot.left() + ((t - start) / self.window()) as f32 * plot.width();
+        // The number picks from several lists at once.
+        #[allow(clippy::needless_range_loop)]
         for ch in 0..LOGIC_CHANNELS {
             let top = plot.top() + ch as f32 * row_h;
             let (hi, lo) = (top + 5.0, top + row_h - 5.0);

@@ -3,7 +3,6 @@
 
 // Channels are addressed by number throughout (settings, colours, probes
 // and signals are parallel arrays), so index loops read most clearly.
-#![allow(clippy::needless_range_loop)]
 
 use crate::float::{self, Spec};
 use dunbrec_core::{ComponentId, Netlist, NodeId, Point, Schematic, units::format_value};
@@ -485,6 +484,8 @@ impl Bench {
                     .num_columns(6)
                     .spacing([8.0, 4.0])
                     .show(ui, |ui| {
+                        // The number picks from several lists at once.
+                        #[allow(clippy::needless_range_loop)]
                         for ch in 0..CHANNELS {
                             let color = CHANNEL_COLORS[ch];
                             ui.label(RichText::new(format!("CH{}", ch + 1)).color(color).strong());
@@ -876,6 +877,8 @@ fn draw_screen(ui: &Ui, rect: Rect, scope: &Scope) {
     };
 
     if let Some(sweep) = scope.sweep() {
+        // The number picks from several lists at once.
+        #[allow(clippy::needless_range_loop)]
         for ch in 0..CHANNELS {
             if !scope.channels[ch].enabled {
                 continue;
@@ -923,6 +926,8 @@ fn draw_screen(ui: &Ui, rect: Rect, scope: &Scope) {
         ));
     }
     // Ground markers on the left edge.
+    // The number picks from several lists at once.
+    #[allow(clippy::needless_range_loop)]
     for ch in 0..CHANNELS {
         if scope.channels[ch].enabled {
             let gy = y_of(ch, 0.0);
@@ -959,6 +964,8 @@ fn draw_screen(ui: &Ui, rect: Rect, scope: &Scope) {
         Color32::from_rgb(200, 220, 210),
     );
     let mut label_x = rect.left() + 8.0;
+    // The number picks from several lists at once.
+    #[allow(clippy::needless_range_loop)]
     for ch in 0..CHANNELS {
         if scope.channels[ch].enabled {
             let r = painter.text(

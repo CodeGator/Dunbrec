@@ -328,3 +328,29 @@ fn rejects_other_files() {
     assert!(import("(kicad_pcb (version 1))").is_err());
     assert!(import("not even an s-expression").is_err());
 }
+
+#[test]
+fn positions_out_of_all_reason_do_no_harm() {
+    let text = "(kicad_sch
+        (lib_symbols (symbol \"Device:R\"
+            (symbol \"R_1_1\"
+                (pin passive line (at 0 3.81 270) (number \"1\"))
+                (pin passive line (at 0 -3.81 90) (number \"2\")))))
+        (symbol (lib_id \"Device:R\") (at 1e300 -1e300 0)
+            (property \"Reference\" \"R1\") (property \"Value\" \"1k\"))
+        (wire (pts (xy 9e18 0) (xy -9e18 0)))
+        (label \"far\" (at inf nan 0)))";
+    let imported = import(text).unwrap();
+    for part in &imported.parts {
+        let at = part.position.unwrap_or_default();
+        assert!(at.x.abs() < 1 << 24 && at.y.abs() < 1 << 24, "{at:?}");
+    }
+    assert!(imported.to_schematic().check().is_ok());
+}
+
+#[test]
+fn a_schematic_too_large_to_work_through_is_refused() {
+    let wires = "(wire (pts (xy 0 0) (xy 1 0)))".repeat(MAX_WIRES + 1);
+    let error = import(&format!("(kicad_sch {wires})")).unwrap_err();
+    assert!(error.0.contains("the most Dunbrec imports"), "{}", error.0);
+}
