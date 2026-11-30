@@ -188,8 +188,25 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 
 - Start other programs through `dunbrec_mcu::process` (full search paths only, no console
   window, stopping a whole process tree).
-- The release workflow runs fmt, clippy and the tests with a pinned toolchain, and builds
-  `--locked`. Raise the pinned version on purpose.
+- The check (`check.yml`) and release workflows run fmt, clippy and the tests with a pinned
+  toolchain, `--locked`. Raise the pinned version on purpose, in both.
+- The release workflow uses no cache, on purpose. Actions must be pinned to a commit: GitHub
+  refuses others.
+
+## Pull requests and repository rules
+
+- **Reviewing:** building runs a contributor's code (build scripts, macros, tests, and an editor's
+  rust-analyzer), so read the changes on GitHub first. Look hardest at `.github/`, `tools/`,
+  `installer/`, any `build.rs`, and changes to `Cargo.toml` or `Cargo.lock`. Read them before
+  approving a workflow run too.
+- Pull requests belong on the current version branch. Dependabot's come to `main`: move them.
+- **GitHub rules** (Settings → Rules): no force push or deletion of `main`, `release` or version
+  branches, for anyone; other changes to `main` and version branches come by pull request with
+  the check `Checks` passing, and only admins update `release`, both with an admin bypass; `v*`
+  tags can't be moved or deleted. Renaming the check's job means changing the rule.
+- **Settings:** workflows get a read-only token and can't approve pull requests; every outside
+  contributor's run needs approval; secret scanning with push protection, Dependabot, private
+  vulnerability reporting and immutable releases are on.
 
 ## Traps
 

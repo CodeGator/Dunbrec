@@ -6,9 +6,11 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-11-29)
+## Status (2026-11-30)
 
 - **0.8.0** is released and published. **0.9.0** is on branch `0.9.0`.
+- Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
+  development notes). Not yet tried with a request from an outside fork.
 - **In 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
   LM386 audio amplifier, a speaker (silent: it shows the power reaching it), an LM386 speaker
   example, and a window for choosing examples by category. Then the 7805 and LM317 regulators
@@ -38,7 +40,10 @@ cargo fmt --all
   them: merge into `main` and push `main:release`; wait for the workflow to draft the release;
   check its assets and checksums; publish it (`gh release edit v<version> --draft=false
   --latest`); branch the next version (next minor number unless told otherwise) from `main`, bump
-  the version, update this file and push the branch. Stop and say so if a check fails.
+  the version, update this file and push the branch; move open pull requests to it
+  (`gh pr edit <number> --base <version>`). Stop and say so if a check fails.
+- Pushing to `main`, `release` or a version branch uses the admin bypass of GitHub's rules, which
+  Git reports; that is expected. A published release and its tag can't be changed.
 
 ## Decisions (agreed with the user)
 
@@ -50,7 +55,10 @@ cargo fmt --all
   file, the release workflow, was rewritten in 0.7.0; older commits and tags still hold it.
 - Explain technical options in plain terms, recommend one, and get agreement before planning it.
 - No roadmap document: what is open is listed here. If one is wanted, it gets its own file.
-- Feedback comes through GitHub Issues; no code contributions or pull requests are taken for now.
+- Feedback comes through GitHub Issues. Pull requests are taken, against the current version
+  branch, under GPL-3.0-only: no sign-off or contributor agreement. Contributors get no write
+  access.
+- Never build, run or open in an editor an outside pull request's code before reading it.
 - The README stays a summary with screenshots. The user guide is in the app (Help > User guide,
   `guide.rs`): change it along with what it describes.
 - Don't search the user's personal folders, or drive their mouse or keyboard, without asking.
