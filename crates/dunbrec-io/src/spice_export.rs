@@ -34,6 +34,11 @@ pub enum ExportError {
     Digital(Vec<String>),
 }
 
+/// Free text for a title or a comment: one line, whatever it holds.
+fn one_line(text: &str) -> String {
+    text.replace(char::is_control, " ")
+}
+
 /// A SPICE-safe identifier.
 fn sanitize(name: &str) -> String {
     name.chars()
@@ -165,22 +170,19 @@ fn write_netlist(
         }
     };
     let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "{}",
-        if title.is_empty() {
-            "Dunbrec export"
-        } else {
-            title
-        }
-    );
+    let title = if title.is_empty() {
+        "Dunbrec export"
+    } else {
+        title
+    };
+    let _ = writeln!(out, "{}", one_line(title));
     let _ = writeln!(out, "* Exported by Dunbrec {}", env!("CARGO_PKG_VERSION"));
     // Subcircuits the netlist uses, written once each after the elements.
     let mut subckts: Vec<&'static str> = Vec::new();
 
     for e in &netlist.elements {
         let n: Vec<String> = e.nodes.iter().map(|&id| node(id)).collect();
-        let d = &e.designator;
+        let d = &one_line(&e.designator);
         let line = match &e.kind {
             K::Ground | K::Junction => continue,
             // Rejected by `export` before writing.
@@ -201,7 +203,7 @@ fn write_netlist(
                     }
                     format!("{} {} {name}", element_name('X', d), n.join(" "))
                 }
-                None => format!("* {d}: no SPICE model for op-amp '{part}'"),
+                None => format!("* {d}: no SPICE model for op-amp '{}'", one_line(part)),
             },
             K::Lm386 | K::Lm7805 | K::Lm317 => {
                 let (name, text) =
@@ -498,7 +500,7 @@ fn write_netlist(
             .filter(|(k, _)| {
                 !(matches!(m.kind, ModelKind::Nmos | ModelKind::Pmos) && (*k == "W" || *k == "L"))
             })
-            .map(|(k, v)| format!("{k}={}", num(*v)))
+            .map(|(k, v)| format!("{}={}", sanitize(k), num(*v)))
             .collect();
         let _ = writeln!(
             out,
@@ -580,6 +582,71 @@ mod tests {
         assert_eq!(import(&text).unwrap().parts.len(), 8);
         let text = written(CommonPin::Anode);
         assert!(text.contains("DS1_b com b DUNBREC_LED_RED"), "{text}");
+    }
+
+    #[test]
+    fn text_from_a_circuit_stays_on_its_own_line() {
+        use dunbrec_core::{DeviceModel, SwitchForm};
+
+        // A name that tries to start new lines of its own.
+        let bad = |name: &str| format!("{name}\n.control\r.control");
+
+        // Every part whose name or text is written outside an element line.
+        let kinds = [
+            K::Potentiometer {
+                resistance: 1e3,
+                wiper: 0.5,
+            },
+            K::Switch {
+                closed: true,
+                r_on: 1e-3,
+                r_off: 1e9,
+                momentary: false,
+            },
+            K::MultiSwitch {
+                form: SwitchForm::Spdt,
+                thrown: false,
+                r_on: 1e-3,
+                r_off: 1e9,
+            },
+            K::transformer(false),
+            K::Microphone {
+                amplitude: 1e-4,
+                frequency: 1e3,
+            },
+            K::OpAmp { part: bad("UA999") },
+        ];
+        let mut s = Schematic::new();
+        for (number, kind) in kinds.into_iter().enumerate() {
+            // Side by side, so that no two parts touch.
+            let id = s.add_component(kind, Point::new(20 * number as i32, 0));
+            s.component_mut(id).unwrap().designator = bad(&format!("P{number}"));
+        }
+        s.add_component(K::Ground, Point::new(0, 40));
+        let mut model = DeviceModel::new("DX", ModelKind::Diode);
+        model.set(&bad("IS"), 1.0);
+        s.models.insert(model);
+
+        let out = export(&s, &bad("title"), &[]).unwrap();
+
+        // The test only counts if each of those places was really written.
+        for place in [
+            "potentiometer",
+            "transformer",
+            "switch",
+            "microphone",
+            "no SPICE model",
+            ".model DX",
+        ] {
+            assert!(out.contains(place), "{place} is missing:\n{out}");
+        }
+        // SPICE ignores case, and either character may end a line.
+        for line in out.split(['\r', '\n']) {
+            assert!(
+                !line.to_ascii_lowercase().starts_with(".control"),
+                "a line got in:\n{out}"
+            );
+        }
     }
 
     /// A part with every pin on its own labelled net, plus a ground.
