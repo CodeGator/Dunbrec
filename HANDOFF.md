@@ -41,7 +41,11 @@ cargo fmt --all
   check its assets and checksums; publish it (`gh release edit v<version> --draft=false
   --latest`); branch the next version (next minor number unless told otherwise) from `main`, bump
   the version, update this file and push the branch; move open pull requests to it
-  (`gh pr edit <number> --base <version>`). Stop and say so if a check fails.
+  (`gh pr edit <number> --base <version>`); then delete the old version branch, here and on
+  GitHub. Stop and say so if a check fails.
+- Delete it only if no open pull request targets it and all its commits are in `main`. GitHub's
+  rule "No force push or deletion" blocks this for everyone: add that one branch to the rule's
+  exclusions, delete it, and remove the exclusion again, even if deleting failed.
 - Pushing to `main`, `release` or a version branch uses the admin bypass of GitHub's rules, which
   Git reports; that is expected. A published release and its tag can't be changed.
 
