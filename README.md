@@ -29,11 +29,12 @@ your own code can all share one circuit.
 
 ![A four-bit counter running, with its signals on the logic analyser](docs/images/logic.png)
 
-## Feedback
+## Feedback and contributing
 
 The most useful help is to try Dunbrec with your own circuits and programs and report what goes
 wrong on the [Issues page](https://github.com/CodeGator/Dunbrec/issues), with the circuit, or source
-file when you can share it. Dunbrec isn't taking code contributions or pull requests for now.
+file when you can share it. Pull requests are welcome too: please read
+[how to contribute](CONTRIBUTING.md) first.
 
 ## Development
 
