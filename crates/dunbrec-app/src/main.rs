@@ -34,6 +34,8 @@ mod live;
 mod logic_ui;
 mod markdown;
 mod new_project;
+#[cfg(test)]
+mod ngspice_tests;
 mod open_circuit;
 mod part_edits;
 mod parts_list;

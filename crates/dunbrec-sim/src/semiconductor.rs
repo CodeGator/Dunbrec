@@ -263,6 +263,9 @@ pub struct DiodeParams {
     /// Reverse breakdown voltage (positive), `None` if not modelled.
     pub bv: Option<f64>,
     pub ibv: f64,
+    /// Breakdown emission coefficient (NBV): the steepness of the breakdown
+    /// knee, separate from N, as in SPICE.
+    pub nbv: f64,
     pub depletion: Depletion,
     /// Transit time (diffusion charge = TT · current).
     pub tt: f64,
@@ -277,6 +280,7 @@ impl DiodeParams {
             rs: m.get_or("RS", 0.0),
             bv: (bv.is_finite() && bv > 0.0).then_some(bv),
             ibv: m.get_or("IBV", 1e-3),
+            nbv: m.get_or("NBV", 1.0),
             depletion: Depletion {
                 // SPICE accepts both spellings.
                 cj0: m.get_or("CJO", m.get_or("CJ0", 0.0)),
@@ -295,6 +299,7 @@ impl DiodeParams {
             rs: 0.0,
             bv: None,
             ibv: 1e-3,
+            nbv: 1.0,
             depletion: Depletion {
                 cj0: 0.0,
                 vj: 1.0,
@@ -323,6 +328,8 @@ pub struct Diode {
     folded: bool,
     p: DiodeParams,
     nvt: f64,
+    /// NBV · kT/q: the breakdown's own thermal voltage.
+    nvt_brk: f64,
     vcrit: f64,
     /// Breakdown voltage adjusted so the current at -BV equals IBV.
     bv_eff: Option<f64>,
@@ -334,7 +341,8 @@ pub struct Diode {
 impl Diode {
     pub fn new(name: String, anode: NodeId, cathode: NodeId, p: DiodeParams) -> Self {
         let nvt = p.n * VT;
-        let bv_eff = p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt));
+        let nvt_brk = p.nbv * VT;
+        let bv_eff = p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt_brk));
         Self {
             name,
             anode,
@@ -343,6 +351,7 @@ impl Diode {
             folded: false,
             vcrit: vcrit(p.is, nvt),
             nvt,
+            nvt_brk,
             bv_eff,
             p,
             v_last: Cell::new(None),
@@ -403,8 +412,8 @@ impl Diode {
             (-is * (1.0 + arg), is * 3.0 * arg / vd)
         } else {
             let bv = self.bv_eff.unwrap_or(f64::INFINITY);
-            let e = (-(bv + vd) / nvt).exp();
-            (-is * e, is * e / nvt)
+            let e = (-(bv + vd) / self.nvt_brk).exp();
+            (-is * e, is * e / self.nvt_brk)
         };
         (id + GMIN * vd, gd + GMIN)
     }
@@ -422,15 +431,16 @@ impl Diode {
 }
 
 /// SPICE's adjustment of BV so that the reverse current at -BV is IBV.
-fn breakdown_voltage(bv: f64, ibv: f64, is: f64, nvt: f64) -> f64 {
-    if ibv < is * bv / nvt {
+/// `nbvt` is NBV · kT/q; the plain kT/q appears where SPICE uses it.
+fn breakdown_voltage(bv: f64, ibv: f64, is: f64, nbvt: f64) -> f64 {
+    if ibv < is * bv / VT {
         return bv;
     }
     let tol = 1e-3 * ibv;
-    let mut xbv = bv - nvt * (1.0 + ibv / is).ln();
+    let mut xbv = bv - nbvt * (1.0 + ibv / is).ln();
     for _ in 0..25 {
-        xbv = bv - nvt * (ibv / is + 1.0 - xbv / nvt).ln();
-        let xcbv = is * (((bv - xbv) / nvt).exp() - 1.0 + xbv / nvt);
+        xbv = bv - nbvt * (ibv / is + 1.0 - xbv / VT).ln();
+        let xcbv = is * (((bv - xbv) / nbvt).exp() - 1.0 + xbv / VT);
         if (xcbv - ibv).abs() <= tol {
             break;
         }
@@ -495,8 +505,8 @@ impl Device for Diode {
             // Deep in reverse breakdown the current grows exponentially the
             // other way: limit the step mirrored about the breakdown voltage
             // (as SPICE does), or the exponential overflows.
-            (Some(old), Some(bv)) if raw < (-bv + 10.0 * self.nvt).min(0.0) => {
-                let mirrored = pnjlim(-(raw + bv), -(old + bv), self.nvt, self.vcrit);
+            (Some(old), Some(bv)) if raw < (-bv + 10.0 * self.nvt_brk).min(0.0) => {
+                let mirrored = pnjlim(-(raw + bv), -(old + bv), self.nvt_brk, self.vcrit);
                 -(mirrored + bv)
             }
             (Some(old), _) => pnjlim(raw, old, self.nvt, self.vcrit),
@@ -1372,6 +1382,29 @@ mod tests {
         );
         let (i, _) = d.eval(-5.1);
         assert_relative_eq!(i, -1e-3, max_relative = 1e-2);
+    }
+
+    #[test]
+    fn nbv_sets_the_steepness_of_the_breakdown_knee() {
+        let at = |nbv: f64, vd: f64| {
+            let d = Diode::new(
+                "D1".into(),
+                NodeId(1),
+                NodeId(0),
+                DiodeParams {
+                    bv: Some(4.7),
+                    nbv,
+                    ..DiodeParams::simple(1e-14, 1.0)
+                },
+            );
+            d.eval(vd).0
+        };
+        // Both are 1 mA at -BV (IBV): a larger NBV is the shallower knee, so
+        // more current flows just short of BV and less just past it.
+        assert_relative_eq!(at(1.0, -4.7), -1e-3, max_relative = 1e-2);
+        assert_relative_eq!(at(2.0, -4.7), -1e-3, max_relative = 1e-2);
+        assert!(at(2.0, -4.6).abs() > at(1.0, -4.6).abs());
+        assert!(at(2.0, -4.8).abs() < at(1.0, -4.8).abs());
     }
 
     #[test]

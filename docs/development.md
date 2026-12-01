@@ -37,6 +37,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo test -p dunbrec-mcu --release speed -- --ignored --nocapture   # emulator speed
+NGSPICE=<folder with ngspice_con> cargo test -p dunbrec-app ngspice   # compare with ngspice (skipped if not found)
 python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ```
 

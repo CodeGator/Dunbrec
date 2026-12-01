@@ -37,7 +37,7 @@ quotes; git has those.
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 789 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 796 tests pass (3 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -151,9 +151,11 @@ cargo fmt --all
 
 ## Open items
 
-1. **ngspice cross-check:** reference results for fixture circuits (about 0.1 % DC, bounded RMS
-   error for transients), including the exported 741 and transformers (so far checked only
-   against hand calculation). Needs ngspice installed.
+1. **ngspice cross-check:** DC operating points are done (`ngspice_tests.rs`: every exportable
+   example plus a powered 7805, at 0.1 %; the 741 agrees). Not done: transients, transformers
+   (a DC check can't test them) and branch currents. The diode reads `NBV` as ngspice does;
+   neither program uses `IBVL` and `NBVL`, and Dunbrec ignores the recombination current `ISR`
+   and `NR` (nanoamps).
 2. **Real Arduino firmware tests** do not cover `attachInterrupt` and `Timer1` interrupts,
    `tone()`, `pulseIn` or `shiftOut`.
 3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only;
