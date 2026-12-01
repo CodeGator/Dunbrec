@@ -198,6 +198,7 @@ keep every external call behind one small module with its own tests using a fake
 
 Prerequisite when it comes up: a chip description table (pins, memory sizes, peripherals) and
 `Mcu { chip, ... }`. Each new chip is a large separate piece of work.
+The plan for the ATmega168 and ATtiny85 is in [`more-avr-chips.md`](more-avr-chips.md).
 
 ## Open questions (decide when the phase starts)
 
