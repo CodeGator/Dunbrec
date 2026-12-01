@@ -4,6 +4,22 @@ Dunbrec is a toolbox for circuit designers, a desktop application for Windows. D
 it, and watch it work with virtual instruments. Analog parts, digital logic and an Arduino-style
 microcontroller running your own code can all share one circuit.
 
+<p align="center">
+  <a href="https://github.com/CodeGator/Dunbrec/actions/workflows/check.yml?query=branch%3Amain"><img alt="Check status" src="https://img.shields.io/github/actions/workflow/status/CodeGator/Dunbrec/check.yml?branch=main&style=flat-square&label=check&labelColor=16222c&logo=github&logoColor=white"></a>
+  <a href="https://github.com/CodeGator/Dunbrec/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/CodeGator/Dunbrec?style=flat-square&label=release&labelColor=16222c&color=fad21e"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-fad21e?style=flat-square&labelColor=16222c"></a>
+  <br>
+  <img alt="Runs on Windows x64" src="https://img.shields.io/badge/runs%20on-Windows%20x64-fad21e?style=flat-square&labelColor=16222c">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-fad21e?style=flat-square&labelColor=16222c&logo=rust&logoColor=white">
+  <img alt="Unsafe code is forbidden in Dunbrec's own crates" src="https://img.shields.io/badge/unsafe%20code-forbidden-fad21e?style=flat-square&labelColor=16222c">
+  <a href="CONTRIBUTING.md"><img alt="Pull requests are welcome" src="https://img.shields.io/badge/pull%20requests-welcome-fad21e?style=flat-square&labelColor=16222c"></a>
+  <a href="https://github.com/CodeGator/Dunbrec/discussions"><img alt="Join the discussions" src="https://img.shields.io/badge/discussions-join%20in-fad21e?style=flat-square&labelColor=16222c&logo=github&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/CodeGator/Dunbrec/releases/latest"><img alt="Download Dunbrec for Windows" height="40" src="https://img.shields.io/badge/Download%20for%20Windows-16222c?style=for-the-badge"></a>
+</p>
+
 ![An op-amp circuit running, with its input and output on the oscilloscope](docs/images/oscilloscope.png)
 
 ## Features
