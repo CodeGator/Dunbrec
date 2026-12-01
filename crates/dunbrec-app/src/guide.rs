@@ -39,8 +39,8 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Getting started",
         text: &[
-            "Dunbrec is an electronics workbench: draw a circuit, run it, and watch it work with \
-             virtual instruments. Press F1 at any time for this guide.",
+            "Dunbrec is a toolbox for circuit designers: draw a circuit, run it, and watch it \
+             work with virtual instruments. Press F1 at any time for this guide.",
             "All work belongs to a project. With no project open, the Projects screen offers New \
              project… and Open project…, and lists recent projects, which you can search, sort, \
              rename or remove from the list.",

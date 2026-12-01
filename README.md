@@ -1,8 +1,8 @@
 # Dunbrec
 
-Dunbrec is a desktop electronics workbench for Windows. Draw a circuit, run it, and watch it work
-with virtual instruments. Analog parts, digital logic and an Arduino-style microcontroller running
-your own code can all share one circuit.
+Dunbrec is a toolbox for circuit designers, a desktop application for Windows. Draw a circuit, run
+it, and watch it work with virtual instruments. Analog parts, digital logic and an Arduino-style
+microcontroller running your own code can all share one circuit.
 
 ![An op-amp circuit running, with its input and output on the oscilloscope](docs/images/oscilloscope.png)
 
