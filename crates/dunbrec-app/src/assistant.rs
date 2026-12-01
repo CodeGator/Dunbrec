@@ -880,11 +880,27 @@ fn preview(ui: &mut Ui, key: Key, edit: &Edit, schematic: &Schematic) -> bool {
                 ui.label(RichText::new("The file already has this text.").weak());
                 return false;
             }
+            let size = edits::change_size(old, text);
             match edits::diff(old, text) {
                 Some(lines) => diff_view(ui, &lines),
                 None => {
-                    ui.label("The file is large; Apply replaces all of it.");
+                    ui.label(format!(
+                        "The file is too large to show line by line. Apply replaces up to {} of its \
+                         {} lines with up to {} new ones.",
+                        size.removed, size.old_lines, size.added
+                    ));
                 }
+            }
+            if size.drops_most() {
+                let what = if size.exact { "" } else { "up to " };
+                ui.colored_label(
+                    BAD,
+                    format!(
+                        "This takes out {what}{} of the file's {} lines. Check that the whole \
+                         file is in the answer before you Apply.",
+                        size.removed, size.old_lines
+                    ),
+                );
             }
             true
         }

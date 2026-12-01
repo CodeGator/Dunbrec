@@ -37,7 +37,7 @@ quotes; git has those.
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 801 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 804 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -161,9 +161,10 @@ cargo fmt --all
    interrupts, `tone`, `pulseIn` and `shiftOut`. Not covered: pin-change interrupts, Timer1 input
    capture, PWM on pins 9 and 10, `Wire` and `SPI` (unsupported).
 3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only;
-   no rewiring; it cannot create a program file, and replacing one can overwrite a file of that
-   name; no logic analyser data in its context. Local models are weak at explaining circuits
-   (untried idea: give them each net with everything on it).
+   no rewiring; it cannot create a program file (a new one must not overwrite an existing name);
+   a replaced file shows its changes line by line, with a warning when most of it is taken out;
+   no logic analyser data in its context. Local models are weak at explaining circuits (untried
+   idea: give them each net with everything on it).
 4. **More chips:** LM358, LM393, TLC555.
 5. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).

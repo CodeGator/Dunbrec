@@ -261,14 +261,47 @@ pub enum DiffKind {
 /// Largest product of line counts that is compared line by line.
 const DIFF_LIMIT: usize = 4_000_000;
 
-/// Line-by-line difference between two texts, or `None` if they are too
-/// large to compare.
+/// The lines two texts share at the start and at the end (the end never
+/// overlapping the start), so a change in the middle of a large file is
+/// compared on its own.
+fn shared_ends(a: &[&str], b: &[&str]) -> (usize, usize) {
+    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let room = a.len().min(b.len()) - prefix;
+    let suffix = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take(room)
+        .take_while(|(x, y)| x == y)
+        .count();
+    (prefix, suffix)
+}
+
+/// Line-by-line difference between two texts, or `None` if what is left
+/// after their shared first and last lines is too large to compare.
 pub fn diff(old: &str, new: &str) -> Option<Vec<(DiffKind, String)>> {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
-    if a.len().saturating_mul(b.len()) > DIFF_LIMIT {
+    let (prefix, suffix) = shared_ends(&a, &b);
+    let (am, bm) = (&a[prefix..a.len() - suffix], &b[prefix..b.len() - suffix]);
+    if am.len().saturating_mul(bm.len()) > DIFF_LIMIT {
         return None;
     }
+    let same = |lines: &[&str]| -> Vec<(DiffKind, String)> {
+        lines
+            .iter()
+            .map(|l| (DiffKind::Same, l.to_string()))
+            .collect()
+    };
+    let mut out = same(&a[..prefix]);
+    out.extend(middle_diff(am, bm));
+    out.extend(same(&a[a.len() - suffix..]));
+    Some(out)
+}
+
+/// The difference between two runs of lines with nothing in common at
+/// either end.
+fn middle_diff(a: &[&str], b: &[&str]) -> Vec<(DiffKind, String)> {
     // lcs[i][j]: length of the common run of a[i..] and b[j..].
     let width = b.len() + 1;
     let mut lcs = vec![0u32; (a.len() + 1) * width];
@@ -298,7 +331,51 @@ pub fn diff(old: &str, new: &str) -> Option<Vec<(DiffKind, String)>> {
     }
     out.extend(a[i..].iter().map(|l| (DiffKind::Removed, l.to_string())));
     out.extend(b[j..].iter().map(|l| (DiffKind::Added, l.to_string())));
-    Some(out)
+    out
+}
+
+/// How much of a file a replacement changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChangeSize {
+    /// Lines in the file now.
+    pub old_lines: usize,
+    /// Lines taken out; when `exact` is false, the most that could be.
+    pub removed: usize,
+    /// Lines put in; when `exact` is false, the most that could be.
+    pub added: usize,
+    /// False when the texts were too large to compare line by line.
+    pub exact: bool,
+}
+
+impl ChangeSize {
+    /// A replacement that takes out more than half of a file of some size:
+    /// the sign of an answer that left most of it out.
+    pub fn drops_most(&self) -> bool {
+        self.old_lines >= 10 && self.removed * 2 > self.old_lines
+    }
+}
+
+/// Count what replacing `old` by `new` takes out and puts in.
+pub fn change_size(old: &str, new: &str) -> ChangeSize {
+    let old_lines = old.lines().count();
+    if let Some(lines) = diff(old, new) {
+        let count = |kind| lines.iter().filter(|(k, _)| *k == kind).count();
+        return ChangeSize {
+            old_lines,
+            removed: count(DiffKind::Removed),
+            added: count(DiffKind::Added),
+            exact: true,
+        };
+    }
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    let (prefix, suffix) = shared_ends(&a, &b);
+    ChangeSize {
+        old_lines,
+        removed: a.len() - prefix - suffix,
+        added: b.len() - prefix - suffix,
+        exact: false,
+    }
 }
 
 /// A diff cut down to the changes and `context` lines around them. `None`
@@ -634,6 +711,39 @@ mod tests {
                 .iter()
                 .all(|(k, _)| *k == DiffKind::Same)
         );
+    }
+
+    #[test]
+    fn a_small_change_in_a_large_file_is_still_shown_line_by_line() {
+        let old: String = (0..5000).map(|i| format!("line{i}\n")).collect();
+        let new = old.replace("line2500\n", "changed\n");
+        // Far over the size compared in full, but only one line differs.
+        let lines = diff(&old, &new).expect("shown");
+        let changed: Vec<_> = lines.iter().filter(|(k, _)| *k != DiffKind::Same).collect();
+        assert_eq!(changed.len(), 2);
+        let size = change_size(&old, &new);
+        assert_eq!((size.removed, size.added, size.exact), (1, 1, true));
+        assert!(!size.drops_most());
+    }
+
+    #[test]
+    fn a_large_replacement_is_counted_even_when_it_cannot_be_shown() {
+        let old: String = (0..5000).map(|i| format!("old{i}\n")).collect();
+        let new: String = (0..5000).map(|i| format!("new{i}\n")).collect();
+        assert!(diff(&old, &new).is_none());
+        let size = change_size(&old, &new);
+        assert_eq!((size.removed, size.added, size.exact), (5000, 5000, false));
+        assert!(size.drops_most());
+    }
+
+    #[test]
+    fn dropping_most_of_a_file_is_noticed_but_small_files_are_not() {
+        let old: String = (0..20).map(|i| format!("line{i}\n")).collect();
+        // The answer kept the first four lines and wrote a placeholder.
+        let cut = "line0\nline1\nline2\nline3\n// the rest is unchanged\n";
+        assert!(change_size(&old, cut).drops_most());
+        let few = "a\nb\nc\n";
+        assert!(!change_size(few, "x\n").drops_most());
     }
 
     #[test]
