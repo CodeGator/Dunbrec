@@ -87,17 +87,21 @@ const GUIDE: &[Section] = &[
         title: "Drawing a circuit",
         text: &[
             "• Place a part: click it in the palette and then click on the schematic, or drag it \
-             there. The tool stays, so you can place more. The palette has a search box.",
+             there. The tool stays, so you can place more.",
+            "• Find a part: click a heading in the palette to open or close it (Dunbrec \
+             remembers which are open), or type in the search box, which also knows other names \
+             and uses, such as battery, coil, chip or radio. Enter picks the first match.",
             "• Turn it: R rotates and X mirrors, both the part being placed and a selection.",
             "• Wire: click a pin to start a wire and click another pin or a wire to finish it. \
              Holding Ctrl wires for as long as the key is held.",
-            "• Join crossing wires with a junction (J). Wires that only cross are not joined.",
+            "• Join crossing wires with a junction (J, or Junction under Tools). Wires that only \
+             cross are not joined.",
             "• Name a net with a label (L). Nets with the same name are joined, however far \
              apart.",
             "• Change a value in the Properties panel. Values may be written like 4k7, 10u or \
              2.2M.",
-            "Give a circuit a ground, found under Sources: voltages are measured from it. The \
-             Checks panel lists what is wrong, and pins joined to nothing are circled.",
+            "Give a circuit a ground, found under Sources and ground: voltages are measured from \
+             it. The Checks panel lists what is wrong, and pins joined to nothing are circled.",
         ],
         pictures: &[],
     },
@@ -106,32 +110,19 @@ const GUIDE: &[Section] = &[
         text: &[
             "The palette groups the parts. Select a placed part to read in Properties how to use \
              it; many parts say how they must be wired.",
-            "• Passive: resistors, capacitors, inductors, potentiometers and transformers.",
-            "• Switches: double-click a switch to flip it, also while running; a push button is \
-             pressed for as long as the mouse is held on it.",
-            "• Relays, also under Switches: current in the coil (A1 and A2, either way round) \
-             moves each common contact, C, from NC to NO. Choose a 5, 12 or 24 V coil in \
-             Properties. It pulls in at three quarters of that voltage, holds until it falls to \
-             a tenth, and takes a few milliseconds to move; while it is pulled in its coil is \
-             filled with colour. Put a diode across the coil, cathode to the positive end, or \
-             switching it off makes a spike of hundreds of volts. A 5 V coil takes about \
-             70 mA, more than a microcontroller pin can give: use a transistor. Not simulated: \
-             contact bounce and latching relays. A DC transfer analysis shows where a relay \
-             pulls in, but not that it holds on below that.",
-            "• Wiring: the junction. Sources: ground, and voltage, sine, pulse and current \
-             sources.",
+            "• Sources and ground: ground; voltage, sine, pulse and current sources; and the              antenna (see Radio circuits).",
+            "• Passive: resistors, potentiometers, capacitors (fixed and variable), inductors              and transformers.",
+            "• Switches and relays: double-click a switch to flip it, also while running; a push              button is pressed for as long as the mouse is held on it. The CD4066 analog switch              is here too.",
+            "• Relays: current in the coil (A1 and A2, either way round) moves each common              contact, C, from NC to NO. Choose a 5, 12 or 24 V coil in Properties. It pulls in              at three quarters of that voltage, holds until it falls to a tenth, and takes a few              milliseconds to move; while it is pulled in its coil is filled with colour. Put a              diode across the coil, cathode to the positive end, or switching it off makes a              spike of hundreds of volts. A 5 V coil takes about 70 mA, more than a              microcontroller pin can give: use a transistor. Not simulated: contact bounce and              latching relays. A DC transfer analysis shows where a relay pulls in, but not that              it holds on below that.",
             "• Diodes and Transistors: generic parts and some real ones.",
-            "• Displays: LEDs and number displays. An LED needs a resistor in series.",
-            "• Sound: a loudspeaker, which shows the power reaching it but makes no sound, and \
-             an electret microphone, which hears a sine wave and is powered through a resistor.",
-            "• Linear: the 741, TL072 and NE5532 op-amps (one triangle is one amplifier, also \
-             of a chip that holds two), the LM386 audio amplifier, the 7805 and LM317 voltage \
-             regulators, the 555 timer and the CD4066 analog switch.",
-            "• Digital: gates, a flip-flop, a counter, a clock, logic switches and logic LEDs.",
+            "• LEDs and displays: LEDs, a bar and number displays. An LED needs a resistor in              series.",
+            "• Sound: a loudspeaker, which shows the power reaching it but makes no sound; an              electret microphone, which hears a sine wave and is powered through a resistor; and              a crystal earphone.",
+            "• Amplifiers: the 741, TL072 and NE5532 op-amps (one triangle is one amplifier,              also of a chip that holds two) and the LM386 audio amplifier.",
+            "• Voltage regulators: the 7805 and LM317.",
+            "• Timers and clocks: the 555 timer and a clock.",
+            "• Digital: gates, an inverter, a flip-flop, a counter, logic switches and logic              LEDs.",
             "• Microcontrollers: the ATmega328P of an Arduino Uno or Nano.",
             "• Controlled sources: the four ideal controlled sources.",
-            "• Radio: an antenna, a variable capacitor and a crystal earphone. See Radio \
-             circuits.",
         ],
         pictures: &[],
     },

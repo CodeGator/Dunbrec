@@ -2758,8 +2758,8 @@ C1 capacitor 10u INPUT BASE
             .collect();
         for entry in library::palette() {
             let kind = (entry.make)();
-            // Ground is net 0, and a junction only joins wires.
-            if matches!(kind, K::Ground | K::Junction) {
+            // Ground is net 0.
+            if matches!(kind, K::Ground) {
                 continue;
             }
             assert!(

@@ -6,8 +6,12 @@
 //! manufacturer data.
 //!
 //! Palette groups say what a part *is* (Diodes, Transistors, ...), never where
-//! its model came from: a real part sits in its function's group, after the
-//! generic one, and is recognisable by its part number.
+//! its model came from or what circuit it is for: a real part sits in its
+//! function's group, after the generic one, and is recognisable by its part
+//! number. Other names for a part, and other places someone might look for it,
+//! are search words (`search_words`).
+//!
+//! The junction is not listed: it is among the tools above the parts.
 
 use dunbrec_core::{
     ComponentKind, DEFAULT_LOGIC_DELAY, DeviceModel, EARPHONE_CAPACITANCE, GateOp, ModelKind,
@@ -34,152 +38,20 @@ pub const GENERIC_PMOS: &str = "MPGEN";
 pub fn palette() -> &'static [PaletteEntry] {
     const P: &[PaletteEntry] = &[
         PaletteEntry {
-            name: "Resistor",
-            group: "Passive",
-            make: || ComponentKind::Resistor { resistance: 1e3 },
-        },
-        PaletteEntry {
-            name: "Capacitor",
-            group: "Passive",
-            make: || ComponentKind::Capacitor {
-                capacitance: 1e-6,
-                initial_voltage: None,
-            },
-        },
-        PaletteEntry {
-            name: "Inductor",
-            group: "Passive",
-            make: || ComponentKind::Inductor {
-                inductance: 1e-3,
-                initial_current: None,
-                resistance: 0.0,
-            },
-        },
-        PaletteEntry {
-            name: "Potentiometer",
-            group: "Passive",
-            make: || ComponentKind::Potentiometer {
-                resistance: 10e3,
-                wiper: 0.5,
-            },
-        },
-        PaletteEntry {
-            name: "Transformer",
-            group: "Passive",
-            make: || ComponentKind::transformer(false),
-        },
-        PaletteEntry {
-            name: "Centre-tapped transformer",
-            group: "Passive",
-            make: || ComponentKind::transformer(true),
-        },
-        PaletteEntry {
-            name: "Switch",
-            group: "Switches",
-            make: || ComponentKind::Switch {
-                closed: false,
-                r_on: SWITCH_R_ON,
-                r_off: SWITCH_R_OFF,
-                momentary: false,
-            },
-        },
-        PaletteEntry {
-            name: "SPDT switch",
-            group: "Switches",
-            make: || ComponentKind::MultiSwitch {
-                form: SwitchForm::Spdt,
-                thrown: false,
-                r_on: SWITCH_R_ON,
-                r_off: SWITCH_R_OFF,
-            },
-        },
-        PaletteEntry {
-            name: "DPST switch",
-            group: "Switches",
-            make: || ComponentKind::MultiSwitch {
-                form: SwitchForm::Dpst,
-                thrown: false,
-                r_on: SWITCH_R_ON,
-                r_off: SWITCH_R_OFF,
-            },
-        },
-        PaletteEntry {
-            name: "DPDT switch",
-            group: "Switches",
-            make: || ComponentKind::MultiSwitch {
-                form: SwitchForm::Dpdt,
-                thrown: false,
-                r_on: SWITCH_R_ON,
-                r_off: SWITCH_R_OFF,
-            },
-        },
-        PaletteEntry {
-            name: "Push button (normally open)",
-            group: "Switches",
-            make: || ComponentKind::Switch {
-                closed: false,
-                r_on: SWITCH_R_ON,
-                r_off: SWITCH_R_OFF,
-                momentary: true,
-            },
-        },
-        PaletteEntry {
-            name: "Push button (normally closed)",
-            group: "Switches",
-            make: || ComponentKind::Switch {
-                closed: true,
-                r_on: SWITCH_R_ON,
-                r_off: SWITCH_R_OFF,
-                momentary: true,
-            },
-        },
-        PaletteEntry {
-            name: "SPDT relay",
-            group: "Switches",
-            make: || ComponentKind::relay(RelayForm::Spdt, 5.0),
-        },
-        PaletteEntry {
-            name: "DPDT relay",
-            group: "Switches",
-            make: || ComponentKind::relay(RelayForm::Dpdt, 5.0),
-        },
-        PaletteEntry {
-            name: "Antenna",
-            group: "Radio",
-            make: ComponentKind::antenna,
-        },
-        PaletteEntry {
-            name: "Variable capacitor",
-            group: "Radio",
-            make: ComponentKind::variable_capacitor,
-        },
-        PaletteEntry {
-            name: "Crystal earphone",
-            group: "Radio",
-            make: || ComponentKind::Earphone {
-                capacitance: EARPHONE_CAPACITANCE,
-            },
-        },
-        PaletteEntry {
-            name: "Junction (connect crossing wires)",
-            group: "Wiring",
-            make: || ComponentKind::Junction,
-        },
-        PaletteEntry {
             name: "Ground",
-            group: "Sources",
+            group: "Sources and ground",
             make: || ComponentKind::Ground,
         },
         PaletteEntry {
             name: "Voltage source",
-            group: "Sources",
+            group: "Sources and ground",
             make: || ComponentKind::VoltageSource {
                 waveform: Waveform::Dc(5.0),
             },
         },
         PaletteEntry {
             name: "Sine source",
-            group: "Sources",
+            group: "Sources and ground",
             make: || ComponentKind::VoltageSource {
                 waveform: Waveform::Sine {
                     offset: 0.0,
@@ -193,7 +65,7 @@ pub fn palette() -> &'static [PaletteEntry] {
         },
         PaletteEntry {
             name: "Pulse source",
-            group: "Sources",
+            group: "Sources and ground",
             make: || ComponentKind::VoltageSource {
                 waveform: Waveform::Pulse {
                     v1: 0.0,
@@ -208,9 +80,136 @@ pub fn palette() -> &'static [PaletteEntry] {
         },
         PaletteEntry {
             name: "Current source",
-            group: "Sources",
+            group: "Sources and ground",
             make: || ComponentKind::CurrentSource {
                 waveform: Waveform::Dc(1e-3),
+            },
+        },
+        PaletteEntry {
+            name: "Antenna",
+            group: "Sources and ground",
+            make: ComponentKind::antenna,
+        },
+        PaletteEntry {
+            name: "Resistor",
+            group: "Passive",
+            make: || ComponentKind::Resistor { resistance: 1e3 },
+        },
+        PaletteEntry {
+            name: "Potentiometer",
+            group: "Passive",
+            make: || ComponentKind::Potentiometer {
+                resistance: 10e3,
+                wiper: 0.5,
+            },
+        },
+        PaletteEntry {
+            name: "Capacitor",
+            group: "Passive",
+            make: || ComponentKind::Capacitor {
+                capacitance: 1e-6,
+                initial_voltage: None,
+            },
+        },
+        PaletteEntry {
+            name: "Variable capacitor",
+            group: "Passive",
+            make: ComponentKind::variable_capacitor,
+        },
+        PaletteEntry {
+            name: "Inductor",
+            group: "Passive",
+            make: || ComponentKind::Inductor {
+                inductance: 1e-3,
+                initial_current: None,
+                resistance: 0.0,
+            },
+        },
+        PaletteEntry {
+            name: "Transformer",
+            group: "Passive",
+            make: || ComponentKind::transformer(false),
+        },
+        PaletteEntry {
+            name: "Centre-tapped transformer",
+            group: "Passive",
+            make: || ComponentKind::transformer(true),
+        },
+        PaletteEntry {
+            name: "Switch",
+            group: "Switches and relays",
+            make: || ComponentKind::Switch {
+                closed: false,
+                r_on: SWITCH_R_ON,
+                r_off: SWITCH_R_OFF,
+                momentary: false,
+            },
+        },
+        PaletteEntry {
+            name: "SPDT switch",
+            group: "Switches and relays",
+            make: || ComponentKind::MultiSwitch {
+                form: SwitchForm::Spdt,
+                thrown: false,
+                r_on: SWITCH_R_ON,
+                r_off: SWITCH_R_OFF,
+            },
+        },
+        PaletteEntry {
+            name: "DPST switch",
+            group: "Switches and relays",
+            make: || ComponentKind::MultiSwitch {
+                form: SwitchForm::Dpst,
+                thrown: false,
+                r_on: SWITCH_R_ON,
+                r_off: SWITCH_R_OFF,
+            },
+        },
+        PaletteEntry {
+            name: "DPDT switch",
+            group: "Switches and relays",
+            make: || ComponentKind::MultiSwitch {
+                form: SwitchForm::Dpdt,
+                thrown: false,
+                r_on: SWITCH_R_ON,
+                r_off: SWITCH_R_OFF,
+            },
+        },
+        PaletteEntry {
+            name: "Push button (normally open)",
+            group: "Switches and relays",
+            make: || ComponentKind::Switch {
+                closed: false,
+                r_on: SWITCH_R_ON,
+                r_off: SWITCH_R_OFF,
+                momentary: true,
+            },
+        },
+        PaletteEntry {
+            name: "Push button (normally closed)",
+            group: "Switches and relays",
+            make: || ComponentKind::Switch {
+                closed: true,
+                r_on: SWITCH_R_ON,
+                r_off: SWITCH_R_OFF,
+                momentary: true,
+            },
+        },
+        PaletteEntry {
+            name: "SPDT relay",
+            group: "Switches and relays",
+            make: || ComponentKind::relay(RelayForm::Spdt, 5.0),
+        },
+        PaletteEntry {
+            name: "DPDT relay",
+            group: "Switches and relays",
+            make: || ComponentKind::relay(RelayForm::Dpdt, 5.0),
+        },
+        PaletteEntry {
+            name: "CD4066 analog switch",
+            group: "Switches and relays",
+            make: || ComponentKind::Cd4066 {
+                r_on: dunbrec_core::CD4066_DEFAULT_R_ON,
             },
         },
         PaletteEntry {
@@ -225,6 +224,34 @@ pub fn palette() -> &'static [PaletteEntry] {
             group: "Diodes",
             make: || ComponentKind::Diode {
                 model: GENERIC_ZENER.into(),
+            },
+        },
+        PaletteEntry {
+            name: "1N4148 diode",
+            group: "Diodes",
+            make: || ComponentKind::Diode {
+                model: "1N4148".into(),
+            },
+        },
+        PaletteEntry {
+            name: "1N914 diode",
+            group: "Diodes",
+            make: || ComponentKind::Diode {
+                model: "1N914".into(),
+            },
+        },
+        PaletteEntry {
+            name: "1N34A germanium diode",
+            group: "Diodes",
+            make: || ComponentKind::Diode {
+                model: "1N34A".into(),
+            },
+        },
+        PaletteEntry {
+            name: "1N750 4.7 V zener",
+            group: "Diodes",
+            make: || ComponentKind::Diode {
+                model: "1N750".into(),
             },
         },
         PaletteEntry {
@@ -276,50 +303,22 @@ pub fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
-            name: "1N4148 diode",
-            group: "Diodes",
-            make: || ComponentKind::Diode {
-                model: "1N4148".into(),
-            },
-        },
-        PaletteEntry {
-            name: "1N914 diode",
-            group: "Diodes",
-            make: || ComponentKind::Diode {
-                model: "1N914".into(),
-            },
-        },
-        PaletteEntry {
-            name: "1N34A germanium diode",
-            group: "Diodes",
-            make: || ComponentKind::Diode {
-                model: "1N34A".into(),
-            },
-        },
-        PaletteEntry {
-            name: "1N750 4.7 V zener",
-            group: "Diodes",
-            make: || ComponentKind::Diode {
-                model: "1N750".into(),
-            },
-        },
-        PaletteEntry {
             name: "LED",
-            group: "Displays",
+            group: "LEDs and displays",
             make: || ComponentKind::Led {
                 colour: dunbrec_core::LedColour::Red,
             },
         },
         PaletteEntry {
             name: "10-segment LED bar",
-            group: "Displays",
+            group: "LEDs and displays",
             make: || ComponentKind::LedBar {
                 colour: dunbrec_core::LedColour::Red,
             },
         },
         PaletteEntry {
             name: "7-segment, common cathode",
-            group: "Displays",
+            group: "LEDs and displays",
             make: || ComponentKind::SevenSegment {
                 colour: dunbrec_core::LedColour::Red,
                 common: dunbrec_core::CommonPin::Cathode,
@@ -327,7 +326,7 @@ pub fn palette() -> &'static [PaletteEntry] {
         },
         PaletteEntry {
             name: "7-segment, common anode",
-            group: "Displays",
+            group: "LEDs and displays",
             make: || ComponentKind::SevenSegment {
                 colour: dunbrec_core::LedColour::Red,
                 common: dunbrec_core::CommonPin::Anode,
@@ -335,7 +334,7 @@ pub fn palette() -> &'static [PaletteEntry] {
         },
         PaletteEntry {
             name: "4-digit, common cathode",
-            group: "Displays",
+            group: "LEDs and displays",
             make: || ComponentKind::FourDigit {
                 colour: dunbrec_core::LedColour::Red,
                 common: dunbrec_core::CommonPin::Cathode,
@@ -343,7 +342,7 @@ pub fn palette() -> &'static [PaletteEntry] {
         },
         PaletteEntry {
             name: "4-digit, common anode",
-            group: "Displays",
+            group: "LEDs and displays",
             make: || ComponentKind::FourDigit {
                 colour: dunbrec_core::LedColour::Red,
                 common: dunbrec_core::CommonPin::Anode,
@@ -363,51 +362,59 @@ pub fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "Crystal earphone",
+            group: "Sound",
+            make: || ComponentKind::Earphone {
+                capacitance: EARPHONE_CAPACITANCE,
+            },
+        },
+        PaletteEntry {
             name: "741 op-amp",
-            group: "Linear",
+            group: "Amplifiers",
             make: || ComponentKind::OpAmp {
                 part: "uA741".into(),
             },
         },
         PaletteEntry {
             name: "TL072 op-amp",
-            group: "Linear",
+            group: "Amplifiers",
             make: || ComponentKind::OpAmp {
                 part: "TL072".into(),
             },
         },
         PaletteEntry {
             name: "NE5532 op-amp",
-            group: "Linear",
+            group: "Amplifiers",
             make: || ComponentKind::OpAmp {
                 part: "NE5532".into(),
             },
         },
         PaletteEntry {
             name: "LM386 audio amplifier",
-            group: "Linear",
+            group: "Amplifiers",
             make: || ComponentKind::Lm386,
         },
         PaletteEntry {
             name: "7805 regulator (5 V)",
-            group: "Linear",
+            group: "Voltage regulators",
             make: || ComponentKind::Lm7805,
         },
         PaletteEntry {
             name: "LM317 adjustable regulator",
-            group: "Linear",
+            group: "Voltage regulators",
             make: || ComponentKind::Lm317,
         },
         PaletteEntry {
             name: "555 timer",
-            group: "Linear",
+            group: "Timers and clocks",
             make: || ComponentKind::Timer555,
         },
         PaletteEntry {
-            name: "CD4066 analog switch",
-            group: "Linear",
-            make: || ComponentKind::Cd4066 {
-                r_on: dunbrec_core::CD4066_DEFAULT_R_ON,
+            name: "Clock",
+            group: "Timers and clocks",
+            make: || ComponentKind::Clock {
+                frequency: 1e3,
+                duty: 0.5,
             },
         },
         PaletteEntry {
@@ -480,14 +487,6 @@ pub fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
-            name: "Clock",
-            group: "Digital",
-            make: || ComponentKind::Clock {
-                frequency: 1e3,
-                duty: 0.5,
-            },
-        },
-        PaletteEntry {
             name: "Logic switch",
             group: "Digital",
             make: || ComponentKind::LogicSwitch { high: false },
@@ -534,26 +533,91 @@ pub fn palette() -> &'static [PaletteEntry] {
     P
 }
 
+/// Words a part is also found by: other names for it, and the uses someone
+/// might look for it under.
+fn search_words(kind: &ComponentKind) -> &'static str {
+    use ComponentKind as K;
+    match kind {
+        K::Ground => "gnd earth",
+        K::Junction | K::Resistor { .. } | K::Capacitor { .. } => "",
+        K::Potentiometer { .. } => "variable resistor volume",
+        K::VariableCapacitor { .. } => "radio tuning",
+        K::Inductor { .. } => "coil choke",
+        K::Transformer { .. } => "coil winding",
+        K::Antenna { .. } => "radio aerial",
+        K::VoltageSource { waveform } => match waveform {
+            Waveform::Dc(_) => "battery power supply dc",
+            Waveform::Sine { .. } => "signal generator ac",
+            Waveform::Pulse { .. } => "signal generator square wave",
+            _ => "",
+        },
+        K::CurrentSource { .. } => "",
+        K::Diode { model } if model == "1N34A" => "radio detector",
+        K::Diode { .. } => "",
+        K::Bjt { .. } => "bjt",
+        K::Mosfet { .. } => "transistor fet",
+        K::Switch { momentary, .. } => {
+            if *momentary {
+                "switch button"
+            } else {
+                ""
+            }
+        }
+        K::MultiSwitch { .. } => "",
+        K::Relay { .. } => "switch coil",
+        K::Led { .. } => "light emitting diode",
+        K::LedBar { .. } | K::SevenSegment { .. } | K::FourDigit { .. } => "led light digit number",
+        K::Speaker { .. } => "audio",
+        K::Microphone { .. } => "audio mic",
+        K::Earphone { .. } => "radio audio headphone",
+        K::OpAmp { .. } => "opamp chip ic",
+        K::Lm386 | K::Cd4066 { .. } => "chip ic",
+        K::Lm7805 | K::Lm317 => "power supply chip ic",
+        K::Timer555 => "ne555 oscillator chip ic",
+        K::Clock { .. } => "oscillator square wave",
+        K::Gate { .. } | K::Inverter { .. } | K::DFlipFlop { .. } | K::Counter4 { .. } => {
+            "logic chip ic"
+        }
+        K::LogicSwitch { .. } => "",
+        K::LogicLed => "light",
+        K::Mcu { .. } => "mcu avr chip ic",
+        K::Vcvs { .. } | K::Vccs { .. } | K::Ccvs { .. } | K::Cccs { .. } => "dependent",
+    }
+}
+
+/// Whether `query` occurs in `text` at the start of a word, so that "led" does
+/// not find "controlled".
+fn starts_a_word(text: &str, query: &str) -> bool {
+    text.to_lowercase().match_indices(query).any(|(at, _)| {
+        let before = text.to_lowercase()[..at].chars().next_back();
+        !before.is_some_and(char::is_alphanumeric)
+    })
+}
+
 /// Palette entries grouped for display: groups in order of first appearance,
 /// entries in list order within each. `query` (lower case; empty matches
-/// everything) keeps an entry if it occurs in the entry's name, its group's
-/// name or its part type ("transistor", "operational amplifier"), so typing
-/// "diode" lists every diode and "3904" finds one part. Groups with no
-/// matching entry are left out.
+/// everything) keeps an entry if it occurs in the entry's name, or starts a
+/// word of its part type ("operational amplifier") or search words ("coil"),
+/// so typing "diode" lists every diode and "3904" finds one part. If no part
+/// matches by itself, a group's name finds all its parts ("sound"). Groups
+/// with no matching entry are left out.
 pub fn palette_groups(query: &str) -> Vec<(&'static str, Vec<&'static PaletteEntry>)> {
-    let mut groups: Vec<(&'static str, Vec<&'static PaletteEntry>)> = Vec::new();
-    for entry in palette() {
-        let matches = query.is_empty()
-            || [
-                entry.name,
-                entry.group,
-                crate::properties::kind_name(&(entry.make)()),
-            ]
+    let matches = |entry: &PaletteEntry| {
+        let kind = (entry.make)();
+        query.is_empty()
+            || entry.name.to_lowercase().contains(query)
+            || starts_a_word(crate::properties::kind_name(&kind), query)
+            || starts_a_word(search_words(&kind), query)
+    };
+    let mut found: Vec<&PaletteEntry> = palette().iter().filter(|e| matches(e)).collect();
+    if found.is_empty() {
+        found = palette()
             .iter()
-            .any(|text| text.to_lowercase().contains(query));
-        if !matches {
-            continue;
-        }
+            .filter(|e| starts_a_word(e.group, query))
+            .collect();
+    }
+    let mut groups: Vec<(&'static str, Vec<&'static PaletteEntry>)> = Vec::new();
+    for entry in found {
         match groups.iter_mut().find(|(g, _)| *g == entry.group) {
             Some((_, entries)) => entries.push(entry),
             None => groups.push((entry.group, vec![entry])),
@@ -658,25 +722,103 @@ mod tests {
     }
 
     #[test]
-    fn chips_are_either_linear_or_digital() {
+    fn groups_are_listed_most_used_first() {
+        let groups: Vec<_> = palette_groups("").iter().map(|(g, _)| *g).collect();
+        assert_eq!(
+            groups,
+            [
+                "Sources and ground",
+                "Passive",
+                "Switches and relays",
+                "Diodes",
+                "Transistors",
+                "LEDs and displays",
+                "Sound",
+                "Amplifiers",
+                "Voltage regulators",
+                "Timers and clocks",
+                "Digital",
+                "Microcontrollers",
+                "Controlled sources"
+            ]
+        );
+        assert_eq!(palette()[0].name, "Ground");
+    }
+
+    #[test]
+    fn parts_sit_with_what_they_are() {
         let all = palette_groups("");
         let group_of = |part: &str| {
             all.iter()
                 .find(|(_, entries)| entries.iter().any(|e| e.name == part))
                 .map(|(g, _)| *g)
         };
-        assert_eq!(group_of("741 op-amp"), Some("Linear"));
-        assert_eq!(group_of("555 timer"), Some("Linear"));
-        assert_eq!(group_of("CD4066 analog switch"), Some("Linear"));
-        assert_eq!(group_of("AND gate"), Some("Digital"));
-        assert!(all.iter().all(|(g, _)| *g != "Integrated circuits"));
+        for (part, group) in [
+            ("Antenna", "Sources and ground"),
+            ("Variable capacitor", "Passive"),
+            ("Crystal earphone", "Sound"),
+            ("CD4066 analog switch", "Switches and relays"),
+            ("741 op-amp", "Amplifiers"),
+            ("LM386 audio amplifier", "Amplifiers"),
+            ("LM317 adjustable regulator", "Voltage regulators"),
+            ("555 timer", "Timers and clocks"),
+            ("Clock", "Timers and clocks"),
+            ("AND gate", "Digital"),
+        ] {
+            assert_eq!(group_of(part), Some(group), "{part}");
+        }
     }
 
     #[test]
-    fn leds_are_under_displays_and_found_by_searching() {
-        let found = palette_groups("led");
-        assert!(names(&found).contains(&"LED"));
-        assert!(names(&found).contains(&"Logic LED"));
+    fn parts_are_found_by_other_names_and_uses() {
+        assert_eq!(
+            names(&palette_groups("radio")),
+            [
+                "Antenna",
+                "Variable capacitor",
+                "1N34A germanium diode",
+                "Crystal earphone"
+            ]
+        );
+        for (query, part) in [
+            ("battery", "Voltage source"),
+            ("gnd", "Ground"),
+            ("coil", "Inductor"),
+            ("variable resistor", "Potentiometer"),
+            ("opamp", "TL072 op-amp"),
+            ("chip", "555 timer"),
+            ("switch", "Push button (normally open)"),
+            ("transistor", "N-MOSFET"),
+            ("headphone", "Crystal earphone"),
+            ("mic", "Microphone (electret)"),
+            ("power supply", "7805 regulator (5 V)"),
+        ] {
+            assert!(names(&palette_groups(query)).contains(&part), "{query}");
+        }
+    }
+
+    #[test]
+    fn a_group_name_finds_its_parts_only_if_no_part_matches() {
+        assert_eq!(
+            names(&palette_groups("sound")),
+            ["Speaker", "Microphone (electret)", "Crystal earphone"]
+        );
+        // "Switches and relays" does not bring every switch with it.
+        assert_eq!(
+            names(&palette_groups("relay")),
+            ["SPDT relay", "DPDT relay"]
+        );
+        assert_eq!(names(&palette_groups("clock")), ["Clock"]);
+    }
+
+    #[test]
+    fn leds_are_under_their_group_and_found_by_searching() {
+        let found = names(&palette_groups("led"));
+        assert!(found.contains(&"LED"));
+        assert!(found.contains(&"Logic LED"));
+        assert!(found.contains(&"7-segment, common anode"));
+        // Not "controlled".
+        assert!(!found.contains(&"VCVS (E)"));
         assert_eq!(
             names(&palette_groups("displays")),
             vec![
@@ -691,9 +833,13 @@ mod tests {
     }
 
     #[test]
-    fn switches_have_their_own_group() {
+    fn switches_and_relays_share_a_group() {
         let all = palette_groups("");
-        let switches = &all.iter().find(|(g, _)| *g == "Switches").unwrap().1;
+        let switches = &all
+            .iter()
+            .find(|(g, _)| *g == "Switches and relays")
+            .unwrap()
+            .1;
         let names: Vec<_> = switches.iter().map(|e| e.name).collect();
         assert_eq!(
             names,
@@ -705,16 +851,17 @@ mod tests {
                 "Push button (normally open)",
                 "Push button (normally closed)",
                 "SPDT relay",
-                "DPDT relay"
+                "DPDT relay",
+                "CD4066 analog switch"
             ]
         );
         // Searching by part type finds them.
         assert!(
             super::palette_groups("push")
                 .iter()
-                .any(|(g, _)| *g == "Switches")
+                .any(|(g, _)| *g == "Switches and relays")
         );
-        // The plain switch is no longer a passive part.
+        // The plain switch is not a passive part.
         let passive = &all.iter().find(|(g, _)| *g == "Passive").unwrap().1;
         assert!(passive.iter().all(|e| e.name != "Switch"));
     }

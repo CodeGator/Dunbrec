@@ -671,9 +671,17 @@ fn place_tool(entry: &PaletteEntry) -> Tool {
     }
 }
 
+/// How many part groups, from the top, start open. The rest start shut, so
+/// their headings can be seen without scrolling.
+const OPEN_AT_FIRST: usize = 2;
+
+/// The junction's place among the tools.
+const JUNCTION_TOOL: &str = "● Junction   (J)";
+
 /// The tools, a search box, and the parts library by group. With nothing
-/// typed, groups fold open and shut; with a search, matching parts are
-/// listed under their group and Enter picks the first.
+/// typed, groups fold open and shut (and are remembered that way); with a
+/// search, matching parts are listed under their group and Enter picks the
+/// first.
 fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Tools");
@@ -689,6 +697,22 @@ fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
             .clicked()
         {
             canvas.tool = Tool::Wire;
+        }
+        // A junction is placed like a part, so it can also be dragged.
+        let kind = dunbrec_core::ComponentKind::Junction;
+        let active = matches!(&tool, Tool::Place { kind: k, .. } if *k == kind);
+        let junction = ui
+            .add(
+                egui::Button::selectable(active, JUNCTION_TOOL)
+                    .sense(egui::Sense::click_and_drag()),
+            )
+            .on_hover_text("Join wires that cross");
+        if junction.clicked() {
+            canvas.tool = junction_tool();
+        }
+        junction.dnd_set_drag_payload(PartDrag { kind });
+        if junction.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         if ui
             .selectable_label(tool == Tool::Label, "🏷 Net label   (L)")
@@ -752,15 +776,15 @@ fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
                 }
             }
         };
-        for (group, entries) in &groups {
+        for (index, (group, entries)) in groups.iter().enumerate() {
             if searching {
                 ui.add_space(6.0);
                 ui.label(RichText::new(*group).strong());
                 part_list(ui, canvas, entries);
             } else {
                 egui::CollapsingHeader::new(RichText::new(*group).strong())
-                    .id_salt(("palette group", *group))
-                    .default_open(true)
+                    .id_salt(("parts group", *group))
+                    .default_open(index < OPEN_AT_FIRST)
                     .show(ui, |ui| part_list(ui, canvas, entries));
             }
         }

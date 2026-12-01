@@ -2534,9 +2534,15 @@ mod tests {
         let mut s = Schematic::new();
         let ids: Vec<_> = palette()
             .iter()
-            .filter(|e| e.group == "Switches")
-            // A relay's coil moves it, not a double click.
-            .filter(|e| !matches!((e.make)(), ComponentKind::Relay { .. }))
+            .filter(|e| e.group == "Switches and relays")
+            // A relay's coil moves it and a CD4066's control pins move it,
+            // not a double click.
+            .filter(|e| {
+                !matches!(
+                    (e.make)(),
+                    ComponentKind::Relay { .. } | ComponentKind::Cd4066 { .. }
+                )
+            })
             .map(|e| s.add_component((e.make)(), Point::new(0, 0)))
             .collect();
         assert_eq!(ids.len(), 6);

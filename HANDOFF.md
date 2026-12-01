@@ -23,7 +23,10 @@ quotes; git has those.
   times were not checked against a maker's data sheet.
 - **In 0.9.0, not yet tried by the user:** radio parts: an antenna with AM stations, a
   variable capacitor, a crystal earphone, the 1N34A diode, wire resistance for inductors and the
-  example "Crystal radio" (new category Radio).
+  example "Crystal radio" (new example category Radio).
+- **In 0.9.0, not yet reported as tried by the user:** the palette's groups rearranged, search
+  by other names and uses, the junction moved to Tools, and only the first two groups open at
+  first.
 - **In 0.9.0, not yet tried by the user:** File > Parts list…, with printing through the web
   browser. Not tried on a real printer.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
@@ -35,7 +38,7 @@ quotes; git has those.
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 786 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 789 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -90,6 +93,9 @@ cargo fmt --all
 - Updates are checked for only from Help > Check for updates, never at startup. It opens the
   release's download page; Dunbrec downloads and installs nothing.
 - Examples are chosen in a large window, categories on the left, not from a submenu.
+- People mustn't have to hunt for parts: palette groups say what a part is, never what circuit it
+  is for (examples may be grouped that way); each part is listed once, and other names and uses
+  are search words.
 - The parts list prints through the web browser, has one line per value, and lists sources and
   other simulation-only items apart. No CSV file unless asked.
 - The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and

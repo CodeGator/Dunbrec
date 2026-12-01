@@ -1,15 +1,5 @@
 use super::*;
-use crate::library::palette;
 use crate::settings::BarSize;
-
-#[test]
-fn the_j_key_picks_the_same_tool_as_the_palette_junction() {
-    let entry = palette()
-        .iter()
-        .find(|e| matches!((e.make)(), dunbrec_core::ComponentKind::Junction))
-        .expect("a junction in the palette");
-    assert_eq!(junction_tool(), place_tool(entry));
-}
 
 /// The whole app in a headless context, clicked by the labels it shows.
 struct Rig {
@@ -1640,6 +1630,24 @@ fn open_blink_example(f: &mut Fixture) {
         .unwrap();
     f.rig.app.request(Pending::Example(index));
     f.rig.settle();
+}
+
+#[test]
+fn the_junction_is_a_tool_and_only_the_first_part_groups_start_open() {
+    let mut f = fixture("palette");
+    f.open(&f.divider.clone());
+    // The project's files share the palette's place.
+    crate::dock::bring_to_front(&mut f.rig.app.dock, Pane::Palette);
+    f.rig.settle();
+    // Headings are shown shut, but for the first two.
+    assert!(shows(&f, "Controlled sources"));
+    assert!(shows(&f, "Ground") && shows(&f, "Resistor"));
+    assert!(!shows(&f, "Zener diode"));
+    f.rig.click("Diodes");
+    assert!(shows(&f, "Zener diode"));
+    // The Tools entry picks what the J key picks.
+    f.rig.click(JUNCTION_TOOL);
+    assert_eq!(f.rig.app.active().canvas.tool, junction_tool());
 }
 
 #[test]

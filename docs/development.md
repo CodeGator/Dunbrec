@@ -206,7 +206,8 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ## User guide
 
 - `guide.rs` holds the text; its last section is made from `SHORTCUTS`, and its pictures are the
-  README's, built in. A new palette group must be named in the Parts section (tested).
+  README's, built in. A new palette group must be named in the Parts section (tested). A new
+  part kind needs search words in `library.rs` (`search_words`).
 
 ## Parts list
 

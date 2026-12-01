@@ -967,8 +967,9 @@ mod tests {
     /// would visibly stop short of the symbol.
     #[test]
     fn every_pin_has_a_lead() {
-        for entry in palette() {
-            let kind = (entry.make)();
+        let parts = palette().iter().map(|e| (e.name, (e.make)()));
+        // The junction is a tool, not a listed part.
+        for (name, kind) in parts.chain([("Junction", ComponentKind::Junction)]) {
             let ends: Vec<Pos2> = symbol(&kind)
                 .prims
                 .iter()
@@ -983,7 +984,7 @@ mod tests {
                 assert!(
                     ends.iter().any(|e| e.distance(target) < 1e-4),
                     "{}: pin {} has no lead",
-                    entry.name,
+                    name,
                     pin.name
                 );
             }
