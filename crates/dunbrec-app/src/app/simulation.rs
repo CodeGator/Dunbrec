@@ -938,13 +938,20 @@ impl DunbrecApp {
         } else {
             AllowedSplits::All
         };
-        DockArea::new(&mut self.dock)
+        let dock = DockArea::new(&mut self.dock)
             .style(egui_dock::Style::from_egui(ctx.style().as_ref()))
             // Each tab has its own close button. One more that closes a whole
             // group at once only invites doing it by accident.
             .show_leaf_close_all_buttons(false)
-            .allowed_splits(splits)
-            .show(ctx, &mut viewer);
+            // A collapsed group leaves its space behind as a blank area.
+            .show_leaf_collapse_buttons(false)
+            .allowed_splits(splits);
+        // `DockArea::show` paints nothing behind the panels, which leaves
+        // black specks at the rounded corners of their rows of tabs.
+        let backdrop = egui::Frame::central_panel(&ctx.style()).inner_margin(0);
+        egui::CentralPanel::default()
+            .frame(backdrop)
+            .show(ctx, |ui| dock.show_inside(ui, &mut viewer));
         if ctx.input(|i| !i.pointer.any_down() && !i.pointer.any_released()) {
             self.dragging_circuit = false;
         }

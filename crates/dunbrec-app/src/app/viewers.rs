@@ -260,6 +260,9 @@ impl TabViewer for PaneViewer<'_> {
                     s.text_color = egui::Color32::TRANSPARENT;
                 }
                 style.minimum_width = Some(0.0);
+                // With no circuit open this tab is in front, and the line
+                // under the row of tabs must not break where it is.
+                style.hline_below_active_tab_name = true;
                 Some(style)
             }
             _ => None,
