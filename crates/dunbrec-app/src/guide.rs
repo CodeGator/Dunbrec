@@ -4,8 +4,15 @@
 
 use std::collections::HashMap;
 
-use egui::{Align, Layout, RichText, ScrollArea, TextureHandle, Ui, Vec2, vec2};
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Align, FontId, Layout, RichText, ScrollArea, TextureHandle, Ui, Vec2, Visuals, vec2};
 
+/// The size of the guide's text (points).
+const SIZE: f32 = 14.5;
+/// What a paragraph starts with if it is an item of a list...
+const ITEM: &str = "• ";
+/// ...or a subheading within a section.
+const SUBHEADING: &str = "## ";
 /// The window's title, which also identifies it.
 const TITLE: &str = "Dunbrec user guide";
 /// The width of the list of contents (points).
@@ -30,7 +37,7 @@ macro_rules! picture {
 
 struct Section {
     title: &'static str,
-    /// Paragraphs; one starting with "• " is an item of a list.
+    /// Paragraphs; one may start with [`ITEM`] or [`SUBHEADING`].
     text: &'static [&'static str],
     pictures: &'static [Picture],
 }
@@ -39,104 +46,132 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Getting started",
         text: &[
-            "Dunbrec is a toolbox for circuit designers: draw a circuit, run it, and watch it \
-             work with virtual instruments. Press F1 at any time for this guide.",
-            "All work belongs to a project. With no project open, the Projects screen offers New \
-             project… and Open project…, and lists recent projects, which you can search, sort, \
-             rename or remove from the list.",
-            "A new project gets a folder of its own unless you untick that choice. Dunbrec does \
-             not reopen anything by itself when it starts.",
-            "To try something that already works, open a project and choose File > Open \
-             example…. Examples are grouped by category, each with a line saying what it shows. \
-             Open one, press Run, and change it as you like.",
+            "Dunbrec is a toolbox for circuit designers. You can draw a circuit, run it, and \
+             test it with virtual instruments. Press F1 at any time to open this guide.",
+            "Your work is organised into projects. When no project is open, the Projects screen \
+             has New project… and Open project… buttons, and a list of recent projects. You can \
+             search and sort this list, rename a project, or remove it from the list.",
+            "A new project gets its own folder unless you untick that option. Dunbrec starts \
+             without reopening your last project.",
+            "To try a circuit that already works, open a project and choose File > Open \
+             example…. The examples are grouped by category, and each has a short description. \
+             Open one, press Run, and experiment with it.",
         ],
         pictures: &[],
     },
     Section {
         title: "The window",
         text: &[
-            "The menu bar and toolbar are at the top. The palette of parts and the project's \
-             files are at the left, the schematic is in the middle with a tab for each open \
-             circuit, the properties of what is selected are at the right, and the checks and \
-             values are below.",
-            "Panels can be dragged to other places or closed. View > Panels shows them again, \
-             and View > Reset layout puts everything back.",
-            "File > Settings… chooses a light or dark theme, a text size that makes everything \
-             larger, and a size for the menus and toolbar alone.",
+            "• Top: The menu bar and toolbar.",
+            "• Left: The parts palette and the project's files.",
+            "• Middle: The schematic, with a tab for each open circuit.",
+            "• Right: The properties of whatever is selected.",
+            "• Bottom: The Checks and Values panels.",
+            "You can drag panels to new positions or close them. View > Panels brings a closed \
+             panel back, and View > Reset layout restores the original arrangement.",
+            "In File > Settings… you can choose a light or dark theme, change the text size to \
+             make everything larger, or change the size of just the menus and toolbar.",
         ],
         pictures: &[],
     },
     Section {
         title: "Projects and files",
         text: &[
-            "The Project panel lists the project's circuit files and program files. Use + Add, \
-             or right-click in it, to make a new circuit or add files that exist already. A new \
-             program file is made from the properties of the chip that is to run it.",
+            "The Project panel lists the project's circuit files and program files. To create a \
+             circuit or add existing files, use + Add or right-click in the panel. To create a \
+             program file, use the properties of the chip that will run it.",
             "Right-click a file to rename it, remove it from the project, delete it (it goes to \
-             the Recycle Bin) or show it in its folder. A program file can also be given to a \
-             chip.",
-            "A new circuit, or a new program file, asks at once to be saved into the project: \
-             choose Save, or Not now to decide later. Save with Ctrl+S. Building and running \
-             save first.",
-            "Program files are read, written and deleted only inside the project folder. A file \
-             no chip runs is listed greyed at the bottom, and can still be edited.",
+             the Recycle Bin) or show it in its folder. You can also assign a program file to a \
+             chip this way.",
+            "When you create a circuit or program file, Dunbrec asks you to save it in the \
+             project. Choose Save, or Not now to decide later. Press Ctrl+S to save. Files are \
+             also saved before a build or a run.",
+            "Program files must be inside the project folder. A program file that no chip is \
+             using is shown in grey at the bottom of the list. You can still edit it.",
         ],
         pictures: &[],
     },
     Section {
         title: "Drawing a circuit",
         text: &[
-            "• Place a part: click it in the palette and then click on the schematic, or drag it \
-             there. The tool stays, so you can place more.",
-            "• Find a part: click a heading in the palette to open or close it (Dunbrec \
-             remembers which are open), or type in the search box, which also knows other names \
-             and uses, such as battery, coil, chip or radio. Enter picks the first match.",
-            "• Turn it: R rotates and X mirrors, both the part being placed and a selection.",
-            "• Wire: click a pin to start a wire and click another pin or a wire to finish it. \
-             Holding Ctrl wires for as long as the key is held.",
-            "• Join crossing wires with a junction (J, or Junction under Tools). Wires that only \
-             cross are not joined.",
-            "• Name a net with a label (L). Nets with the same name are joined, however far \
-             apart.",
-            "• Change a value in the Properties panel. Values may be written like 4k7, 10u or \
-             2.2M.",
-            "Give a circuit a ground, found under Sources and ground: voltages are measured from \
-             it. The Checks panel lists what is wrong, and pins joined to nothing are circled.",
+            "• Place a part: Click it in the palette, then click on the schematic. You can also \
+             drag it there. The part stays selected, so each further click places another.",
+            "• Find a part: Click a palette heading to open or close that group, or type in the \
+             search box. Search also understands other names and uses, such as battery, coil, \
+             chip or radio. Press Enter to pick the first match.",
+            "• Rotate or mirror: Press R to rotate or X to mirror. This works on a part you are \
+             placing and on selected parts.",
+            "• Wire: Click a pin to start a wire, then click another pin or a wire to finish \
+             it. You can also hold Ctrl to wire for as long as the key is down.",
+            "• Junction: Wires that simply cross are not connected. To connect them, add a \
+             junction (press J, or choose Junction under Tools).",
+            "• Net label: Press L to name a net. Points with the same name are connected, even \
+             with no wire between them.",
+            "• Values: Change them in the Properties panel. You can type values such as 4k7, \
+             10u or 2.2M.",
+            "Every circuit needs a ground, because all voltages are measured from it. You will \
+             find it in the palette under Sources and ground. The Checks panel lists any \
+             problems, and unconnected pins are circled.",
         ],
         pictures: &[],
     },
     Section {
         title: "Parts",
         text: &[
-            "The palette groups the parts. Select a placed part to read in Properties how to use \
-             it; many parts say how they must be wired.",
-            "• Sources and ground: ground; voltage, sine, pulse and current sources; and the              antenna (see Radio circuits).",
-            "• Passive: resistors, potentiometers, capacitors (fixed and variable), inductors              and transformers.",
-            "• Switches and relays: double-click a switch to flip it, also while running; a push              button is pressed for as long as the mouse is held on it. The CD4066 analog switch              is here too.",
-            "• Relays: current in the coil (A1 and A2, either way round) moves each common              contact, C, from NC to NO. Choose a 5, 12 or 24 V coil in Properties. It pulls in              at three quarters of that voltage, holds until it falls to a tenth, and takes a few              milliseconds to move; while it is pulled in its coil is filled with colour. Put a              diode across the coil, cathode to the positive end, or switching it off makes a              spike of hundreds of volts. A 5 V coil takes about 70 mA, more than a              microcontroller pin can give: use a transistor. Not simulated: contact bounce and              latching relays. A DC transfer analysis shows where a relay pulls in, but not that              it holds on below that.",
-            "• Diodes and Transistors: generic parts and some real ones.",
-            "• LEDs and displays: LEDs, a bar and number displays. An LED needs a resistor in              series.",
-            "• Sound: a loudspeaker, which shows the power reaching it but makes no sound; an              electret microphone, which hears a sine wave and is powered through a resistor; and              a crystal earphone.",
-            "• Amplifiers: the 741, TL072 and NE5532 op-amps (one triangle is one amplifier,              also of a chip that holds two) and the LM386 audio amplifier.",
-            "• Voltage regulators: the 7805 and LM317.",
-            "• Timers and clocks: the 555 timer and a clock.",
-            "• Digital: gates, an inverter, a flip-flop, a counter, logic switches and logic              LEDs.",
-            "• Microcontrollers: the ATmega328P of an Arduino Uno or Nano.",
-            "• Controlled sources: the four ideal controlled sources.",
+            "The palette arranges parts in the groups below. Select a part on the schematic to \
+             see its notes in Properties. For many parts, these explain how to wire them.",
+            "• Sources and ground: Ground; voltage, sine, pulse and current sources; and an \
+             antenna (see Radio circuits).",
+            "• Passive: Resistors, potentiometers, fixed and variable capacitors, inductors and \
+             transformers.",
+            "• Switches and relays: Switches, push buttons, relays and the CD4066 analog \
+             switch. Double-click a switch to change it, even while the circuit is running. A \
+             push button stays pressed while you hold the mouse button on it.",
+            "• Diodes: General-purpose and zener diodes, and some specific part numbers.",
+            "• Transistors: General-purpose bipolar transistors and MOSFETs, plus the 2N3904 \
+             and 2N3906.",
+            "• LEDs and displays: Single LEDs, a 10-segment bar, and 7-segment and 4-digit \
+             displays. Always put a resistor in series with an LED.",
+            "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
+             uses your computer's audio. The speaker shows how much power it receives. The \
+             microphone produces a sine-wave signal and must be powered through a resistor.",
+            "• Amplifiers: The 741, TL072 and NE5532 op-amps and the LM386 audio amplifier. \
+             Each op-amp symbol is one amplifier. The TL072 and NE5532 chips each contain two.",
+            "• Voltage regulators: The 7805 and LM317.",
+            "• Timers and clocks: The 555 timer and a clock source.",
+            "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
+             switches and logic LEDs.",
+            "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano.",
+            "• Controlled sources: The four ideal types (VCVS, VCCS, CCVS and CCCS).",
+            "## Relays",
+            "• Pins: A1 and A2 are the coil, and can be connected either way round. C is the \
+             common contact, NC is normally closed and NO is normally open.",
+            "• Operation: With the coil off, C is connected to NC. When the coil is energised, \
+             C switches to NO, and the coil symbol is filled with colour.",
+            "• Coil voltage: Choose 5, 12 or 24 V in Properties.",
+            "• Pull-in and drop-out: A new relay pulls in at 75% of its coil voltage and drops \
+             out when the voltage falls to 10%. The contacts take a few milliseconds to move.",
+            "• Protection diode: Connect a diode across the coil, with its cathode to the \
+             positive end. Without it, switching the coil off causes a voltage spike of \
+             hundreds of volts.",
+            "• Driving the coil: A 5 V coil draws about 70 mA, which is too much for a \
+             microcontroller pin. Use a transistor to switch it.",
+            "• Limitations: Contact bounce and latching relays are not simulated. The DC \
+             transfer analysis shows the pull-in voltage but not the lower drop-out voltage.",
         ],
         pictures: &[],
     },
     Section {
         title: "Running a circuit",
         text: &[
-            "Press Run, or Space. Pause, Stop and Restart are in the toolbar while it runs. You \
-             can flip switches, move potentiometers and change values as it goes; rewiring \
-             starts the simulation again.",
-            "Speed chooses how much of the circuit's time passes in a second of yours. Auto \
-             suits the oscilloscope. If a circuit takes longer to simulate than the speed \
-             allows, the toolbar says what share of it is reached.",
-            "When stopped, the steady (DC) voltages can be shown on the schematic: see the \
-             Simulate menu. The Values panel lists voltages and currents.",
+            "Press Run or the space bar. While the circuit is running, the toolbar has Pause, \
+             Stop and Restart. You can operate switches, adjust potentiometers and change \
+             values as it runs. Changing the wiring restarts the simulation.",
+            "Speed sets how much simulated time passes in each real second. Auto chooses a \
+             speed to suit the oscilloscope. If the circuit is too demanding to run at the \
+             chosen speed, the toolbar shows what fraction of that speed is being reached.",
+            "You can show DC voltages on the schematic while the circuit is stopped, using the \
+             option in the Simulate menu. The Values panel lists voltages and currents.",
         ],
         pictures: &[],
     },
@@ -144,131 +179,142 @@ const GUIDE: &[Section] = &[
         title: "Instruments",
         text: &[
             "Open instruments from the Instruments menu or the toolbar. To connect an input, \
-             press its Probe button and then click a wire or pin.",
-            "• Oscilloscope: four channels. Choose the time per division and each channel's \
-             volts per division; AC hides a steady level. The trigger can be Auto, Normal or \
-             Single. Each channel shows its peak-to-peak, average and RMS voltage and its \
-             frequency.",
-            "• Multimeter: DC or AC volts between its probe and COM (ground if COM is not \
-             connected), or amps through the part you click.",
-            "• Function generator: drives a voltage source that you have placed.",
-            "• Logic analyser: eight channels of digital signals.",
-            "Pop out moves an instrument into a window of its own, which can leave the main \
-             window; Instruments > Dock all instruments brings them back.",
+             press its Probe button, then click a wire or pin.",
+            "• Oscilloscope: Four channels. Set the time per division and each channel's volts \
+             per division. AC coupling removes the DC level. The trigger can be Auto, Normal or \
+             Single. Each channel shows peak-to-peak, average and RMS voltage, and frequency.",
+            "• Multimeter: Measures DC or AC volts between its probe and COM (or ground, if COM \
+             is not connected). It can also measure the current through a part that you click.",
+            "• Function generator: Controls the output of a voltage source on your schematic.",
+            "• Logic analyser: Eight channels for digital signals.",
+            "Pop out puts an instrument in its own window, which you can move outside the main \
+             window. Instruments > Dock all instruments brings them all back.",
         ],
         pictures: &[picture!("oscilloscope"), picture!("logic")],
     },
     Section {
         title: "Analyses",
         text: &[
-            "• Bode plotter: gain and phase against frequency, worked out around the circuit's \
-             DC operating point. Connect its output probe and choose the source.",
-            "• DC transfer: sweeps a source and plots an output.",
-            "• Curve tracer: the characteristic curves of a diode, transistor or MOSFET, tested \
-             by itself.",
+            "• Bode plotter: Plots gain and phase against frequency, using small signals around \
+             the circuit's DC operating point. Choose the input source and connect the output \
+             probe.",
+            "• DC transfer: Steps a source through a range of values and plots the output.",
+            "• Curve tracer: Plots the characteristic curves of a diode, transistor or MOSFET. \
+             It tests the device on its own, outside your circuit.",
         ],
         pictures: &[],
     },
     Section {
         title: "Microcontrollers",
         text: &[
-            "Place an ATmega328P (Arduino). It is powered at 5 V by itself. In Properties, give \
-             it a program: a new Arduino sketch or assembly file, a demo, or a .hex file \
-             compiled elsewhere (in the Arduino IDE: Sketch > Export Compiled Binary, and take \
-             the file without “with_bootloader”).",
-            "Program files open beside the circuit. They are built when you press Run, or with \
-             Build. Sketches need the Arduino command-line tool and its AVR core: install them \
-             with “winget install ArduinoSA.CLI” and then “arduino-cli core install \
-             arduino:avr”. Assembly needs nothing else.",
-            "Not simulated: SPI, I²C, EEPROM, the watchdog and receiving on the serial port.",
+            "Place an ATmega328P (Arduino) from the palette. It has its own 5 V power, so you \
+             do not need to wire a supply to it.",
+            "In Properties, choose its program. This can be a new Arduino sketch, a new \
+             assembly file, a demo, or a .hex file compiled elsewhere. To make a .hex file in \
+             the Arduino IDE, choose Sketch > Export Compiled Binary, and use the file without \
+             “with_bootloader” in its name.",
+            "Program files open alongside the circuit. They are built when you press Run or \
+             Build.",
+            "Sketches need the Arduino command-line tool and its AVR core. To install them, run \
+             “winget install ArduinoSA.CLI” and then “arduino-cli core install arduino:avr”. \
+             Assembly files need no extra software.",
+            "Not simulated: SPI, I²C, EEPROM, the watchdog timer and serial input.",
         ],
         pictures: &[picture!("arduino")],
     },
     Section {
         title: "Debugging and serial output",
         text: &[
-            "Instruments > MCU debugger sets breakpoints (click beside a line), starts paused at \
-             reset, steps one instruction at a time, and shows registers and memory.",
-            "Instruments > Serial monitor shows what each microcontroller sends on its TX pin, \
-             D1.",
+            "• MCU debugger: Open it from the Instruments menu. Click beside a line of code to \
+             set a breakpoint. You can start paused at reset, step one instruction at a time, \
+             and view registers and memory.",
+            "• Serial monitor: Open it from the Instruments menu. It shows what each \
+             microcontroller sends from its TX pin, D1.",
         ],
         pictures: &[],
     },
     Section {
         title: "Radio circuits",
         text: &[
-            "Open the Crystal radio example, press Run, select the variable capacitor and drag \
-             its Setting in Properties. Beside the earphone the pitch and strength of what \
-             reaches it appear: 500 Hz at about 0.30, 800 Hz at 0.07 and 300 Hz at 0.70. \
-             There is no sound.",
-            "• Antenna: there are no radio waves to catch, so it makes up its stations, up to \
-             eight of them at up to 100 MHz, and Properties lists them. Its other end is ground. It looks like 200 pF in series \
-             with 25 Ω, which detunes a circuit joined straight to it: couple it through a \
-             small capacitor, about 30 pF.",
-            "• Variable capacitor: the tuning knob, 15 to 365 pF unless changed.",
-            "• Coils: give an inductor the Resistance of its wire, a few ohms. Without any, a \
-             tuned circuit is sharper than a real one.",
-            "• Detector: the 1N34A germanium diode, under Diodes, works on signals far weaker \
-             than a silicon diode needs.",
-            "• Crystal earphone: put about 47 kΩ across it.",
-            "A radio runs far slower than real time, often a hundred times or more, because \
-             every cycle of the carrier is worked out. Allow a second or two before the \
-             earphone shows anything, and after turning the knob. On the oscilloscope, \
-             1 µs a division shows the carrier and 1 ms a division the audio. The Bode \
-             plotter can use the antenna as its input to show how a circuit tunes.",
+            "Open the Crystal radio example and press Run. Select the variable capacitor, then \
+             drag its Setting slider in Properties to tune. There are stations at about 0.07 \
+             (800 Hz tone), 0.30 (500 Hz tone) and 0.70 (300 Hz tone). You will not hear \
+             anything. Instead, the tone's frequency and voltage are shown beside the earphone.",
+            "• Antenna: It supplies its own simulated stations, up to eight, at frequencies up \
+             to 100 MHz. They are listed in Properties. The antenna has one pin, and its other \
+             end is ground. It behaves like 200 pF in series with 25 Ω. Connecting it directly \
+             to a tuned circuit will upset the tuning, so couple it through a small capacitor \
+             of about 30 pF.",
+            "• Variable capacitor: Used for tuning. Its range is 15 to 365 pF unless you change \
+             it.",
+            "• Coils: Enter the wire's resistance, usually a few ohms, in the inductor's \
+             Properties. At zero, a tuned circuit will be sharper than a real one.",
+            "• Detector: Use the 1N34A germanium diode, listed under Diodes. It works with much \
+             weaker signals than a silicon diode can.",
+            "• Crystal earphone: Connect a resistor of about 47 kΩ across it.",
+            "Radio circuits simulate slowly, often a hundred times slower than real time or \
+             more, because every cycle of the carrier is calculated. Wait a second or two after \
+             pressing Run or retuning for the earphone reading to appear.",
+            "On the oscilloscope, use 1 µs per division to see the carrier and 1 ms per \
+             division to see the audio. To see the tuning response, use the Bode plotter with \
+             the antenna as its input.",
         ],
         pictures: &[],
     },
     Section {
         title: "Parts list",
         text: &[
-            "File > Parts list… lists what the circuit in front is built from: how many of each \
-             part, their designators and their values or types. Parts that are alike share a \
-             line.",
-            "Print… opens the list in your web browser and brings up its print box, where you \
-             choose a printer or save a PDF. If the box does not appear, press Ctrl+P there.",
-            "• Not parts to buy: voltage and current sources, controlled sources, clocks, logic \
-             switches and logic LEDs are listed apart. Ground symbols and junctions are left out.",
-            "• Chips: two TL072 or NE5532 op-amps count as one chip, which holds two amplifiers. \
-             Logic gates, flip-flops and counters are listed by what they do, not as chips.",
-            "• Left out: switch positions, where a potentiometer or variable capacitor is turned, \
-             and ratings such as wattage and voltage, which Dunbrec does not record.",
+            "File > Parts list… lists the parts in the current circuit: the quantity of each, \
+             their designators, and their values or types. Identical parts share a line.",
+            "Print… opens the list in your web browser and shows the print dialog, where you \
+             can choose a printer or save a PDF. If the dialog does not appear, press Ctrl+P in \
+             the browser.",
+            "• Listed separately: Voltage and current sources, controlled sources, clocks, \
+             logic switches and logic LEDs, because they are not parts to buy. Ground symbols \
+             and junctions are not listed at all.",
+            "• Chips: Two TL072 or NE5532 op-amps count as one chip, because each chip holds \
+             two amplifiers. Logic gates, flip-flops and counters are listed by function, not \
+             by chip.",
+            "• Not included: Switch positions, potentiometer and variable capacitor settings, \
+             and ratings such as wattage or maximum voltage, which Dunbrec does not record.",
         ],
         pictures: &[],
     },
     Section {
         title: "Importing and exporting",
         text: &[
-            "File > Import SPICE netlist… and Import KiCad schematic… bring in other designs. \
-             They are drawn with wires if there are up to 60 parts, and otherwise joined by net \
-             labels. KiCad's own arrangement is not kept.",
-            "File > Export SPICE netlist… writes the circuit for other simulators. Logic parts, \
-             microcontrollers, 555 timers and CD4066 switches cannot be exported. A relay is \
-             exported with its contacts at rest: they do not move there. For now, Dunbrec \
-             cannot import its own export if it holds a chip such as an op-amp.",
+            "To bring in a design, choose File > Import SPICE netlist… or Import KiCad \
+             schematic…. Designs with up to 60 parts are drawn with wires. Larger ones are \
+             connected using net labels. The original layout of a KiCad schematic is not kept.",
+            "File > Export SPICE netlist… saves the circuit for use in other simulators.",
+            "• Cannot be exported: Logic parts, microcontrollers, 555 timers and CD4066 switches.",
+            "• Relays: Exported with the contacts fixed in the coil-off position, so they will \
+             not switch in the other simulator.",
+            "• Known limitation: Dunbrec cannot yet import its own exported netlist if the \
+             circuit contains a chip such as an op-amp.",
         ],
         pictures: &[],
     },
     Section {
         title: "The assistant",
         text: &[
-            "The assistant is optional: it answers questions about the circuit and programs, and \
-             can suggest changes. Show it with View > Panels.",
-            "In Settings, choose Ollama (a model on your own computer), Claude (with your API \
-             key, kept in the Windows Credential Manager) or Claude Code (your own \
-             installation and sign-in). Your question and the circuit are sent to the one you \
-             choose.",
-            "Enter sends; Shift+Enter starts a new line. Nothing changes until you press Apply \
-             on a suggestion, and Undo takes an applied change back.",
+            "The assistant is optional. It answers questions about your circuit and programs, \
+             and can suggest changes. To show it, use View > Panels.",
+            "In Settings, choose one of these: Ollama (a model running on your computer), \
+             Claude (using your API key, which is kept in the Windows Credential Manager) or \
+             Claude Code (your own installation and sign-in). Your question and circuit are \
+             sent to the one you choose.",
+            "Press Enter to send, or Shift+Enter for a new line. A suggested change is made \
+             only when you press Apply, and you can reverse it with Undo.",
         ],
         pictures: &[],
     },
     Section {
         title: "Updates",
         text: &[
-            "Help > Check for updates… asks whether a newer Dunbrec has been released, and \
-             offers its download page. Dunbrec asks only when you do, and installs nothing \
-             itself.",
+            "Help > Check for updates… checks for a newer version of Dunbrec and offers a link \
+             to its download page. Dunbrec checks only when you ask, and never installs \
+             anything itself.",
         ],
         pictures: &[],
     },
@@ -384,8 +430,8 @@ impl Guide {
     }
 
     fn section(&mut self, ui: &mut Ui, section: &Section) {
-        for paragraph in section.text {
-            ui.label(RichText::new(*paragraph).size(14.5));
+        for text in section.text {
+            paragraph(ui, text);
             ui.add_space(5.0);
         }
         for picture in section.pictures {
@@ -410,6 +456,39 @@ impl Guide {
     }
 }
 
+/// A subheading, an item of a list or a plain paragraph.
+fn paragraph(ui: &mut Ui, text: &str) {
+    if let Some(title) = text.strip_prefix(SUBHEADING) {
+        ui.add_space(6.0);
+        ui.label(RichText::new(title).strong().size(16.0));
+    } else if let Some(item) = text.strip_prefix(ITEM) {
+        // Beside its bullet, so that further lines are indented too.
+        ui.horizontal_top(|ui| {
+            ui.add_space(4.0);
+            ui.label(RichText::new("•").size(SIZE));
+            let item = item_text(ui.visuals(), item);
+            ui.add(egui::Label::new(item).wrap());
+        });
+    } else {
+        ui.label(RichText::new(text).size(SIZE));
+    }
+}
+
+/// An item of a list, what comes before its first ": " standing out.
+fn item_text(visuals: &Visuals, item: &str) -> LayoutJob {
+    let end = item.find(": ").map_or(0, |colon| colon + 1);
+    let (term, rest) = item.split_at(end);
+    let mut job = LayoutJob::default();
+    for (part, colour) in [
+        (term, visuals.strong_text_color()),
+        (rest, visuals.text_color()),
+    ] {
+        let format = TextFormat::simple(FontId::proportional(SIZE), colour);
+        job.append(part, 0.0, format);
+    }
+    job
+}
+
 fn decode(png: &[u8]) -> egui::ColorImage {
     let image = image::load_from_memory(png)
         .map(|i| i.to_rgba8())
@@ -425,7 +504,7 @@ fn key_list(ui: &mut Ui, keys: &[(&str, &str)]) {
         .show(ui, |ui| {
             for (key, what) in keys {
                 ui.label(RichText::new(*key).monospace().size(13.5));
-                ui.label(RichText::new(*what).size(14.5));
+                ui.label(RichText::new(*what).size(SIZE));
                 ui.end_row();
             }
         });
@@ -445,6 +524,24 @@ mod tests {
         for section in GUIDE {
             assert!(!section.text.is_empty(), "{}", section.title);
         }
+    }
+
+    #[test]
+    fn no_paragraph_has_stray_spaces() {
+        for text in GUIDE.iter().flat_map(|s| s.text) {
+            assert!(!text.contains("  ") && text.trim() == *text, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_term_of_a_list_item_stands_out() {
+        let visuals = Visuals::light();
+        let job = item_text(&visuals, "Wire: Click a pin: any pin.");
+        assert_eq!(job.text, "Wire: Click a pin: any pin.");
+        let term = &job.sections[0];
+        assert_eq!(&job.text[term.byte_range.clone()], "Wire:");
+        assert_eq!(term.format.color, visuals.strong_text_color());
+        assert_eq!(job.sections[1].format.color, visuals.text_color());
     }
 
     #[test]
