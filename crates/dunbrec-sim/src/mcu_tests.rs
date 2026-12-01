@@ -641,6 +641,221 @@ fn sketch_millis_counts_real_milliseconds() {
     assert!((span - expect).abs() <= 1, "{times:?}");
 }
 
+/// A 0 V to 5 V pulse train with fast edges.
+fn pulse(width: f64, period: f64) -> K {
+    K::VoltageSource {
+        waveform: Waveform::Pulse {
+            v1: 0.0,
+            v2: 5.0,
+            delay: 0.0,
+            rise: 1e-6,
+            fall: 1e-6,
+            width,
+            period,
+        },
+    }
+}
+
+/// Times at which `node` crosses `level` downwards.
+fn falling(res: &TransientResult, node: &str, level: f64) -> Vec<f64> {
+    let v = res.voltage(node).unwrap();
+    (1..v.len())
+        .filter(|&i| v[i - 1] >= level && v[i] < level)
+        .map(|i| {
+            let (t0, t1) = (res.times[i - 1], res.times[i]);
+            t0 + (level - v[i - 1]) / (v[i] - v[i - 1]) * (t1 - t0)
+        })
+        .collect()
+}
+
+/// The numbers on each line of the serial output that has `count` of them.
+fn serial_rows(res: &TransientResult, count: usize) -> Vec<Vec<f64>> {
+    serial_text(res)
+        .lines()
+        .filter_map(|l| {
+            let row: Vec<f64> = l
+                .split_whitespace()
+                .filter_map(|w| w.parse().ok())
+                .collect();
+            (row.len() == count).then_some(row)
+        })
+        .collect()
+}
+
+/// `attachInterrupt` on `pin` (external interrupt 0 is D2, 1 is D3) counts
+/// the edges of a 1 kHz signal: each 100 ms of the loop adds 100 rising
+/// edges, or 100 falling ones, or 200 of either.
+fn edges_counted(pin: u8, mode: &str) -> Vec<f64> {
+    let sketch = format!(
+        "volatile unsigned int n;\n\
+         void isr() {{ n++; }}\n\
+         void setup() {{ Serial.begin(9600); pinMode({pin}, INPUT);\n\
+           attachInterrupt(digitalPinToInterrupt({pin}), isr, {mode}); }}\n\
+         void loop() {{ noInterrupts(); unsigned int c = n; interrupts();\n\
+           Serial.println(c); delay(100); }}\n"
+    );
+    if !build_real_sketch(&sketch) {
+        return Vec::new();
+    }
+    let net = format!("D{pin}");
+    let circuit = sketch_circuit(&sketch, |b| {
+        b.element("V1", pulse(0.5e-3, 1e-3), &[&net, "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+    let counts: Vec<f64> = serial_rows(&res, 1).into_iter().map(|r| r[0]).collect();
+    assert!(counts.len() >= 5, "{:?}", serial_text(&res));
+    counts.windows(2).map(|w| w[1] - w[0]).collect()
+}
+
+#[test]
+fn sketch_attach_interrupt_counts_edges_on_both_pins() {
+    for (pin, mode, expect) in [
+        (2, "RISING", 100.0),
+        (2, "FALLING", 100.0),
+        (2, "CHANGE", 200.0),
+        (3, "RISING", 100.0),
+    ] {
+        let steps = edges_counted(pin, mode);
+        for step in &steps {
+            assert!(
+                (step - expect).abs() <= 3.0,
+                "D{pin} {mode}: expected {expect} a step, got {steps:?}"
+            );
+        }
+    }
+}
+
+/// The numbers on each line of the serial output that has `count` of them,
+/// each with the time (s) the sketch printed it, found from the end of the
+/// first character's stop bit at 9600 baud.
+fn timed_serial_rows(res: &TransientResult, count: usize) -> Vec<(f64, Vec<f64>)> {
+    let mut rows = Vec::new();
+    let (mut text, mut first) = (String::new(), None);
+    for b in &res.serial {
+        first.get_or_insert(b.time - 10.0 / 9600.0);
+        if b.byte == b'\n' {
+            let row: Vec<f64> = text
+                .split_whitespace()
+                .filter_map(|w| w.parse().ok())
+                .collect();
+            if row.len() == count {
+                rows.push((first.unwrap(), row));
+            }
+            (text, first) = (String::new(), None);
+        } else {
+            text.push(b.byte as char);
+        }
+    }
+    rows
+}
+
+#[test]
+fn sketch_timer1_compare_and_overflow_interrupts_run_at_the_right_rate() {
+    // Compare match every 2000 counts of a 2 MHz clock: once a millisecond.
+    // (The Arduino start-up code leaves flags set that would fire an
+    // interrupt at once, so a careful sketch clears them: `TIFR1 = 0xFF`.)
+    let compare = "volatile unsigned long ms;
+        ISR(TIMER1_COMPA_vect) { ms++; }
+        void setup() { Serial.begin(9600); cli(); TCCR1A = 0;
+          TCCR1B = (1 << WGM12) | (1 << CS11); OCR1A = 1999; TCNT1 = 0;
+          TIFR1 = 0xFF; TIMSK1 = (1 << OCIE1A); sei(); }
+        void loop() { noInterrupts(); unsigned long c = ms; interrupts();
+          Serial.println(c); delay(100); }
+";
+    // Overflow of the 16-bit counter every 65536 counts of a 2 MHz clock.
+    let overflow = "volatile unsigned long n;
+        ISR(TIMER1_OVF_vect) { n++; }
+        void setup() { Serial.begin(9600); cli(); TCCR1A = 0; TCCR1B = (1 << CS11);
+          TCNT1 = 0; TIFR1 = 0xFF; TIMSK1 = (1 << TOIE1); sei(); }
+        void loop() { noInterrupts(); unsigned long c = n; interrupts();
+          Serial.println(c); delay(100); }
+";
+    for (sketch, per_count) in [(compare, 1e-3), (overflow, 65536.0 / 2e6)] {
+        if !build_real_sketch(sketch) {
+            return;
+        }
+        let circuit = sketch_circuit(sketch, |b| b.element("R1", r(1e3), &["D13", "0"]));
+        let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+        let rows = timed_serial_rows(&res, 1);
+        assert!(rows.len() >= 5, "{:?}", serial_text(&res));
+        for (time, row) in &rows {
+            // Counting from a moment after reset, and a whole count at a time.
+            let expect = time / per_count;
+            assert!(
+                (row[0] - expect).abs() <= 1.5,
+                "{row:?} at {time} s: expected {expect}; all {rows:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sketch_tone_makes_the_requested_frequency_and_stops_after_its_duration() {
+    // 1 kHz for 50 ms, then silence.
+    let sketch = "void setup() { tone(8, 1000, 50); }\nvoid loop() {}\n";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    let circuit = sketch_circuit(sketch, |b| b.element("R1", r(1e3), &["D8", "0"]));
+    let res = transient(circuit, TransientOptions::new(0.2)).unwrap();
+    let edges = rising(&res, "D8", 2.5);
+    assert!(
+        (48..=52).contains(&edges.len()),
+        "{} rising edges in 50 ms of 1 kHz",
+        edges.len()
+    );
+    let period = (edges[edges.len() - 1] - edges[0]) / (edges.len() as f64 - 1.0);
+    assert!((period - 1e-3).abs() < 2e-5, "period {period}");
+    assert!(*edges.last().unwrap() < 0.06, "{edges:?}");
+}
+
+#[test]
+fn sketch_pulse_in_measures_pulse_widths_in_microseconds() {
+    let sketch = "void setup() { Serial.begin(9600); pinMode(2, INPUT); }\n\
+        void loop() { unsigned long h = pulseIn(2, HIGH); unsigned long l = pulseIn(2, LOW);\n\
+          Serial.print(h); Serial.print(' '); Serial.println(l); delay(100); }\n";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    // High for 1.5 ms of every 5 ms.
+    let circuit = sketch_circuit(sketch, |b| {
+        b.element("V1", pulse(1.5e-3, 5e-3), &["D2", "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+    let rows = serial_rows(&res, 2);
+    assert!(rows.len() >= 4, "{:?}", serial_text(&res));
+    for row in &rows {
+        assert!((row[0] - 1500.0).abs() <= 30.0, "high: {row:?}");
+        assert!((row[1] - 3500.0).abs() <= 70.0, "low: {row:?}");
+    }
+}
+
+#[test]
+fn sketch_shift_out_sends_bits_in_the_requested_order() {
+    // 0xA5 most significant bit first, then 0x01 least significant bit first.
+    let sketch = "void setup() { pinMode(11, OUTPUT); pinMode(12, OUTPUT);\n\
+          shiftOut(12, 11, MSBFIRST, 0xA5); shiftOut(12, 11, LSBFIRST, 0x01); }\n\
+        void loop() {}\n";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    let circuit = sketch_circuit(sketch, |b| {
+        b.element("R1", r(1e3), &["D11", "0"])
+            .element("R2", r(1e3), &["D12", "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.01)).unwrap();
+    let (up, down) = (rising(&res, "D11", 2.5), falling(&res, "D11", 2.5));
+    assert_eq!(up.len(), 16, "clock pulses");
+    // The data pin in the middle of each clock pulse.
+    let data = res.voltage("D12").unwrap();
+    let bits: Vec<u8> = up
+        .iter()
+        .zip(&down)
+        .map(|(&t0, &t1)| u8::from(res.at(data, 0.5 * (t0 + t1)) > 2.5))
+        .collect();
+    assert_eq!(bits, [1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0]);
+}
+
 const BLINK_SOURCE: &str = "sbi DDRB, PB5\nloop: rjmp loop\n";
 
 #[test]

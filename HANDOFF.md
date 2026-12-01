@@ -37,7 +37,7 @@ quotes; git has those.
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 796 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 801 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -156,8 +156,10 @@ cargo fmt --all
    0.1 % DC, 0.5 % RMS in time; the transient test is `#[ignore]`d, about 40 s). Not done:
    branch currents and AC. The diode reads `NBV` as ngspice does; neither program uses `IBVL`
    and `NBVL`, and Dunbrec ignores the recombination current `ISR` and `NR` (nanoamps).
-2. **Real Arduino firmware tests** do not cover `attachInterrupt` and `Timer1` interrupts,
-   `tone()`, `pulseIn` or `shiftOut`.
+2. **Real Arduino firmware tests** (need `arduino-cli`; about a minute) now cover `millis`,
+   `analogWrite` and `analogRead`, `Serial`, `attachInterrupt` (both pins, all modes), Timer1
+   interrupts, `tone`, `pulseIn` and `shiftOut`. Not covered: pin-change interrupts, Timer1 input
+   capture, PWM on pins 9 and 10, `Wire` and `SPI` (unsupported).
 3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only;
    no rewiring; it cannot create a program file, and replacing one can overwrite a file of that
    name; no logic analyser data in its context. Local models are weak at explaining circuits
