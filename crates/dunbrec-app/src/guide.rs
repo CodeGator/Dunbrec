@@ -229,6 +229,23 @@ const GUIDE: &[Section] = &[
         pictures: &[],
     },
     Section {
+        title: "Parts list",
+        text: &[
+            "File > Parts list… lists what the circuit in front is built from: how many of each \
+             part, their designators and their values or types. Parts that are alike share a \
+             line.",
+            "Print… opens the list in your web browser and brings up its print box, where you \
+             choose a printer or save a PDF. If the box does not appear, press Ctrl+P there.",
+            "• Not parts to buy: voltage and current sources, controlled sources, clocks, logic \
+             switches and logic LEDs are listed apart. Ground symbols and junctions are left out.",
+            "• Chips: two TL072 or NE5532 op-amps count as one chip, which holds two amplifiers. \
+             Logic gates, flip-flops and counters are listed by what they do, not as chips.",
+            "• Left out: switch positions, where a potentiometer or variable capacitor is turned, \
+             and ratings such as wattage and voltage, which Dunbrec does not record.",
+        ],
+        pictures: &[],
+    },
+    Section {
         title: "Importing and exporting",
         text: &[
             "File > Import SPICE netlist… and Import KiCad schematic… bring in other designs. \

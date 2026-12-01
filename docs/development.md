@@ -208,6 +208,14 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - `guide.rs` holds the text; its last section is made from `SHORTCUTS`, and its pictures are the
   README's, built in. A new palette group must be named in the Parts section (tested).
 
+## Parts list
+
+- `parts_list.rs` makes the list, its window and the page to print. A new part kind must be given
+  a line in `item`, and chips that hold several amplifiers belong in `amplifiers_per_chip`.
+- Printing writes a page to the temporary folder and opens it in the web browser; a later print
+  removes pages over a day old. The page's policy allows its one script by hash: change `SCRIPT`
+  and `SCRIPT_HASH` together (a browser, not a test, shows whether they match).
+
 ## Updates
 
 - `updates.rs` asks GitHub's latest-release address, sending only the name "Dunbrec", and builds

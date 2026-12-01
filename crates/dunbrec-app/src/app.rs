@@ -28,6 +28,7 @@ use crate::library::{PaletteEntry, palette_groups};
 use crate::live::{Command, Event, LiveSim};
 use crate::new_project::{Choice, NewProject};
 use crate::open_circuit::{DcResults, DocTab, NewFile, OpenCircuit, source_title};
+use crate::parts_list::{self, PartsList, PartsListWindow};
 use crate::project::{self, CircuitCode, Project};
 use crate::project_ui::{self, ProjectPanel};
 use crate::properties::{DemoRequest, Properties};
@@ -230,6 +231,8 @@ pub struct DunbrecApp {
     examples_window: Option<ExamplesWindow>,
     /// The category it was last left at.
     example_category: Category,
+    /// File > Parts list…, while it is open.
+    parts_list: Option<PartsListWindow>,
     /// Help > User guide.
     guide: Guide,
     /// A check for a newer Dunbrec, and the box that says how it went.
@@ -477,6 +480,7 @@ impl DunbrecApp {
             new_project_box: None,
             examples_window: None,
             example_category: Category::default(),
+            parts_list: None,
             guide: Guide::default(),
             update_check: None,
             update_source: updates::LATEST.to_string(),

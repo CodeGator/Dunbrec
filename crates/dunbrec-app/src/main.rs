@@ -36,6 +36,7 @@ mod markdown;
 mod new_project;
 mod open_circuit;
 mod part_edits;
+mod parts_list;
 mod plot;
 mod project;
 mod project_ui;

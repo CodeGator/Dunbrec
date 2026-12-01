@@ -434,6 +434,7 @@ impl DunbrecApp {
             || self.name_prompt.is_some()
             || self.new_project_box.is_some()
             || self.examples_window.is_some()
+            || self.parts_list.is_some()
             || self.update_check.is_some()
             || self.shared_ask.is_some()
             || self.overwrite_ask.is_some()

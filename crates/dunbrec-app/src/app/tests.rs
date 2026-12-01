@@ -2595,6 +2595,31 @@ fn an_example_is_chosen_by_category_from_the_file_menu() {
     assert_eq!(f.rig.open_names().len(), open);
 }
 
+#[test]
+fn the_file_menu_shows_the_parts_list_of_the_circuit_in_front() {
+    let mut f = fixture("parts-list");
+    f.open_both();
+    f.rig.click("File");
+    f.rig.click("Parts list…");
+    assert!(f.rig.app.asking());
+    f.rig.settle();
+    for shown in [
+        "Parts list — Divider",
+        "R1, R2",
+        "Not parts to buy",
+        "Total: 2 parts",
+    ] {
+        assert!(shows_part(&f, shown), "{shown}: {:?}", f.rig.seen);
+    }
+    // It fits the window it is in.
+    let button = f.rig.seen.iter().find(|(text, _)| text == "Print…");
+    let bottom = button.expect("the Print button").1.bottom();
+    assert!(bottom < 900.0, "{bottom}");
+    f.rig.click("Close");
+    assert!(f.rig.app.parts_list.is_none() && !f.rig.app.asking());
+    assert!(f.rig.app.message.is_none());
+}
+
 /// Whether anything shown holds `text`.
 fn shows_part(f: &Fixture, text: &str) -> bool {
     f.rig.seen.iter().any(|(seen, _)| seen.contains(text))

@@ -6,7 +6,7 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-11-30)
+## Status (2026-12-01)
 
 - **0.8.0** is released and published. **0.9.0** is on branch `0.9.0`.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
@@ -24,6 +24,8 @@ quotes; git has those.
 - **In 0.9.0, not yet tried by the user:** radio parts: an antenna with AM stations, a
   variable capacitor, a crystal earphone, the 1N34A diode, wire resistance for inductors and the
   example "Crystal radio" (new category Radio).
+- **In 0.9.0, not yet tried by the user:** File > Parts list…, with printing through the web
+  browser. Not tried on a real printer.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
   this file and commit messages). The user asked for the fixes to be made for them: most are
   done, the larger reorganisations are not, and nothing of it is released. The report records
@@ -33,7 +35,7 @@ quotes; git has those.
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 776 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 786 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -88,6 +90,8 @@ cargo fmt --all
 - Updates are checked for only from Help > Check for updates, never at startup. It opens the
   release's download page; Dunbrec downloads and installs nothing.
 - Examples are chosen in a large window, categories on the left, not from a submenu.
+- The parts list prints through the web browser, has one line per value, and lists sources and
+  other simulation-only items apart. No CSV file unless asked.
 - The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and
   Help live and the other headings greyed; add no buttons to that screen for what a menu does.
 - Instruments never dock. Popped-out window positions are not remembered, on purpose.
