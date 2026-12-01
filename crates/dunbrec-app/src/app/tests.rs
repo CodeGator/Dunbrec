@@ -25,9 +25,13 @@ impl Rig {
         let mut frame = eframe::Frame::_new_kittest();
         let out = self.ctx.run(input, |ctx| app.update(ctx, &mut frame));
         if let Some(update) = out.platform_output.accesskit_update {
-            self.seen = update
-                .nodes
-                .iter()
+            // The nodes come in no fixed order, and a word can be shown
+            // twice: "Delete" is a dialog's title and its button. Buttons
+            // go first, so that a click finds the one that can be clicked.
+            let mut nodes: Vec<_> = update.nodes.iter().collect();
+            nodes.sort_by_key(|(id, n)| (n.role() != egui::accesskit::Role::Button, id.0));
+            self.seen = nodes
+                .into_iter()
                 .filter_map(|(_, n)| {
                     let text = n.label().or_else(|| n.value())?.to_string();
                     let b = n.bounds()?;
