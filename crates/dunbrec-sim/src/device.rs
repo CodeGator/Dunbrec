@@ -202,6 +202,13 @@ pub trait Device: Send + std::fmt::Debug {
         None
     }
 
+    /// Largest first step after an abrupt change anywhere (a breakpoint, a
+    /// switch flipped), for a device that answers one so quickly that a
+    /// longer step would pass over it. That step's error is not estimated.
+    fn first_step(&self) -> Option<f64> {
+        None
+    }
+
     /// True if the last accepted steps show trapezoidal ringing (see
     /// [`RingDetector`]); the scheduler then takes one damped step.
     fn ringing(&self) -> bool {
@@ -568,8 +575,11 @@ pub struct Inductor {
     pub n: NodeId,
     pub inductance: f64,
     pub initial_current: Option<f64>,
+    /// Resistance of its wire, in series.
+    pub resistance: f64,
     pub branch: Option<BranchId>,
     pub i_prev: f64,
+    /// Voltage across its inductance, without the drop in its resistance.
     pub v_prev: f64,
     pub history: History,
     ring: RingDetector,
@@ -590,6 +600,7 @@ impl Inductor {
             n,
             inductance,
             initial_current,
+            resistance: 0.0,
             branch: None,
             i_prev: 0.0,
             v_prev: 0.0,
@@ -602,6 +613,17 @@ impl Inductor {
     fn k(&self) -> BranchId {
         first_branch(self.branch, &self.name)
     }
+
+    /// The same with `ohms` of wire resistance.
+    pub fn with_resistance(mut self, ohms: f64) -> Self {
+        self.resistance = ohms;
+        self
+    }
+
+    /// The voltage across the inductance.
+    fn induced(&self, sol: &SolutionView) -> f64 {
+        sol.voltage(self.p) - sol.voltage(self.n) - self.resistance * sol.branch_current(self.k())
+    }
 }
 
 impl Device for Inductor {
@@ -609,10 +631,11 @@ impl Device for Inductor {
         &self.name
     }
     fn stamp_ac(&self, s: &mut AcStamper, ctx: &AcContext) {
-        // V(p) - V(n) - jωL·I = 0
+        // V(p) - V(n) - (R + jωL)·I = 0
         let k = self.k();
         s.branch_incidence(self.p, self.n, k);
-        s.branch_current_coeff(k, k, C64::new(0.0, -ctx.omega * self.inductance));
+        let impedance = C64::new(-self.resistance, -ctx.omega * self.inductance);
+        s.branch_current_coeff(k, k, impedance);
     }
     fn branch_count(&self) -> usize {
         1
@@ -630,11 +653,14 @@ impl Device for Inductor {
                     s.branch_current_coeff(k, k, 1.0);
                     s.branch_rhs(k, i0);
                 }
-                _ => s.voltage_source(self.p, self.n, k, 0.0),
+                _ => {
+                    s.voltage_source(self.p, self.n, k, 0.0);
+                    s.branch_current_coeff(k, k, -self.resistance);
+                }
             },
-            // v = L di/dt:
-            //   BE:   V(p)-V(n) - (L/h) I = -(L/h) I_prev
-            //   trap: V(p)-V(n) - (2L/h) I = -(2L/h) I_prev - V_prev
+            // v = R i + L di/dt:
+            //   BE:   V(p)-V(n) - (R + L/h) I = -(L/h) I_prev
+            //   trap: V(p)-V(n) - (R + 2L/h) I = -(2L/h) I_prev - v_L,prev
             Mode::Transient { h, method } => {
                 s.branch_incidence(self.p, self.n, k);
                 let (r, rhs) = match method {
@@ -647,7 +673,7 @@ impl Device for Inductor {
                         (r, -r * self.i_prev - self.v_prev)
                     }
                 };
-                s.branch_current_coeff(k, k, -r);
+                s.branch_current_coeff(k, k, -(r + self.resistance));
                 s.branch_rhs(k, rhs);
             }
         }
@@ -655,15 +681,20 @@ impl Device for Inductor {
     fn dc_paths(&self) -> Vec<(NodeId, NodeId)> {
         vec![(self.p, self.n)]
     }
+    /// With no resistance it is a short in DC.
     fn voltage_constraints(&self) -> Vec<(NodeId, NodeId)> {
-        vec![(self.p, self.n)]
+        if self.resistance == 0.0 {
+            vec![(self.p, self.n)]
+        } else {
+            Vec::new()
+        }
     }
     fn current(&self, sol: &SolutionView) -> f64 {
         sol.branch_current(self.k())
     }
     fn begin_transient(&mut self, sol: &SolutionView, time: f64) {
         self.i_prev = sol.branch_current(self.k());
-        self.v_prev = sol.voltage(self.p) - sol.voltage(self.n);
+        self.v_prev = self.induced(sol);
         self.history.clear();
         self.history.push(time, self.i_prev);
         self.ring.reset();
@@ -678,7 +709,7 @@ impl Device for Inductor {
             self.history.push(ctx.time - h, self.i_prev);
         }
         self.i_prev = sol.branch_current(self.k());
-        self.v_prev = sol.voltage(self.p) - sol.voltage(self.n);
+        self.v_prev = self.induced(sol);
         self.history.push(ctx.time, self.i_prev);
         self.ringing = self.ring.push(self.v_prev, RING_VOLTAGE_FLOOR);
     }

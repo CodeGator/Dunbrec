@@ -250,12 +250,27 @@ pub fn front_circuit(dock: &DockState<Pane>) -> Option<u32> {
     }
 }
 
+/// Open anything an older build saved collapsed or minimized: nothing on
+/// screen would open it again. egui_dock keeps most of these flags private,
+/// so they are cleared in the layout's saved form.
+fn expand(state: DockState<Pane>) -> DockState<Pane> {
+    let Ok(text) = ron::to_string(&state) else {
+        return state;
+    };
+    // The first also covers a split's `fully_collapsed`.
+    let text = text
+        .replace("collapsed:true", "collapsed:false")
+        .replace("minimized:true", "minimized:false");
+    ron::from_str(&text).unwrap_or(state)
+}
+
 /// Make a restored layout safe to use: tabs from panels that no longer dock,
 /// and circuits that were open, are dropped (along with any floating window
 /// they leave empty, which the dock cannot draw); a panel appearing twice
-/// keeps its first tab; and a layout with no central area is replaced by the
-/// default.
-pub fn sanitize(mut state: DockState<Pane>) -> DockState<Pane> {
+/// keeps its first tab; collapsed areas are opened; and a layout with no
+/// central area is replaced by the default.
+pub fn sanitize(state: DockState<Pane>) -> DockState<Pane> {
+    let mut state = expand(state);
     state.retain_tabs(|p| !matches!(p, Pane::Retired | Pane::Circuit(_)));
     let mut seen: Vec<Pane> = Vec::new();
     state.retain_tabs(|p| {
@@ -565,6 +580,27 @@ mod tests {
             });
         }
         assert!(is_open(&restored, Pane::Workspace));
+    }
+
+    #[test]
+    fn a_layout_saved_with_collapsed_areas_opens_them() {
+        let mut dock = default_layout();
+        dock.add_window(vec![Pane::Assistant]);
+        let open_form = ron::to_string(&dock).unwrap();
+        // As the collapse buttons of older builds left it: tab groups, the
+        // splits around them, and a minimized floating window.
+        let shut_form = open_form
+            .replace("collapsed:false", "collapsed:true")
+            .replace("minimized:false", "minimized:true");
+        for flag in [",collapsed:true", "fully_collapsed:true", "minimized:true"] {
+            assert!(shut_form.contains(flag), "{flag}");
+        }
+        let restored = sanitize(ron::from_str(&shut_form).unwrap());
+        assert!(restored.iter_all_nodes().all(|(_, n)| !n.is_collapsed()));
+        let text = ron::to_string(&restored).unwrap();
+        assert!(!text.contains("collapsed:true") && !text.contains("minimized:true"));
+        assert_eq!(panes(&restored), panes(&dock));
+        assert!(near(share_of(&restored, Pane::Workspace), CENTRE_SHARE));
     }
 
     #[test]

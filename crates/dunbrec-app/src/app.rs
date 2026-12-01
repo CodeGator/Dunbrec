@@ -10,6 +10,7 @@ use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, ViewportCommand}
 use egui_dock::tab_viewer::OnCloseResponse;
 use egui_dock::{AllowedSplits, DockArea, DockState, TabViewer};
 
+use crate::Startup;
 use crate::analyses_ui::{Analyses, Inputs};
 use crate::canvas::{Annotation, Canvas, Item, Marker, PartDrag, Tool};
 use crate::code_ui::CodeEditor;
@@ -17,6 +18,7 @@ use crate::debugger_ui::{Action as DebugAction, Debugger};
 use crate::dialog::{self, Dialog, Message, Unsaved};
 use crate::dock::{self, LAYOUT_KEY, Pane};
 use crate::document::Document;
+use crate::earphones::EarMeter;
 use crate::examples::{Category, examples};
 use crate::examples_ui::ExamplesWindow;
 use crate::guide::Guide;
@@ -26,6 +28,7 @@ use crate::library::{PaletteEntry, palette_groups};
 use crate::live::{Command, Event, LiveSim};
 use crate::new_project::{Choice, NewProject};
 use crate::open_circuit::{DcResults, DocTab, NewFile, OpenCircuit, source_title};
+use crate::parts_list::{self, PartsList, PartsListWindow};
 use crate::project::{self, CircuitCode, Project};
 use crate::project_ui::{self, ProjectPanel};
 use crate::properties::{DemoRequest, Properties};
@@ -228,6 +231,8 @@ pub struct DunbrecApp {
     examples_window: Option<ExamplesWindow>,
     /// The category it was last left at.
     example_category: Category,
+    /// File > Parts list…, while it is open.
+    parts_list: Option<PartsListWindow>,
     /// Help > User guide.
     guide: Guide,
     /// A check for a newer Dunbrec, and the box that says how it went.
@@ -265,6 +270,8 @@ pub struct DunbrecApp {
     led_meter: LedMeter,
     /// The power reaching each speaker of the running circuit.
     speaker_meter: SpeakerMeter,
+    /// What reaches each earphone of the running circuit.
+    ear_meter: EarMeter,
     /// Probe signals, keyed by (document generation, probe revision).
     signals: ((u64, u64), Signals),
     /// Bode plotter, curve tracer, DC transfer, function generator.
@@ -365,6 +372,20 @@ fn feed(bench: &mut Bench, signals: &Signals, s: &Sample) {
 }
 
 impl DunbrecApp {
+    /// The app as the command line asks for it.
+    pub fn start(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
+        match startup {
+            Startup::Nothing => Self::new(cc, None, None),
+            Startup::Project(path) => Self::new(cc, None, Some(path)),
+            Startup::Circuit(circuit) => Self::new(cc, Some(*circuit), None),
+            Startup::Failed { path, why } => {
+                let mut app = Self::new(cc, None, None);
+                app.message = Some(Message::file_error("Could not open the file", &path, why));
+                app
+            }
+        }
+    }
+
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         initial: Option<(Schematic, Option<PathBuf>)>,
@@ -429,6 +450,7 @@ impl DunbrecApp {
             latest: None,
             led_meter: LedMeter::default(),
             speaker_meter: SpeakerMeter::default(),
+            ear_meter: EarMeter::default(),
             circuits: vec![OpenCircuit::new(doc)],
             active: 0,
             next_id: 1,
@@ -458,6 +480,7 @@ impl DunbrecApp {
             new_project_box: None,
             examples_window: None,
             example_category: Category::default(),
+            parts_list: None,
             guide: Guide::default(),
             update_check: None,
             update_source: updates::LATEST.to_string(),
@@ -539,8 +562,8 @@ fn assistant_readings(
             }),
         ) if *g == generation => {
             r.heading = "The simulation is not running; this is the DC operating point.".into();
-            r.voltages = t.voltages.clone();
-            r.currents = t.currents.clone();
+            r.voltages.clone_from(&t.voltages);
+            r.currents.clone_from(&t.currents);
             for w in &t.warnings {
                 r.heading.push_str(&format!("\nWarning: {w}"));
             }
@@ -648,9 +671,17 @@ fn place_tool(entry: &PaletteEntry) -> Tool {
     }
 }
 
+/// How many part groups, from the top, start open. The rest start shut, so
+/// their headings can be seen without scrolling.
+const OPEN_AT_FIRST: usize = 2;
+
+/// The junction's place among the tools.
+const JUNCTION_TOOL: &str = "● Junction   (J)";
+
 /// The tools, a search box, and the parts library by group. With nothing
-/// typed, groups fold open and shut; with a search, matching parts are
-/// listed under their group and Enter picks the first.
+/// typed, groups fold open and shut (and are remembered that way); with a
+/// search, matching parts are listed under their group and Enter picks the
+/// first.
 fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.heading("Tools");
@@ -666,6 +697,22 @@ fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
             .clicked()
         {
             canvas.tool = Tool::Wire;
+        }
+        // A junction is placed like a part, so it can also be dragged.
+        let kind = dunbrec_core::ComponentKind::Junction;
+        let active = matches!(&tool, Tool::Place { kind: k, .. } if *k == kind);
+        let junction = ui
+            .add(
+                egui::Button::selectable(active, JUNCTION_TOOL)
+                    .sense(egui::Sense::click_and_drag()),
+            )
+            .on_hover_text("Join wires that cross");
+        if junction.clicked() {
+            canvas.tool = junction_tool();
+        }
+        junction.dnd_set_drag_payload(PartDrag { kind });
+        if junction.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         if ui
             .selectable_label(tool == Tool::Label, "🏷 Net label   (L)")
@@ -729,15 +776,15 @@ fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
                 }
             }
         };
-        for (group, entries) in &groups {
+        for (index, (group, entries)) in groups.iter().enumerate() {
             if searching {
                 ui.add_space(6.0);
                 ui.label(RichText::new(*group).strong());
                 part_list(ui, canvas, entries);
             } else {
                 egui::CollapsingHeader::new(RichText::new(*group).strong())
-                    .id_salt(("palette group", *group))
-                    .default_open(true)
+                    .id_salt(("parts group", *group))
+                    .default_open(index < OPEN_AT_FIRST)
                     .show(ui, |ui| part_list(ui, canvas, entries));
             }
         }

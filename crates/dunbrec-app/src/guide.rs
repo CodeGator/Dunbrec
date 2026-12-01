@@ -39,8 +39,8 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Getting started",
         text: &[
-            "Dunbrec is an electronics workbench: draw a circuit, run it, and watch it work with \
-             virtual instruments. Press F1 at any time for this guide.",
+            "Dunbrec is a toolbox for circuit designers: draw a circuit, run it, and watch it \
+             work with virtual instruments. Press F1 at any time for this guide.",
             "All work belongs to a project. With no project open, the Projects screen offers New \
              project… and Open project…, and lists recent projects, which you can search, sort, \
              rename or remove from the list.",
@@ -87,17 +87,21 @@ const GUIDE: &[Section] = &[
         title: "Drawing a circuit",
         text: &[
             "• Place a part: click it in the palette and then click on the schematic, or drag it \
-             there. The tool stays, so you can place more. The palette has a search box.",
+             there. The tool stays, so you can place more.",
+            "• Find a part: click a heading in the palette to open or close it (Dunbrec \
+             remembers which are open), or type in the search box, which also knows other names \
+             and uses, such as battery, coil, chip or radio. Enter picks the first match.",
             "• Turn it: R rotates and X mirrors, both the part being placed and a selection.",
             "• Wire: click a pin to start a wire and click another pin or a wire to finish it. \
              Holding Ctrl wires for as long as the key is held.",
-            "• Join crossing wires with a junction (J). Wires that only cross are not joined.",
+            "• Join crossing wires with a junction (J, or Junction under Tools). Wires that only \
+             cross are not joined.",
             "• Name a net with a label (L). Nets with the same name are joined, however far \
              apart.",
             "• Change a value in the Properties panel. Values may be written like 4k7, 10u or \
              2.2M.",
-            "Give a circuit a ground, found under Sources: voltages are measured from it. The \
-             Checks panel lists what is wrong, and pins joined to nothing are circled.",
+            "Give a circuit a ground, found under Sources and ground: voltages are measured from \
+             it. The Checks panel lists what is wrong, and pins joined to nothing are circled.",
         ],
         pictures: &[],
     },
@@ -106,19 +110,17 @@ const GUIDE: &[Section] = &[
         text: &[
             "The palette groups the parts. Select a placed part to read in Properties how to use \
              it; many parts say how they must be wired.",
-            "• Passive: resistors, capacitors, inductors, potentiometers and transformers.",
-            "• Switches: double-click a switch to flip it, also while running; a push button is \
-             pressed for as long as the mouse is held on it.",
-            "• Wiring: the junction. Sources: ground, and voltage, sine, pulse and current \
-             sources.",
+            "• Sources and ground: ground; voltage, sine, pulse and current sources; and the              antenna (see Radio circuits).",
+            "• Passive: resistors, potentiometers, capacitors (fixed and variable), inductors              and transformers.",
+            "• Switches and relays: double-click a switch to flip it, also while running; a push              button is pressed for as long as the mouse is held on it. The CD4066 analog switch              is here too.",
+            "• Relays: current in the coil (A1 and A2, either way round) moves each common              contact, C, from NC to NO. Choose a 5, 12 or 24 V coil in Properties. It pulls in              at three quarters of that voltage, holds until it falls to a tenth, and takes a few              milliseconds to move; while it is pulled in its coil is filled with colour. Put a              diode across the coil, cathode to the positive end, or switching it off makes a              spike of hundreds of volts. A 5 V coil takes about 70 mA, more than a              microcontroller pin can give: use a transistor. Not simulated: contact bounce and              latching relays. A DC transfer analysis shows where a relay pulls in, but not that              it holds on below that.",
             "• Diodes and Transistors: generic parts and some real ones.",
-            "• Displays: LEDs and number displays. An LED needs a resistor in series.",
-            "• Sound: a loudspeaker, which shows the power reaching it but makes no sound, and \
-             an electret microphone, which hears a sine wave and is powered through a resistor.",
-            "• Linear: the 741, TL072 and NE5532 op-amps (one triangle is one amplifier, also \
-             of a chip that holds two), the LM386 audio amplifier, the 7805 and LM317 voltage \
-             regulators, the 555 timer and the CD4066 analog switch.",
-            "• Digital: gates, a flip-flop, a counter, a clock, logic switches and logic LEDs.",
+            "• LEDs and displays: LEDs, a bar and number displays. An LED needs a resistor in              series.",
+            "• Sound: a loudspeaker, which shows the power reaching it but makes no sound; an              electret microphone, which hears a sine wave and is powered through a resistor; and              a crystal earphone.",
+            "• Amplifiers: the 741, TL072 and NE5532 op-amps (one triangle is one amplifier,              also of a chip that holds two) and the LM386 audio amplifier.",
+            "• Voltage regulators: the 7805 and LM317.",
+            "• Timers and clocks: the 555 timer and a clock.",
+            "• Digital: gates, an inverter, a flip-flop, a counter, logic switches and logic              LEDs.",
             "• Microcontrollers: the ATmega328P of an Arduino Uno or Nano.",
             "• Controlled sources: the four ideal controlled sources.",
         ],
@@ -193,14 +195,57 @@ const GUIDE: &[Section] = &[
         pictures: &[],
     },
     Section {
+        title: "Radio circuits",
+        text: &[
+            "Open the Crystal radio example, press Run, select the variable capacitor and drag \
+             its Setting in Properties. Beside the earphone the pitch and strength of what \
+             reaches it appear: 500 Hz at about 0.30, 800 Hz at 0.07 and 300 Hz at 0.70. \
+             There is no sound.",
+            "• Antenna: there are no radio waves to catch, so it makes up its stations, up to \
+             eight of them at up to 100 MHz, and Properties lists them. Its other end is ground. It looks like 200 pF in series \
+             with 25 Ω, which detunes a circuit joined straight to it: couple it through a \
+             small capacitor, about 30 pF.",
+            "• Variable capacitor: the tuning knob, 15 to 365 pF unless changed.",
+            "• Coils: give an inductor the Resistance of its wire, a few ohms. Without any, a \
+             tuned circuit is sharper than a real one.",
+            "• Detector: the 1N34A germanium diode, under Diodes, works on signals far weaker \
+             than a silicon diode needs.",
+            "• Crystal earphone: put about 47 kΩ across it.",
+            "A radio runs far slower than real time, often a hundred times or more, because \
+             every cycle of the carrier is worked out. Allow a second or two before the \
+             earphone shows anything, and after turning the knob. On the oscilloscope, \
+             1 µs a division shows the carrier and 1 ms a division the audio. The Bode \
+             plotter can use the antenna as its input to show how a circuit tunes.",
+        ],
+        pictures: &[],
+    },
+    Section {
+        title: "Parts list",
+        text: &[
+            "File > Parts list… lists what the circuit in front is built from: how many of each \
+             part, their designators and their values or types. Parts that are alike share a \
+             line.",
+            "Print… opens the list in your web browser and brings up its print box, where you \
+             choose a printer or save a PDF. If the box does not appear, press Ctrl+P there.",
+            "• Not parts to buy: voltage and current sources, controlled sources, clocks, logic \
+             switches and logic LEDs are listed apart. Ground symbols and junctions are left out.",
+            "• Chips: two TL072 or NE5532 op-amps count as one chip, which holds two amplifiers. \
+             Logic gates, flip-flops and counters are listed by what they do, not as chips.",
+            "• Left out: switch positions, where a potentiometer or variable capacitor is turned, \
+             and ratings such as wattage and voltage, which Dunbrec does not record.",
+        ],
+        pictures: &[],
+    },
+    Section {
         title: "Importing and exporting",
         text: &[
             "File > Import SPICE netlist… and Import KiCad schematic… bring in other designs. \
              They are drawn with wires if there are up to 60 parts, and otherwise joined by net \
              labels. KiCad's own arrangement is not kept.",
             "File > Export SPICE netlist… writes the circuit for other simulators. Logic parts, \
-             microcontrollers, 555 timers and CD4066 switches cannot be exported. For now, \
-             Dunbrec cannot import its own export if it holds a chip such as an op-amp.",
+             microcontrollers, 555 timers and CD4066 switches cannot be exported. A relay is \
+             exported with its contacts at rest: they do not move there. For now, Dunbrec \
+             cannot import its own export if it holds a chip such as an op-amp.",
         ],
         pictures: &[],
     },

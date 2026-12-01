@@ -374,8 +374,12 @@ fn joins_as(s: &Schematic, parts: &[Part]) -> bool {
 
 /// Draw `parts` with wires, or `None` if they cannot be laid out that way.
 pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
-    // Large parts, and pins left alone, are for the labelled layout.
-    let beyond = |p: &Part| p.kind.pins().len() > MANY_PINS || p.nets.iter().any(|n| n == UNJOINED);
+    // Large parts, relays, and pins left alone, are for the labelled layout.
+    let beyond = |p: &Part| {
+        p.kind.pins().len() > MANY_PINS
+            || matches!(p.kind, ComponentKind::Relay { .. })
+            || p.nets.iter().any(|n| n == UNJOINED)
+    };
     if parts.is_empty() || parts.iter().any(beyond) {
         return None;
     }

@@ -13,6 +13,7 @@
 //! * every ground symbol pin is node 0.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Bound;
 
 use serde::{Deserialize, Serialize};
 
@@ -128,7 +129,8 @@ impl Netlist {
     /// for or remarking on (no other pin, no label): an unused
     /// microcontroller I/O pin, and the pins that only unused LEDs of a
     /// display are on. An LED is unused if neither of its pins is joined, or
-    /// if one that is often left open (a decimal point) is not.
+    /// if one that is often left open (a decimal point) is not. A relay may
+    /// have a whole contact spare, or one of a contact's two throws.
     pub fn unused_nets(&self) -> HashSet<NodeId> {
         let mut pins: HashMap<NodeId, usize> = HashMap::new();
         for &n in self.elements.iter().flat_map(|e| &e.nodes) {
@@ -140,6 +142,21 @@ impl Netlist {
             for (pin, &n) in e.kind.pins().iter().zip(&e.nodes) {
                 if pin.domain == crate::schematic::PinDomain::DigitalIo && alone(n) {
                     unused.insert(n);
+                }
+            }
+            if let crate::schematic::ComponentKind::Relay { form, .. } = e.kind {
+                let contacts: Vec<_> = form.contacts().collect();
+                // Each changeover contact is a pair: (COM, NC), (COM, NO).
+                for pole in contacts.chunks(2) {
+                    let (com, throws) = (pole[0].0, [pole[0].1, pole[1].1]);
+                    let open = |p: usize| alone(e.nodes[p]);
+                    let spare: Vec<usize> = match (open(com), throws.map(open)) {
+                        (true, [true, true]) => vec![com, throws[0], throws[1]],
+                        (false, [true, false]) => vec![throws[0]],
+                        (false, [false, true]) => vec![throws[1]],
+                        _ => Vec::new(),
+                    };
+                    unused.extend(spare.into_iter().map(|p| e.nodes[p]));
                 }
             }
             let segments = e.kind.led_segments().map_or(&[][..], |s| s.1);
@@ -305,12 +322,41 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
         .collect();
 
     // T-junctions: any point of interest on a wire's interior joins the wire.
-    let points: Vec<(Point, usize)> = point_ids.iter().map(|(p, i)| (*p, *i)).collect();
-    for w in &schematic.wires {
+    // Points are filed by column and by row, so that a straight wire looks
+    // only at its own: a large drawing has many thousands.
+    let mut columns: HashMap<i32, BTreeMap<i32, usize>> = HashMap::new();
+    let mut rows: HashMap<i32, BTreeMap<i32, usize>> = HashMap::new();
+    for (&p, &entry) in &point_ids {
+        columns.entry(p.x).or_default().insert(p.y, entry);
+        rows.entry(p.y).or_default().insert(p.x, entry);
+    }
+    for w in schematic.wires.iter().filter(|w| w.a != w.b) {
         let wire_entry = point_ids[&w.a];
-        for &(p, entry) in &points {
-            if w.contains_interior(p) {
-                dsu.union(wire_entry, entry);
+        let straight = if w.a.x == w.b.x {
+            Some((&columns[&w.a.x], w.a.y, w.b.y))
+        } else if w.a.y == w.b.y {
+            Some((&rows[&w.a.y], w.a.x, w.b.x))
+        } else {
+            None
+        };
+        match straight {
+            Some((line, from, to)) => {
+                let inside = (Bound::Excluded(from.min(to)), Bound::Excluded(from.max(to)));
+                // A wire one unit long has nothing inside it, and a range
+                // must have room between two ends that are both left out.
+                if from.abs_diff(to) > 1 {
+                    for (_, &entry) in line.range(inside) {
+                        dsu.union(wire_entry, entry);
+                    }
+                }
+            }
+            // A sloping wire is tried against every point.
+            None => {
+                for (&p, &entry) in &point_ids {
+                    if w.contains_interior(p) {
+                        dsu.union(wire_entry, entry);
+                    }
+                }
             }
         }
     }
@@ -538,6 +584,35 @@ mod tests {
         s.add_wire(Point::new(10, -2), Point::new(10, 2));
         s.add_wire(Point::new(0, 2), Point::new(10, 2)); // ground at (5,2) is a T-junction
         s
+    }
+
+    #[test]
+    fn every_wire_still_takes_up_the_points_inside_it() {
+        use crate::schematic::Schematic;
+        // Straight and sloping wires, each with a point inside it and one just
+        // past its end.
+        for (a, b, inside, outside) in [
+            ((0, 0), (10, 0), (4, 0), (11, 0)),
+            ((10, 0), (0, 0), (9, 0), (-1, 0)),
+            ((3, -5), (3, 5), (3, 0), (3, 6)),
+            ((0, 0), (6, 6), (3, 3), (7, 7)),
+            ((0, 0), (2, 0), (1, 0), (3, 0)),
+        ] {
+            let mut s = Schematic::new();
+            let point = |(x, y): (i32, i32)| Point::new(x, y);
+            s.add_wire(point(a), point(b));
+            s.add_label("wire", point(a));
+            let r = ComponentKind::Resistor { resistance: 1.0 };
+            let near = s.add_component(r.clone(), point(inside) + Point::new(2, 0));
+            let far = s.add_component(r, point(outside) + Point::new(2, 0));
+            let netlist = build_netlist(&s);
+            let net = |id| {
+                let element = netlist.elements.iter().find(|e| e.component == id);
+                &netlist.nodes[element.unwrap().nodes[0].0].name
+            };
+            assert_eq!(net(near), "wire", "{a:?} {b:?}");
+            assert_ne!(net(far), "wire", "{a:?} {b:?}");
+        }
     }
 
     #[test]

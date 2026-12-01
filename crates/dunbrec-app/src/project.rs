@@ -19,6 +19,7 @@
 //! by older versions (`source:<name>`) still work, and [`extract_embedded`]
 //! moves them out into files.
 
+use dunbrec_core::files::{MOST_SOURCE, read_text};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
@@ -171,7 +172,7 @@ impl Project {
 
     /// Read a project file.
     pub fn open(file: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(file)
+        let text = read_text(file, MOST_SOURCE)
             .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
         let data: ProjectData = serde_json::from_str(&text).map_err(|e| {
             format!(
@@ -347,6 +348,15 @@ impl Project {
         Ok(added)
     }
 
+    /// List `paths` and look at the disk again, once: for after files have
+    /// been written, when what is listed already may have changed too.
+    pub fn list(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        if self.add_files(paths)? == 0 {
+            self.refresh();
+        }
+        Ok(())
+    }
+
     /// List one file. Returns true if it was new.
     pub fn add_file(&mut self, path: &Path) -> Result<bool, String> {
         Ok(self.add_files(&[path.to_path_buf()])? > 0)
@@ -369,9 +379,14 @@ impl Project {
     /// everything listed under it. The disk is not touched. Returns how many
     /// listed files went.
     pub fn remove(&mut self, path: &Path) -> Result<usize, String> {
+        self.remove_all(&[path])
+    }
+
+    /// [`remove`](Self::remove) for several, writing the project once.
+    pub fn remove_all(&mut self, paths: &[&Path]) -> Result<usize, String> {
         let before = self.data.files.len();
-        let (root, path) = (self.root.clone(), path.to_path_buf());
-        let gone = |listed: &String| under(&root.join(listed), &path);
+        let root = self.root.clone();
+        let gone = |listed: &String| paths.iter().any(|p| under(&root.join(listed), p));
         self.data.files.retain(|f| !gone(f));
         self.data.folders.retain(|f| !gone(f));
         let removed = before - self.data.files.len();
@@ -1014,7 +1029,7 @@ fn read_source(root: &Path, dir: &Path, name: &str) -> Result<SourceFile, String
     let language =
         source_language_of(name).ok_or_else(|| format!("{name} is not a source file"))?;
     let path = fence::source_path(root, dir, name)?;
-    let text = std::fs::read_to_string(&path)
+    let text = read_text(&path, MOST_SOURCE)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     Ok(SourceFile { language, text })
 }
@@ -1273,7 +1288,7 @@ pub fn extract_embedded(
         let reference = format!("{SOURCE_PREFIX}{name}");
         for firmware in firmware_refs(s) {
             if firmware.trim() == reference {
-                *firmware = candidate.clone();
+                firmware.clone_from(&candidate);
             }
         }
         s.sources.remove(&name);
@@ -1612,7 +1627,7 @@ loop: rjmp loop
         assert_eq!(project.files(), [root.join("elsewhere.txt")]);
         assert_eq!(project.refused.len(), 6, "{:?}", project.refused);
         // It is not deleted, nor anything above the project.
-        for path in [root.join("elsewhere.txt"), root.clone(), inner.clone()] {
+        for path in [root.join("elsewhere.txt"), root.clone(), inner] {
             let e = delete(&mut project, &path).unwrap_err();
             assert!(e.contains("outside the project folder"), "{e}");
         }
@@ -1982,7 +1997,7 @@ loop: rjmp loop
         project
             .add_files(&[
                 outside.clone(),
-                inside.clone(),
+                inside,
                 root.join("fw").join("blink.asm"),
                 root.join("lib.asm"),
             ])

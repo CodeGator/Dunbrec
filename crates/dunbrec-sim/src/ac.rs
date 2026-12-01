@@ -251,7 +251,9 @@ pub fn ac_analysis(
             e.designator == source
                 && matches!(
                     e.kind,
-                    ComponentKind::VoltageSource { .. } | ComponentKind::CurrentSource { .. }
+                    ComponentKind::VoltageSource { .. }
+                        | ComponentKind::CurrentSource { .. }
+                        | ComponentKind::Antenna { .. }
                 )
         })
         .ok_or_else(|| {
@@ -307,7 +309,7 @@ pub fn ac_analysis(
     }
     Ok(AcResult {
         frequencies: frequencies.to_vec(),
-        node_names: circuit.node_names.clone(),
+        node_names: circuit.node_names,
         voltages,
     })
 }

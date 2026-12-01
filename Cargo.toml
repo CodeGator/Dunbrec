@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 license = "GPL-3.0-only"
 rust-version = "1.90"
@@ -26,6 +26,13 @@ ron = "0.10"
 thiserror = "2"
 approx = "0.5"
 num-complex = "0.4"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+redundant_clone = "warn"
+assigning_clones = "warn"
 
 [profile.release]
 # Smaller, faster release builds (slower to compile).

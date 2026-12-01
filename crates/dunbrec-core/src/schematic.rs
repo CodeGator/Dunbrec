@@ -4,13 +4,19 @@
 //! directly; it works on the [`Netlist`](crate::netlist::Netlist) produced by
 //! [`build_netlist`](crate::netlist::build_netlist).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ops::{Add, Sub};
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
 
 use crate::models::{DeviceModel, ModelKind, ModelLibrary};
+
+/// How far from the middle of a drawing an item may be, in grid units: far
+/// beyond any drawing, and safe to add and multiply.
+pub const COORDINATE_LIMIT: u32 = 1 << 24;
+/// Item numbers in a file stay below this, leaving as many again for new ones.
+const ID_LIMIT: u32 = u32::MAX / 2;
 
 /// A point on the schematic grid.
 #[derive(
@@ -146,6 +152,25 @@ const DPDT: &[PinDef] = &[
     pin("2B", 2, 3),
 ];
 const POT: &[PinDef] = &[pin("A", -2, 0), pin("B", 2, 0), pin("W", 0, -2)];
+/// Relay pins: the coil's two on the left, then each contact's common pin at
+/// the bottom and its two throws at the top.
+const RELAY_SPDT: &[PinDef] = &[
+    pin("A1", -3, -3),
+    pin("A2", -3, 3),
+    pin("COM", 2, 3),
+    pin("NC", 0, -3),
+    pin("NO", 4, -3),
+];
+const RELAY_DPDT: &[PinDef] = &[
+    pin("A1", -3, -3),
+    pin("A2", -3, 3),
+    pin("COM1", 2, 3),
+    pin("NC1", 0, -3),
+    pin("NO1", 4, -3),
+    pin("COM2", 10, 3),
+    pin("NC2", 8, -3),
+    pin("NO2", 12, -3),
+];
 /// Transformer pins: the primary on the left, the secondary on the right. The
 /// top pin of each winding is in phase with the other's.
 const TRANSFORMER: &[PinDef] = &[
@@ -377,6 +402,11 @@ const MICROPHONE: &[PinDef] = &[pin("+", 3, -1), pin("-", 3, 1)];
 
 /// Loudspeaker pins, both on the left; the cone faces right.
 const SPEAKER: &[PinDef] = &[pin("+", -3, -1), pin("-", -3, 1)];
+
+/// An antenna's one pin, below it.
+const ANTENNA: &[PinDef] = &[pin("ANT", 0, 2)];
+/// Earphone pins, both on the left.
+const EARPHONE: &[PinDef] = &[pin("1", -3, -1), pin("2", -3, 1)];
 
 /// 7805 pins in package order (pin 1 to pin 3).
 const LM7805: &[PinDef] = &[pin("IN", -5, 0), pin("GND", 0, 4), pin("OUT", 5, 0)];
@@ -703,6 +733,26 @@ pub enum ComponentKind {
         inductance: f64,
         #[serde(default)]
         initial_current: Option<f64>,
+        /// Resistance of its wire (Ω), which sets how sharply it tunes.
+        #[serde(default)]
+        resistance: f64,
+    },
+    /// A capacitor turned by a knob, from `minimum` farads to `maximum`.
+    VariableCapacitor {
+        minimum: f64,
+        maximum: f64,
+        /// Where the knob is, from 0 (least) to 1 (most).
+        setting: f64,
+    },
+    /// A long wire aerial, with the stations it picks up. Its other end is
+    /// ground. See [`ANTENNA_CAPACITANCE`].
+    Antenna {
+        stations: Vec<Station>,
+    },
+    /// A crystal (piezo) earphone: its capacitance, with next to no current
+    /// through it.
+    Earphone {
+        capacitance: f64,
     },
     /// Holds V(+) - V(-) at the waveform value.
     VoltageSource {
@@ -740,6 +790,28 @@ pub enum ComponentKind {
         thrown: bool,
         r_on: f64,
         r_off: f64,
+    },
+    /// An electromagnetic relay: a coil, electrically separate from one or
+    /// two changeover contacts that move when enough current flows in it,
+    /// either way round. See [`ComponentKind::relay`].
+    Relay {
+        form: RelayForm,
+        /// The voltage the coil is sold for (V). A label: the coil behaves
+        /// as the values below say.
+        coil_voltage: f64,
+        /// Resistance of the coil's wire (Ω).
+        coil_resistance: f64,
+        /// Inductance of the coil (H).
+        coil_inductance: f64,
+        /// The contacts move over once the coil's current reaches what this
+        /// voltage drives through its resistance (V)...
+        pull_in: f64,
+        /// ...and fall back once it is down to what this one does (V).
+        drop_out: f64,
+        /// How long the contacts take to move over (s)...
+        operate_time: f64,
+        /// ...and to fall back (s).
+        release_time: f64,
     },
     /// Total resistance between A and B; `wiper` is 0.0 (at A) to 1.0 (at B).
     Potentiometer {
@@ -900,6 +972,92 @@ pub enum ComponentKind {
     },
 }
 
+/// The highest frequency of a logic clock, a microcontroller's clock or a
+/// radio station (Hz): far above anything the models are good for, and low
+/// enough that the simulator's steps in time still add up.
+pub const MAX_FREQUENCY: f64 = 100e6;
+
+/// The most stations an antenna can have.
+pub const MAX_STATIONS: usize = 8;
+
+/// An amplitude-modulated radio station as an [`ComponentKind::Antenna`]
+/// receives it: a carrier whose strength follows a steady tone.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Station {
+    /// Carrier frequency (Hz).
+    pub frequency: f64,
+    /// Peak voltage of the carrier with no sound (V).
+    pub amplitude: f64,
+    /// Frequency of the tone it broadcasts (Hz).
+    pub tone: f64,
+    /// How far the tone swings the carrier's strength, from 0 to 1.
+    pub depth: f64,
+}
+
+impl Station {
+    /// The voltage it induces at time `t`.
+    pub fn value_at(&self, t: f64) -> f64 {
+        let tau = std::f64::consts::TAU;
+        let strength = 1.0 + self.depth * (tau * self.tone * t).sin();
+        self.amplitude * strength * (tau * self.frequency * t).sin()
+    }
+}
+
+/// The stations a new antenna picks up, across the medium wave band, each with
+/// a tone of its own.
+pub const STATIONS: [Station; 3] = [
+    Station {
+        frequency: 600e3,
+        amplitude: 0.2,
+        tone: 300.0,
+        depth: 0.8,
+    },
+    Station {
+        frequency: 850e3,
+        amplitude: 0.2,
+        tone: 500.0,
+        depth: 0.8,
+    },
+    Station {
+        frequency: 1200e3,
+        amplitude: 0.2,
+        tone: 800.0,
+        depth: 0.8,
+    },
+];
+
+/// What an antenna looks like to a circuit: the voltage the stations induce,
+/// behind this resistance (Ω) and the capacitance of the wire (F), the
+/// figures usual for a long wire on the medium wave band.
+pub const ANTENNA_RESISTANCE: f64 = 25.0;
+pub const ANTENNA_CAPACITANCE: f64 = 200e-12;
+/// The leak from an antenna to ground, which takes its static charge (Ω).
+pub const ANTENNA_LEAK: f64 = 10e6;
+/// The leak through a crystal earphone (Ω).
+pub const EARPHONE_LEAK: f64 = 10e6;
+/// The capacitance of a new crystal earphone (F).
+pub const EARPHONE_CAPACITANCE: f64 = 5e-9;
+
+/// The resistance across a relay's coil that stands for the losses in its iron
+/// and the capacitance of its winding, for each ohm of the coil. It sets how
+/// high the spike is when the current is cut off with nothing else to take it:
+/// about this many times the voltage that was driving the coil.
+pub const RELAY_COIL_LOSS_RATIO: f64 = 100.0;
+
+/// The two resistances of a relay coil of `resistance` ohms: that in series
+/// with its inductance, and that of the losses across both. The first is a
+/// little more than the coil's, so that the two come to it exactly.
+pub fn relay_coil_resistances(resistance: f64) -> (f64, f64) {
+    let loss = resistance * RELAY_COIL_LOSS_RATIO;
+    let wire = 1.0 / (1.0 / resistance - 1.0 / loss);
+    (wire, loss)
+}
+
+/// Resistance of a relay's closed contact (Ω)...
+pub const RELAY_R_ON: f64 = 0.05;
+/// ...and of an open one.
+pub const RELAY_R_OFF: f64 = 1e9;
+
 /// One winding of a transformer, between two of its pins.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Winding {
@@ -1048,7 +1206,111 @@ impl SwitchForm {
     }
 }
 
+/// The contacts of a [`ComponentKind::Relay`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RelayForm {
+    /// One changeover contact: COM goes to NC, or to NO while pulled in.
+    Spdt,
+    /// Two changeover contacts that move together.
+    Dpdt,
+}
+
+impl RelayForm {
+    pub const ALL: [RelayForm; 2] = [RelayForm::Spdt, RelayForm::Dpdt];
+
+    pub fn name(self) -> &'static str {
+        self.switch().name()
+    }
+
+    /// The switch whose contacts are arranged the same way.
+    fn switch(self) -> SwitchForm {
+        match self {
+            RelayForm::Spdt => SwitchForm::Spdt,
+            RelayForm::Dpdt => SwitchForm::Dpdt,
+        }
+    }
+
+    /// The contacts as `(pin, pin, closed_when_pulled_in)`, the pins counted
+    /// as in [`ComponentKind::pins`], after the coil's two.
+    pub fn contacts(self) -> impl Iterator<Item = (usize, usize, bool)> {
+        self.switch()
+            .contacts()
+            .iter()
+            .map(|&(a, b, when)| (a + RELAY_COIL_PINS, b + RELAY_COIL_PINS, when))
+    }
+}
+
+/// A relay's coil is its first two pins.
+const RELAY_COIL_PINS: usize = 2;
+
+/// The coil voltages relays are commonly sold for, with the resistance (Ω)
+/// and inductance (H) of each coil. The resistances are those of the common
+/// 0.36 W relay modules; the inductances are typical figures.
+pub const RELAY_COILS: [(f64, f64, f64); 3] =
+    [(5.0, 70.0, 0.1), (12.0, 400.0, 0.57), (24.0, 1600.0, 2.3)];
+
+/// The part of its coil voltage at which a new relay pulls in, and the part
+/// at which it drops out again.
+const RELAY_THRESHOLDS: (f64, f64) = (0.75, 0.1);
+/// How long a new relay's contacts take to move over and to fall back (s).
+const RELAY_TIMES: (f64, f64) = (7e-3, 5e-3);
+
 impl ComponentKind {
+    /// A variable capacitor of the kind made for medium wave radios, turned
+    /// to the middle.
+    pub fn variable_capacitor() -> ComponentKind {
+        ComponentKind::VariableCapacitor {
+            minimum: 15e-12,
+            maximum: 365e-12,
+            setting: 0.5,
+        }
+    }
+
+    /// An antenna picking up the [`STATIONS`].
+    pub fn antenna() -> ComponentKind {
+        ComponentKind::Antenna {
+            stations: STATIONS.to_vec(),
+        }
+    }
+
+    /// The capacitance of a variable capacitor where its knob is (F); `None`
+    /// for any other part.
+    pub fn variable_capacitance(&self) -> Option<f64> {
+        match *self {
+            ComponentKind::VariableCapacitor {
+                minimum,
+                maximum,
+                setting,
+            } => Some(minimum + (maximum - minimum) * setting),
+            _ => None,
+        }
+    }
+
+    /// A relay with the usual values for a coil of `coil_voltage` volts: the
+    /// nearest of [`RELAY_COILS`], scaled to the voltage asked for at the
+    /// same power.
+    pub fn relay(form: RelayForm, coil_voltage: f64) -> ComponentKind {
+        let &(volts, ohms, henries) = RELAY_COILS
+            .iter()
+            .min_by(|a, b| {
+                (a.0 - coil_voltage)
+                    .abs()
+                    .total_cmp(&(b.0 - coil_voltage).abs())
+            })
+            .expect("there are coils");
+        let scale = (coil_voltage / volts).powi(2);
+        ComponentKind::Relay {
+            form,
+            coil_voltage,
+            coil_resistance: ohms * scale,
+            coil_inductance: henries * scale,
+            pull_in: RELAY_THRESHOLDS.0 * coil_voltage,
+            drop_out: RELAY_THRESHOLDS.1 * coil_voltage,
+            operate_time: RELAY_TIMES.0,
+            release_time: RELAY_TIMES.1,
+        }
+    }
+
     pub fn pins(&self) -> &'static [PinDef] {
         match self {
             ComponentKind::Ground => GROUND,
@@ -1056,7 +1318,10 @@ impl ComponentKind {
             ComponentKind::Resistor { .. }
             | ComponentKind::Capacitor { .. }
             | ComponentKind::Inductor { .. }
+            | ComponentKind::VariableCapacitor { .. }
             | ComponentKind::Switch { .. } => TWO_TERMINAL,
+            ComponentKind::Antenna { .. } => ANTENNA,
+            ComponentKind::Earphone { .. } => EARPHONE,
             ComponentKind::VoltageSource { .. } => VOLTAGE_SOURCE,
             ComponentKind::CurrentSource { .. } => CURRENT_SOURCE,
             ComponentKind::Diode { .. } | ComponentKind::Led { .. } => DIODE,
@@ -1068,6 +1333,10 @@ impl ComponentKind {
                 SwitchForm::Dpdt => DPDT,
             },
             ComponentKind::Potentiometer { .. } => POT,
+            ComponentKind::Relay { form, .. } => match form {
+                RelayForm::Spdt => RELAY_SPDT,
+                RelayForm::Dpdt => RELAY_DPDT,
+            },
             ComponentKind::Transformer {
                 centre_tapped: false,
                 ..
@@ -1103,7 +1372,9 @@ impl ComponentKind {
         match self {
             ComponentKind::Ground | ComponentKind::Junction => "",
             ComponentKind::Resistor { .. } => "R",
-            ComponentKind::Capacitor { .. } => "C",
+            ComponentKind::Capacitor { .. } | ComponentKind::VariableCapacitor { .. } => "C",
+            ComponentKind::Antenna { .. } => "ANT",
+            ComponentKind::Earphone { .. } => "EP",
             ComponentKind::Inductor { .. } => "L",
             ComponentKind::VoltageSource { .. } => "V",
             ComponentKind::CurrentSource { .. } => "I",
@@ -1112,6 +1383,7 @@ impl ComponentKind {
             ComponentKind::Mosfet { .. } => "M",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",
             ComponentKind::Potentiometer { .. } => "RV",
+            ComponentKind::Relay { .. } => "K",
             ComponentKind::Transformer { .. } => "T",
             ComponentKind::Speaker { .. } => "LS",
             ComponentKind::Microphone { .. } => "MK",
@@ -1407,6 +1679,43 @@ pub struct Schematic {
 impl Schematic {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether what was read from a file can be trusted by the rest of the
+    /// program, and if not, why: items have numbers of their own that leave
+    /// room for more, stand near enough to the middle for their positions to
+    /// be added and multiplied, and no antenna has more stations than can be
+    /// shown.
+    pub fn check(&self) -> Result<(), &'static str> {
+        let mut seen = HashSet::new();
+        let ids = self
+            .components
+            .iter()
+            .map(|c| c.id.0)
+            .chain(self.wires.iter().map(|w| w.id.0))
+            .chain(self.labels.iter().map(|l| l.id.0));
+        for id in ids {
+            if id >= ID_LIMIT || !seen.insert(id) {
+                return Err("an item's number is repeated or out of range");
+            }
+        }
+        if self.next_id > ID_LIMIT {
+            return Err("the next item's number is out of range");
+        }
+        let mut points = self
+            .components
+            .iter()
+            .map(|c| c.position)
+            .chain(self.wires.iter().flat_map(|w| [w.a, w.b]))
+            .chain(self.labels.iter().map(|l| l.position));
+        if points.any(|p| p.x.unsigned_abs().max(p.y.unsigned_abs()) > COORDINATE_LIMIT) {
+            return Err("an item is too far from the rest of the drawing");
+        }
+        let crowded = |c: &Component| matches!(&c.kind, ComponentKind::Antenna { stations } if stations.len() > MAX_STATIONS);
+        if self.components.iter().any(crowded) {
+            return Err("an antenna has too many stations");
+        }
+        Ok(())
     }
 
     fn alloc_id(&mut self) -> u32 {

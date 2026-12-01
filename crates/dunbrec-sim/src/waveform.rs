@@ -6,6 +6,10 @@ use dunbrec_core::Waveform;
 /// Number of steps per sine period the simulator takes at most.
 pub const STEPS_PER_PERIOD: f64 = 50.0;
 
+/// Steps per cycle of the highest radio carrier at most: enough to keep a
+/// tuned circuit's resonance within about half a per cent.
+pub const STEPS_PER_CARRIER: f64 = 30.0;
+
 /// Earliest corner of the waveform strictly after `after`.
 pub fn next_breakpoint(w: &Waveform, after: f64) -> Option<f64> {
     // Ignore corners that are only rounding noise away from `after`.

@@ -1,15 +1,5 @@
 use super::*;
-use crate::library::palette;
 use crate::settings::BarSize;
-
-#[test]
-fn the_j_key_picks_the_same_tool_as_the_palette_junction() {
-    let entry = palette()
-        .iter()
-        .find(|e| matches!((e.make)(), dunbrec_core::ComponentKind::Junction))
-        .expect("a junction in the palette");
-    assert_eq!(junction_tool(), place_tool(entry));
-}
 
 /// The whole app in a headless context, clicked by the labels it shows.
 struct Rig {
@@ -35,9 +25,13 @@ impl Rig {
         let mut frame = eframe::Frame::_new_kittest();
         let out = self.ctx.run(input, |ctx| app.update(ctx, &mut frame));
         if let Some(update) = out.platform_output.accesskit_update {
-            self.seen = update
-                .nodes
-                .iter()
+            // The nodes come in no fixed order, and a word can be shown
+            // twice: "Delete" is a dialog's title and its button. Buttons
+            // go first, so that a click finds the one that can be clicked.
+            let mut nodes: Vec<_> = update.nodes.iter().collect();
+            nodes.sort_by_key(|(id, n)| (n.role() != egui::accesskit::Role::Button, id.0));
+            self.seen = nodes
+                .into_iter()
                 .filter_map(|(_, n)| {
                     let text = n.label().or_else(|| n.value())?.to_string();
                     let b = n.bounds()?;
@@ -186,7 +180,7 @@ fn choosing_a_demo_adds_a_file_to_the_project_and_it_runs_in_real_time() {
 
     rig.click("Choose…");
     rig.click("blink (assembly)");
-    let root = project.root.clone();
+    let root = project.root;
     assert!(
         root.join("blink.asm").is_file(),
         "written beside the circuit"
@@ -635,7 +629,7 @@ fn wait_for_the_build(rig: &mut Rig) {
 /// Runs the real Arduino tool, and does nothing on a machine without it.
 #[test]
 fn run_builds_a_changed_sketch_before_it_starts() {
-    if dunbrec_mcu::arduino::find_cli(None).is_none() {
+    if dunbrec_mcu::arduino::find_cli().is_none() {
         eprintln!("arduino-cli not installed: skipped");
         return;
     }
@@ -1643,6 +1637,24 @@ fn open_blink_example(f: &mut Fixture) {
 }
 
 #[test]
+fn the_junction_is_a_tool_and_only_the_first_part_groups_start_open() {
+    let mut f = fixture("palette");
+    f.open(&f.divider.clone());
+    // The project's files share the palette's place.
+    crate::dock::bring_to_front(&mut f.rig.app.dock, Pane::Palette);
+    f.rig.settle();
+    // Headings are shown shut, but for the first two.
+    assert!(shows(&f, "Controlled sources"));
+    assert!(shows(&f, "Ground") && shows(&f, "Resistor"));
+    assert!(!shows(&f, "Zener diode"));
+    f.rig.click("Diodes");
+    assert!(shows(&f, "Zener diode"));
+    // The Tools entry picks what the J key picks.
+    f.rig.click(JUNCTION_TOOL);
+    assert_eq!(f.rig.app.active().canvas.tool, junction_tool());
+}
+
+#[test]
 fn a_new_chip_has_no_program_until_one_is_chosen() {
     let chip = palette_groups("arduino")
         .into_iter()
@@ -2595,6 +2607,31 @@ fn an_example_is_chosen_by_category_from_the_file_menu() {
     assert_eq!(f.rig.open_names().len(), open);
 }
 
+#[test]
+fn the_file_menu_shows_the_parts_list_of_the_circuit_in_front() {
+    let mut f = fixture("parts-list");
+    f.open_both();
+    f.rig.click("File");
+    f.rig.click("Parts list…");
+    assert!(f.rig.app.asking());
+    f.rig.settle();
+    for shown in [
+        "Parts list — Divider",
+        "R1, R2",
+        "Not parts to buy",
+        "Total: 2 parts",
+    ] {
+        assert!(shows_part(&f, shown), "{shown}: {:?}", f.rig.seen);
+    }
+    // It fits the window it is in.
+    let button = f.rig.seen.iter().find(|(text, _)| text == "Print…");
+    let bottom = button.expect("the Print button").1.bottom();
+    assert!(bottom < 900.0, "{bottom}");
+    f.rig.click("Close");
+    assert!(f.rig.app.parts_list.is_none() && !f.rig.app.asking());
+    assert!(f.rig.app.message.is_none());
+}
+
 /// Whether anything shown holds `text`.
 fn shows_part(f: &Fixture, text: &str) -> bool {
     f.rig.seen.iter().any(|(seen, _)| seen.contains(text))
@@ -2621,6 +2658,41 @@ fn a_running_speaker_shows_the_power_reaching_it() {
             started.elapsed().as_secs() < 60,
             "{:?} {:?}",
             f.rig.app.speaker_powers(),
+            f.rig.app.live_error
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        f.rig.frame(vec![]);
+    }
+}
+
+#[test]
+fn a_relay_is_shown_pulled_in_while_its_coil_holds_it() {
+    let mut f = fixture("relay-shown");
+    let index = examples()
+        .iter()
+        .position(|e| e.name == "Relay driver")
+        .unwrap();
+    f.rig.app.request(Pending::Example(index));
+    f.rig.settle();
+    f.not_now();
+    // The switch is open: at rest, stopped and running.
+    assert!(f.rig.app.pulled_in_relays().is_empty());
+    let doc = &mut f.rig.app.active_mut().doc;
+    let switch = doc
+        .schematic()
+        .components
+        .iter()
+        .find(|c| matches!(c.kind, dunbrec_core::ComponentKind::Switch { .. }))
+        .unwrap()
+        .id;
+    doc.edit(|s| crate::canvas::toggle_switch(s, switch));
+    f.rig.settle();
+    f.rig.app.run_pressed(false);
+    let started = std::time::Instant::now();
+    while f.rig.app.pulled_in_relays().len() != 1 {
+        assert!(
+            started.elapsed().as_secs() < 60,
+            "{:?}",
             f.rig.app.live_error
         );
         std::thread::sleep(std::time::Duration::from_millis(20));

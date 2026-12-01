@@ -15,3 +15,6 @@ pub mod sexpr;
 pub mod spice;
 pub mod spice_export;
 pub mod tidy;
+
+#[cfg(test)]
+mod robustness_tests;

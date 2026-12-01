@@ -9,6 +9,7 @@
 //!   simulator consumes, with diagnostics for the editor to display.
 
 pub mod chips;
+pub mod files;
 pub mod models;
 pub mod netlist;
 pub mod parts;
@@ -23,9 +24,12 @@ pub use netlist::{
     Diagnostic, Element, Netlist, NetlistBuilder, Node, NodeId, Severity, build_netlist,
 };
 pub use schematic::{
-    CD4066_DEFAULT_R_ON, CD4066_PINS, CD4066_R_ON, CD4066_SWITCHES, CommonPin, Component,
-    ComponentId, ComponentKind, DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, GateOp, LabelId, LedColour,
-    MICROPHONE_CURRENT, NetLabel, OPAMP_PARTS, PinDomain, Point, Polarity, Rotation, SOURCE_PREFIX,
-    SPEAKER_COIL, SPEAKER_IMPEDANCES, Schematic, SourceFile, SourceLanguage, SwitchForm, Waveform,
-    Winding, Wire, WireId, source_language_of,
+    ANTENNA_CAPACITANCE, ANTENNA_LEAK, ANTENNA_RESISTANCE, CD4066_DEFAULT_R_ON, CD4066_PINS,
+    CD4066_R_ON, CD4066_SWITCHES, CommonPin, Component, ComponentId, ComponentKind,
+    DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, EARPHONE_LEAK, GateOp, LabelId,
+    LedColour, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT, NetLabel, OPAMP_PARTS, PinDomain,
+    Point, Polarity, RELAY_COIL_LOSS_RATIO, RELAY_COILS, RELAY_R_OFF, RELAY_R_ON, RelayForm,
+    Rotation, SOURCE_PREFIX, SPEAKER_COIL, SPEAKER_IMPEDANCES, STATIONS, Schematic, SourceFile,
+    SourceLanguage, Station, SwitchForm, Waveform, Winding, Wire, WireId, relay_coil_resistances,
+    source_language_of,
 };

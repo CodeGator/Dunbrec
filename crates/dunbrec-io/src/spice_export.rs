@@ -3,6 +3,11 @@
 //! Dunbrec parts with no direct SPICE element are converted:
 //! * a potentiometer becomes two resistors meeting at the wiper;
 //! * a switch becomes a resistor of its present on/off resistance;
+//! * a relay becomes the resistances and inductance of its coil, and its
+//!   contacts resistors as at rest: they do not move;
+//! * an antenna becomes sine sources for the carrier and sidebands of each
+//!   station, with the resistance and capacitance of its wire;
+//! * a variable capacitor becomes a capacitor as it is set;
 //! * a transformer becomes an inductor for each winding, with a resistor in
 //!   series for its wire, and `K` lines coupling them;
 //! * a current-controlled source (F/H) gets a 0 V sensing source for its
@@ -32,6 +37,11 @@ pub enum ExportError {
         .0.join(", ")
     )]
     Digital(Vec<String>),
+}
+
+/// Free text for a title or a comment: one line, whatever it holds.
+fn one_line(text: &str) -> String {
+    text.replace(char::is_control, " ")
 }
 
 /// A SPICE-safe identifier.
@@ -165,22 +175,19 @@ fn write_netlist(
         }
     };
     let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "{}",
-        if title.is_empty() {
-            "Dunbrec export"
-        } else {
-            title
-        }
-    );
+    let title = if title.is_empty() {
+        "Dunbrec export"
+    } else {
+        title
+    };
+    let _ = writeln!(out, "{}", one_line(title));
     let _ = writeln!(out, "* Exported by Dunbrec {}", env!("CARGO_PKG_VERSION"));
     // Subcircuits the netlist uses, written once each after the elements.
     let mut subckts: Vec<&'static str> = Vec::new();
 
     for e in &netlist.elements {
         let n: Vec<String> = e.nodes.iter().map(|&id| node(id)).collect();
-        let d = &e.designator;
+        let d = &one_line(&e.designator);
         let line = match &e.kind {
             K::Ground | K::Junction => continue,
             // Rejected by `export` before writing.
@@ -201,7 +208,7 @@ fn write_netlist(
                     }
                     format!("{} {} {name}", element_name('X', d), n.join(" "))
                 }
-                None => format!("* {d}: no SPICE model for op-amp '{part}'"),
+                None => format!("* {d}: no SPICE model for op-amp '{}'", one_line(part)),
             },
             K::Lm386 | K::Lm7805 | K::Lm317 => {
                 let (name, text) =
@@ -236,15 +243,78 @@ fn write_netlist(
             K::Inductor {
                 inductance,
                 initial_current,
+                resistance,
             } => {
                 let ic = initial_current.map_or(String::new(), |i| format!(" IC={}", num(i)));
+                let name = element_name('L', d);
+                let (mut text, mut from) = (String::new(), n[0].clone());
+                if *resistance > 0.0 {
+                    // The wire's resistance, then the coil.
+                    let inner = unused_net(netlist, format!("{}_x", sanitize(d)));
+                    let r = num(*resistance);
+                    let _ = writeln!(text, "R{name}_wire {from} {inner} {r}");
+                    from = inner;
+                }
+                let _ = write!(text, "{name} {from} {} {}{ic}", n[1], num(*inductance));
+                text
+            }
+            K::VariableCapacitor { .. } => {
+                let now = e.kind.variable_capacitance().unwrap_or_default();
                 format!(
-                    "{} {} {} {}{ic}",
-                    element_name('L', d),
+                    "* variable capacitor {d}, as it is set\n{} {} {} {}",
+                    element_name('C', d),
                     n[0],
                     n[1],
-                    num(*inductance)
+                    num(now)
                 )
+            }
+            &K::Earphone { capacitance } => {
+                let name = element_name('C', d);
+                format!(
+                    "* crystal earphone {d}\n{name} {} {} {}\nR{}_leak {} {} {}",
+                    n[0],
+                    n[1],
+                    num(capacitance),
+                    sanitize(d),
+                    n[0],
+                    n[1],
+                    num(dunbrec_core::EARPHONE_LEAK)
+                )
+            }
+            // Each station is its carrier and two sidebands, as sources in
+            // series from ground: what amplitude modulation is.
+            K::Antenna { stations } => {
+                let name = sanitize(d);
+                let mut text = format!("* antenna {d}: its stations as sine sources");
+                let mut from = "0".to_string();
+                let mut number = 0;
+                for station in stations {
+                    let side = station.amplitude * station.depth / 2.0;
+                    for (amplitude, frequency, phase) in [
+                        (station.amplitude, station.frequency, 0.0),
+                        (side, station.frequency - station.tone, 90.0),
+                        (side, station.frequency + station.tone, -90.0),
+                    ] {
+                        number += 1;
+                        let to = unused_net(netlist, format!("{name}_{number}"));
+                        let _ = write!(
+                            text,
+                            "\nV{name}_{number} {to} {from} SIN(0 {} {} 0 0 {})",
+                            num(amplitude),
+                            num(frequency),
+                            num(phase)
+                        );
+                        from = to;
+                    }
+                }
+                let middle = unused_net(netlist, format!("{name}_x"));
+                let r = num(dunbrec_core::ANTENNA_RESISTANCE);
+                let c = num(dunbrec_core::ANTENNA_CAPACITANCE);
+                let leak = num(dunbrec_core::ANTENNA_LEAK);
+                let _ = write!(text, "\nR{name} {from} {middle} {r}");
+                let _ = write!(text, "\nC{name} {middle} {} {c}", n[0]);
+                let _ = write!(text, "\nR{name}_leak {} 0 {leak}", n[0]);
+                text
             }
             K::Transformer {
                 ratio, coupling, ..
@@ -279,6 +349,32 @@ fn write_netlist(
                         };
                         let _ = write!(text, "\nK{name}{number} {a} {b} {}", num(*coupling));
                     }
+                }
+                text
+            }
+            &K::Relay {
+                form,
+                coil_resistance,
+                coil_inductance,
+                ..
+            } => {
+                let inner = unused_net(netlist, format!("{}_x", sanitize(d)));
+                let name = element_name('R', d);
+                let (wire, loss) = dunbrec_core::relay_coil_resistances(coil_resistance);
+                let mut text = format!(
+                    "* relay {d}: its coil, and its contacts at rest (they do not move here)"
+                );
+                let _ = write!(text, "\n{name} {} {inner} {}", n[0], num(wire));
+                let coil = element_name('L', d);
+                let _ = write!(text, "\n{coil} {inner} {} {}", n[1], num(coil_inductance));
+                let _ = write!(text, "\n{name}_loss {} {} {}", n[0], n[1], num(loss));
+                for (i, (a, b, when)) in form.contacts().enumerate() {
+                    let r = if when {
+                        dunbrec_core::RELAY_R_OFF
+                    } else {
+                        dunbrec_core::RELAY_R_ON
+                    };
+                    let _ = write!(text, "\n{name}_{} {} {} {}", i + 1, n[a], n[b], num(r));
                 }
                 text
             }
@@ -498,7 +594,7 @@ fn write_netlist(
             .filter(|(k, _)| {
                 !(matches!(m.kind, ModelKind::Nmos | ModelKind::Pmos) && (*k == "W" || *k == "L"))
             })
-            .map(|(k, v)| format!("{k}={}", num(*v)))
+            .map(|(k, v)| format!("{}={}", sanitize(k), num(*v)))
             .collect();
         let _ = writeln!(
             out,
@@ -580,6 +676,73 @@ mod tests {
         assert_eq!(import(&text).unwrap().parts.len(), 8);
         let text = written(CommonPin::Anode);
         assert!(text.contains("DS1_b com b DUNBREC_LED_RED"), "{text}");
+    }
+
+    #[test]
+    fn text_from_a_circuit_stays_on_its_own_line() {
+        use dunbrec_core::{DeviceModel, SwitchForm};
+
+        // A name that tries to start new lines of its own.
+        let bad = |name: &str| format!("{name}\n.control\r.control");
+
+        // Every part whose name or text is written outside an element line.
+        let kinds = [
+            K::Potentiometer {
+                resistance: 1e3,
+                wiper: 0.5,
+            },
+            K::Switch {
+                closed: true,
+                r_on: 1e-3,
+                r_off: 1e9,
+                momentary: false,
+            },
+            K::MultiSwitch {
+                form: SwitchForm::Spdt,
+                thrown: false,
+                r_on: 1e-3,
+                r_off: 1e9,
+            },
+            K::transformer(false),
+            K::relay(dunbrec_core::RelayForm::Spdt, 5.0),
+            K::Microphone {
+                amplitude: 1e-4,
+                frequency: 1e3,
+            },
+            K::OpAmp { part: bad("UA999") },
+        ];
+        let mut s = Schematic::new();
+        for (number, kind) in kinds.into_iter().enumerate() {
+            // Side by side, so that no two parts touch.
+            let id = s.add_component(kind, Point::new(20 * number as i32, 0));
+            s.component_mut(id).unwrap().designator = bad(&format!("P{number}"));
+        }
+        s.add_component(K::Ground, Point::new(0, 40));
+        let mut model = DeviceModel::new("DX", ModelKind::Diode);
+        model.set(&bad("IS"), 1.0);
+        s.models.insert(model);
+
+        let out = export(&s, &bad("title"), &[]).unwrap();
+
+        // The test only counts if each of those places was really written.
+        for place in [
+            "potentiometer",
+            "transformer",
+            "switch",
+            "microphone",
+            "relay",
+            "no SPICE model",
+            ".model DX",
+        ] {
+            assert!(out.contains(place), "{place} is missing:\n{out}");
+        }
+        // SPICE ignores case, and either character may end a line.
+        for line in out.split(['\r', '\n']) {
+            assert!(
+                !line.to_ascii_lowercase().starts_with(".control"),
+                "a line got in:\n{out}"
+            );
+        }
     }
 
     /// A part with every pin on its own labelled net, plus a ground.
@@ -780,6 +943,85 @@ mod tests {
         assert!(text.contains("RLS1 0 LS1_x 8e0\n"), "{text}");
         assert!(text.contains("LS1 LS1_x b 2e-4\n"), "{text}");
         assert_eq!(import(&text).unwrap().parts.len(), 2);
+    }
+
+    #[test]
+    fn radio_parts_are_written_and_an_antenna_keeps_its_signal() {
+        let antenna = K::Antenna {
+            stations: vec![dunbrec_core::Station {
+                frequency: 1e6,
+                amplitude: 0.5,
+                tone: 1e3,
+                depth: 0.8,
+            }],
+        };
+        let text = export(&lone_part(antenna, &["a"]), "antenna", &[]).unwrap();
+        for line in [
+            "VANT1_1 ANT1_1 0 SIN(0 5e-1 1e6 0 0 0e0)\n",
+            "VANT1_2 ANT1_2 ANT1_1 SIN(0 2e-1 9.99e5 0 0 9e1)\n",
+            "VANT1_3 ANT1_3 ANT1_2 SIN(0 2e-1 1.001e6 0 0 -9e1)\n",
+            "RANT1 ANT1_3 ANT1_x 2.5e1\n",
+            "CANT1 ANT1_x 0 2e-10\n",
+        ] {
+            assert!(text.contains(line), "{line:?} in:\n{text}");
+        }
+        // Read back, the three sources add up to the station.
+        let back = import(&text).unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        let sources: Vec<_> = back
+            .parts
+            .iter()
+            .filter_map(|p| match &p.kind {
+                K::VoltageSource { waveform } => Some(waveform),
+                _ => None,
+            })
+            .collect();
+        let station = dunbrec_core::Station {
+            frequency: 1e6,
+            amplitude: 0.5,
+            tone: 1e3,
+            depth: 0.8,
+        };
+        for n in 0..500 {
+            let t = f64::from(n) * 3.7e-6;
+            let sum: f64 = sources.iter().map(|w| w.value_at(t)).sum();
+            assert!((sum - station.value_at(t)).abs() < 1e-6, "{t}: {sum}");
+        }
+
+        let coil = K::Inductor {
+            inductance: 240e-6,
+            initial_current: None,
+            resistance: 5.0,
+        };
+        let text = export(&lone_part(coil, &["a", "b"]), "coil", &[]).unwrap();
+        assert!(
+            text.contains("RL1_wire 0 L1_x 5e0\nL1 L1_x b 2.4e-4\n"),
+            "{text}"
+        );
+        let varcap = lone_part(K::variable_capacitor(), &["a", "b"]);
+        let text = export(&varcap, "c", &[]).unwrap();
+        assert!(text.contains("C1 0 b 1.9e-10\n"), "{text}");
+        let earphone = K::Earphone { capacitance: 5e-9 };
+        let text = export(&lone_part(earphone, &["a", "b"]), "e", &[]).unwrap();
+        assert!(
+            text.contains("CEP1 0 b 5e-9\nREP1_leak 0 b 1e7\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_relay_is_written_as_its_coil_and_its_contacts_at_rest() {
+        let kind = K::relay(dunbrec_core::RelayForm::Spdt, 5.0);
+        let names = ["a", "b", "com", "nc", "no"];
+        let text = export(&lone_part(kind, &names), "relay", &[]).unwrap();
+        // The first pin's net is the helper's ground. The wire and the losses
+        // across the coil come to its 70 ohms.
+        assert!(text.contains("RK1 0 K1_x 7.0707070707070"), "{text}");
+        assert!(text.contains("LK1 K1_x b 1e-1\n"), "{text}");
+        assert!(text.contains("RK1_loss 0 b 7e3\n"), "{text}");
+        assert!(text.contains("RK1_1 com nc 5e-2\n"), "{text}");
+        assert!(text.contains("RK1_2 com no 1e9\n"), "{text}");
+        assert_eq!(import(&text).unwrap().parts.len(), 5);
     }
 
     #[test]

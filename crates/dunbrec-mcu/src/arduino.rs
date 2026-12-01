@@ -20,13 +20,10 @@
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 
 use crate::process;
 
@@ -135,14 +132,8 @@ fn usual_places() -> Vec<PathBuf> {
     out
 }
 
-/// Find `arduino-cli`: the `configured` path if it names a file, then
-/// `PATH`, then the usual install places.
-pub fn find_cli(configured: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = configured
-        && p.is_file()
-    {
-        return Some(p.to_path_buf());
-    }
+/// Find `arduino-cli`: on `PATH`, then in the usual install places.
+pub fn find_cli() -> Option<PathBuf> {
     process::search_folders()
         .into_iter()
         .map(|folder| folder.join(exe_name()))
@@ -218,50 +209,17 @@ fn sketch_name(name: &str) -> String {
     }
 }
 
-/// Run `command` to its end: whether it succeeded, and what it printed. One
-/// still going after `limit` is stopped, with the error `TimedOut`.
-fn run(mut command: Command, limit: Duration) -> std::io::Result<(bool, String)> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    // Each pipe is read on a thread of its own, so that neither fills up.
-    let printed = child.stdout.take().map(read_all);
-    let complained = child.stderr.take().map(read_all);
-    let deadline = Instant::now() + limit;
-    let too_long = || std::io::Error::from(std::io::ErrorKind::TimedOut);
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            process::stop(&mut child);
-            return Err(too_long());
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let mut log = String::new();
-    for pipe in [printed, complained].into_iter().flatten() {
-        // A program it left running could hold a pipe open.
-        let left = deadline
-            .saturating_duration_since(Instant::now())
-            .max(Duration::from_secs(5));
-        let bytes = pipe.recv_timeout(left).map_err(|_| too_long())?;
-        log.push_str(&String::from_utf8_lossy(&bytes));
-    }
-    Ok((status.success(), log))
-}
+/// Held by the build that is running.
+static BUILD_LOCK: Mutex<()> = Mutex::new(());
+/// Set once the app is closing: builds stop.
+static CLOSING: AtomicBool = AtomicBool::new(false);
 
-/// Everything `pipe` gives, sent once it closes.
-fn read_all(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
-    let (tx, rx) = channel();
-    std::thread::spawn(move || {
-        let mut all = Vec::new();
-        let _ = pipe.read_to_end(&mut all);
-        let _ = tx.send(all);
-    });
-    rx
+/// Stop any build, and wait until it has stopped its programs and removed its
+/// folder, which they would otherwise go on using after the app has gone. For
+/// the app to call as it closes.
+pub fn close() {
+    CLOSING.store(true, Ordering::Relaxed);
+    drop(BUILD_LOCK.lock());
 }
 
 /// Build `source` as an Arduino sketch called `name` with the tool at
@@ -269,7 +227,6 @@ fn read_all(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
 /// it from a worker thread.
 pub fn build(cli: &Path, name: &str, source: &str) -> Result<BuildOutput, BuildError> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
-    static BUILD_LOCK: Mutex<()> = Mutex::new(());
     let sketch = sketch_name(name);
     let root = std::env::temp_dir().join(format!(
         "dunbrec-build-{}-{}",
@@ -279,6 +236,9 @@ pub fn build(cli: &Path, name: &str, source: &str) -> Result<BuildOutput, BuildE
     // The tool shares a cache of compiled core files between runs, and two
     // builds at once can trip over each other in it: one at a time.
     let _one_at_a_time = BUILD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if CLOSING.load(Ordering::Relaxed) {
+        return Err(BuildError::Other("Dunbrec is closing".into()));
+    }
     let result = build_in(cli, &sketch, source, &root);
     let _ = std::fs::remove_dir_all(&root);
     result
@@ -303,7 +263,7 @@ fn build_in(
         .args(["compile", "--no-color", "--fqbn", FQBN, "--output-dir"])
         .arg(&out)
         .arg(&folder);
-    let (ok, log) = run(compile, BUILD_LIMIT).map_err(|e| {
+    let (ok, log) = process::run_limited(compile, BUILD_LIMIT, &CLOSING).map_err(|e| {
         if e.kind() == std::io::ErrorKind::TimedOut {
             BuildError::Other(format!(
                 "the build had not finished after {} minutes, and was stopped",
@@ -332,7 +292,7 @@ fn build_in(
             e,
         )
     })?;
-    let image = crate::hex::parse(&text).map_err(|e| BuildError::Other(e.to_string()))?;
+    let image = crate::hex::parse(&text).map_err(BuildError::Other)?;
     Ok(BuildOutput {
         image,
         warnings: diagnostics,
@@ -434,9 +394,7 @@ Error during build: exit status 1
     }
 
     #[test]
-    fn a_configured_path_wins_and_a_missing_tool_is_explained() {
-        let here = std::env::current_exe().unwrap();
-        assert_eq!(find_cli(Some(&here)), Some(here));
+    fn a_missing_tool_is_explained() {
         let err = build(Path::new("no/such/arduino-cli"), "x", BLINK).unwrap_err();
         assert!(matches!(err, BuildError::NoToolchain(_)), "{err:?}");
         assert!(err.to_string().contains("winget install"), "{err}");
@@ -457,14 +415,17 @@ Error during build: exit status 1
         // and holds the shell's output open.
         let mut slow = process::command("cmd");
         slow.args(["/C", "ping -n 30 127.0.0.1"]);
-        let started = Instant::now();
-        let err = run(slow, Duration::from_millis(500)).unwrap_err();
+        let started = std::time::Instant::now();
+        let never = AtomicBool::new(false);
+        let limit = Duration::from_millis(500);
+        let err = process::run_limited(slow, limit, &never).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(10));
         // One that does finish gives what it printed.
         let mut quick = process::command("cmd");
         quick.args(["/C", "echo done"]);
-        let (ok, log) = run(quick, Duration::from_secs(20)).unwrap();
+        let limit = Duration::from_secs(20);
+        let (ok, log) = process::run_limited(quick, limit, &never).unwrap();
         assert!(ok && log.contains("done"), "{log}");
     }
 
@@ -473,7 +434,7 @@ Error during build: exit status 1
 
     #[test]
     fn a_real_sketch_builds_and_runs_on_the_emulator() {
-        let Some(cli) = find_cli(None) else {
+        let Some(cli) = find_cli() else {
             eprintln!("arduino-cli not installed: skipped");
             return;
         };
@@ -504,7 +465,7 @@ Error during build: exit status 1
 
     #[test]
     fn a_real_compile_error_is_reported_at_its_line() {
-        let Some(cli) = find_cli(None) else {
+        let Some(cli) = find_cli() else {
             eprintln!("arduino-cli not installed: skipped");
             return;
         };

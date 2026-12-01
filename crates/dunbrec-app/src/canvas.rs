@@ -13,6 +13,7 @@ use egui::{
 };
 
 use crate::document::Document;
+use crate::earphones;
 use crate::leds::{self, Lights};
 use crate::library::ensure_model;
 use crate::speakers;
@@ -927,7 +928,26 @@ pub fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Ground | ComponentKind::Junction => String::new(),
         ComponentKind::Resistor { resistance } => format_value(*resistance, "Ω"),
         ComponentKind::Capacitor { capacitance, .. } => format_value(*capacitance, "F"),
-        ComponentKind::Inductor { inductance, .. } => format_value(*inductance, "H"),
+        ComponentKind::Inductor {
+            inductance,
+            resistance,
+            ..
+        } => {
+            let henries = format_value(*inductance, "H");
+            if *resistance > 0.0 {
+                format!("{henries}, {}", format_value(*resistance, "Ω"))
+            } else {
+                henries
+            }
+        }
+        ComponentKind::VariableCapacitor { .. } => {
+            format_value(kind.variable_capacitance().unwrap_or_default(), "F")
+        }
+        ComponentKind::Antenna { stations } => match stations.len() {
+            1 => "1 station".into(),
+            n => format!("{n} stations"),
+        },
+        ComponentKind::Earphone { capacitance } => format_value(*capacitance, "F"),
         ComponentKind::VoltageSource { waveform } => wave(waveform, "V"),
         ComponentKind::CurrentSource { waveform } => wave(waveform, "A"),
         ComponentKind::Diode { model }
@@ -943,6 +963,9 @@ pub fn value_text(kind: &ComponentKind) -> String {
         }
         ComponentKind::Potentiometer { resistance, wiper } => {
             format!("{} @{:.0}%", format_value(*resistance, "Ω"), wiper * 100.0)
+        }
+        ComponentKind::Relay { coil_voltage, .. } => {
+            format!("{} coil", format_value(*coil_voltage, "V"))
         }
         ComponentKind::Transformer { ratio, .. } => format_ratio(*ratio),
         ComponentKind::Vcvs { gain } | ComponentKind::Cccs { gain } => format!("×{gain}"),
@@ -1069,6 +1092,19 @@ impl Painter<'_> {
             .add(Shape::convex_polygon(body, fill, Stroke::NONE));
     }
 
+    /// The filling of a relay coil that is holding its contacts over, drawn
+    /// behind its symbol.
+    fn coil_light(&self, c: &dunbrec_core::Component) {
+        let [(left, top), (right, bottom)] = symbols::RELAY_COIL;
+        let corners = [(left, top), (right, top), (right, bottom), (left, bottom)]
+            .map(|(x, y)| self.screen(symbols::to_schematic(c, pos2(x, y))));
+        self.painter.add(Shape::convex_polygon(
+            corners.to_vec(),
+            Color32::from_rgb(255, 170, 40).gamma_multiply(0.6),
+            Stroke::NONE,
+        ));
+    }
+
     /// `count` arcs spreading from a speaker's cone.
     fn sound_waves(&self, c: &dunbrec_core::Component, count: usize, color: Color32) {
         let stroke = Stroke::new(self.stroke_width(), color);
@@ -1085,8 +1121,10 @@ impl Painter<'_> {
         }
     }
 
+    /// Draw a part; `pulled_in` is for a relay whose contacts have moved.
     fn component(
         &self,
+        pulled_in: bool,
         c: &dunbrec_core::Component,
         models: &dunbrec_core::ModelLibrary,
         color: Color32,
@@ -1098,6 +1136,7 @@ impl Painter<'_> {
                 Some(m) => symbols::symbol_styled(&c.kind, m.params.contains_key("BV")),
                 None => symbols::symbol(&c.kind),
             },
+            ComponentKind::Relay { form, .. } => symbols::relay(*form, pulled_in),
             _ => symbols::symbol(&c.kind),
         };
         let stroke = Stroke::new(self.stroke_width(), color);
@@ -1468,7 +1507,7 @@ impl Canvas {
                 if response.clicked()
                     && let Some(at) = snapped
                 {
-                    self.place(doc, kind.clone(), at, rotation, mirrored);
+                    self.place(doc, kind, at, rotation, mirrored);
                 }
                 if response.clicked_by(PointerButton::Secondary) {
                     self.cancel();
@@ -1632,7 +1671,12 @@ impl Canvas {
             if let Some((colour, _)) = c.kind.led_segments() {
                 p.display_light(c, leds::light(colour), currents);
             }
+            let pulled_in = lights.relays.contains(&c.id);
+            if pulled_in {
+                p.coil_light(c);
+            }
             p.component(
+                pulled_in,
                 c,
                 &s.models,
                 color,
@@ -1713,6 +1757,22 @@ impl Canvas {
             painter.galley(at, galley, colors.annotation_fg);
         }
 
+        // What reaches each earphone: how strong the audio is, and its pitch.
+        for c in &s.components {
+            if let Some(heard) = lights.earphones.get(&c.id) {
+                let centre = p.screen(symbols::to_schematic(c, pos2(0.0, 0.0)));
+                let drop = symbols::bounds(c).bottom() - c.position.y as f32 + 0.3;
+                let below = centre + vec2(-self.camera.scale, self.camera.scale * drop);
+                painter.text(
+                    below,
+                    Align2::LEFT_TOP,
+                    earphones::describe(heard),
+                    FontId::proportional(14.0),
+                    colors.text,
+                );
+            }
+        }
+
         // The sound each speaker is making, and the power reaching it.
         for c in &s.components {
             if let Some(&power) = lights.speakers.get(&c.id)
@@ -1778,7 +1838,7 @@ impl Canvas {
                         rotation: *rotation,
                         mirrored: *mirrored,
                     };
-                    p.component(&ghost, &doc.schematic().models, colors.ghost, None);
+                    p.component(false, &ghost, &doc.schematic().models, colors.ghost, None);
                 }
             }
             Tool::Wire => {
@@ -1820,7 +1880,7 @@ impl Canvas {
                 rotation: Rotation::R0,
                 mirrored: false,
             };
-            p.component(&ghost, &doc.schematic().models, colors.ghost, None);
+            p.component(false, &ghost, &doc.schematic().models, colors.ghost, None);
         }
         for m in markers {
             let at = p.screen(to_pos(m.at));
@@ -2474,7 +2534,15 @@ mod tests {
         let mut s = Schematic::new();
         let ids: Vec<_> = palette()
             .iter()
-            .filter(|e| e.group == "Switches")
+            .filter(|e| e.group == "Switches and relays")
+            // A relay's coil moves it and a CD4066's control pins move it,
+            // not a double click.
+            .filter(|e| {
+                !matches!(
+                    (e.make)(),
+                    ComponentKind::Relay { .. } | ComponentKind::Cd4066 { .. }
+                )
+            })
             .map(|e| s.add_component((e.make)(), Point::new(0, 0)))
             .collect();
         assert_eq!(ids.len(), 6);

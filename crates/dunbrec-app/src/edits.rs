@@ -101,6 +101,15 @@ fn change(name: &str, old: f64, new: f64, unit: &str) -> String {
     )
 }
 
+/// A relay's coil voltage, one of those sold ("12" or "12V").
+pub fn coil_voltage(value: &str) -> Result<f64, String> {
+    let number = value.strip_suffix(['v', 'V']).unwrap_or(value);
+    parse_eng(number)
+        .ok()
+        .filter(|v| dunbrec_core::RELAY_COILS.iter().any(|c| c.0 == *v))
+        .ok_or_else(|| "a relay's coil is for 5, 12 or 24 volts.".to_string())
+}
+
 /// Work out what `line` would do, or why it cannot be done.
 pub fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String> {
     let component = s
@@ -168,6 +177,41 @@ pub fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String> {
             };
             let old = std::mem::replace(ratio, new);
             format!("{name}: {} → {}", format_ratio(old), format_ratio(new))
+        }
+        (
+            &mut K::Relay {
+                form,
+                coil_voltage: old,
+                ..
+            },
+            false,
+        ) => {
+            let new = coil_voltage(&line.value).map_err(|e| format!("{name}: {e}"))?;
+            // Another coil, with all its values.
+            kind = K::relay(form, new);
+            change(&name, old, new, "V")
+        }
+        (
+            K::VariableCapacitor {
+                minimum,
+                maximum,
+                setting,
+            },
+            false,
+        ) => {
+            // The knob is turned to give the capacitance asked for.
+            let (least, most, new) = (*minimum, *maximum, positive()?);
+            // A hair over either end is that end.
+            if !(least * 0.999..=most * 1.001).contains(&new) || most <= least {
+                return Err(format!(
+                    "{name} goes from {} to {}.",
+                    format_value(least, "F"),
+                    format_value(most, "F")
+                ));
+            }
+            let old = least + (most - least) * *setting;
+            *setting = ((new - least) / (most - least)).clamp(0.0, 1.0);
+            change(&name, old, new, "F")
         }
         (K::Potentiometer { resistance, .. }, false) => {
             let (old, new) = (*resistance, positive()?);
@@ -343,7 +387,7 @@ pub fn apply(doc: &mut Document, edit: &Edit) -> Result<String, String> {
             check_file(doc.schematic(), name)?;
             doc.edit(|s| {
                 if let Some(f) = s.sources.get_mut(name) {
-                    f.text = text.clone();
+                    f.text.clone_from(text);
                 }
             });
             Ok(format!("Replaced {name}."))
@@ -398,6 +442,38 @@ mod tests {
             .unwrap()
             .designator
             .clone()
+    }
+
+    #[test]
+    fn a_variable_capacitor_is_turned_to_a_capacitance() {
+        let mut s = Schematic::new();
+        s.add_component(K::variable_capacitor(), Point::new(0, 0));
+        let line = |value: &str| SetLine {
+            part: "C1".into(),
+            wiper: false,
+            value: value.into(),
+        };
+        let planned = plan_set(&s, &line("120p")).unwrap();
+        let farads = planned.kind.variable_capacitance().unwrap();
+        assert!((farads - 120e-12).abs() < 1e-18, "{farads}");
+        let refused = plan_set(&s, &line("1n")).unwrap_err();
+        assert!(refused.contains("15 pF to 365 pF"), "{refused}");
+    }
+
+    #[test]
+    fn a_relay_is_given_another_coil() {
+        use dunbrec_core::RelayForm;
+        let mut s = Schematic::new();
+        s.add_component(K::relay(RelayForm::Dpdt, 5.0), Point::new(0, 0));
+        let line = |value: &str| SetLine {
+            part: "K1".into(),
+            wiper: false,
+            value: value.into(),
+        };
+        let planned = plan_set(&s, &line("24V")).unwrap();
+        assert_eq!(planned.kind, K::relay(RelayForm::Dpdt, 24.0));
+        assert_eq!(planned.summary, "K1: 5 V → 24 V");
+        assert!(plan_set(&s, &line("9")).is_err());
     }
 
     #[test]

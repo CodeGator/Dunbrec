@@ -6,38 +6,63 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-11-29)
+## Status (2026-12-01)
 
-- **0.7.0** is released and published; the user tested its installer. **0.8.0** is on branch
-  `0.8.0`.
-- **Done in 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
+- **0.8.0** is released and published. **0.9.0** is on branch `0.9.0`.
+- Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
+  development notes). Not yet tried with a request from an outside fork.
+- **In 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
   LM386 audio amplifier, a speaker (silent: it shows the power reaching it), an LM386 speaker
   example, and a window for choosing examples by category. Then the 7805 and LM317 regulators
   and an electret microphone, with examples "Microphone preamplifier" and "Regulated power
   supply". Then Help > Check for updates, and the About box: a Contributors tab (from
   `CONTRIBUTORS.md`, as in Adua) and shorter text. The app icon beside the title on the
   Projects screen. A user guide (also on F1), and the Help menu reordered.
-- **Next:** not chosen.
+- **In 0.9.0, not yet tried by the user:** SPDT and DPDT relays (5, 12 or 24 V coil) and the
+  example "Relay driver". The 12 and 24 V coil resistances, the inductances and the switching
+  times were not checked against a maker's data sheet.
+- **In 0.9.0, not yet tried by the user:** radio parts: an antenna with AM stations, a
+  variable capacitor, a crystal earphone, the 1N34A diode, wire resistance for inductors and the
+  example "Crystal radio" (new example category Radio).
+- **In 0.9.0, not yet reported as tried by the user:** the palette's groups rearranged, search
+  by other names and uses, the junction moved to Tools, and only the first two groups open at
+  first.
+- **In 0.9.0, not yet tried by the user:** File > Parts list…, with printing through the web
+  browser. Not tried on a real printer.
+- **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
+  this file and commit messages). The user asked for the fixes to be made for them: most are
+  done, the larger reorganisations are not, and nothing of it is released. The report records
+  the state of each item.
+- The new `Dependencies` job in the check workflow has not run on GitHub.
 - **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
   to work for them: not the centre-tapped one, editing or importing.
-- 706 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 789 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–19
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–21
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
 
 - Work branches are named after the version and merged into `main`.
-- To release: merge into `main` and push `main:release`; the workflow drafts the GitHub release.
-  Publish only when asked, after checking assets and checksums (`gh release edit v<version>
-  --draft=false --latest`). Then branch the next version from `main`, with the version bumped.
+- "Release to GitHub", asked by the user, means all of these, without stopping to ask between
+  them: merge into `main` and push `main:release`; wait for the workflow to draft the release;
+  check its assets and checksums; publish it (`gh release edit v<version> --draft=false
+  --latest`); branch the next version (next minor number unless told otherwise) from `main`, bump
+  the version, update this file and push the branch; move open pull requests to it
+  (`gh pr edit <number> --base <version>`); then delete the old version branch, here and on
+  GitHub. Stop and say so if a check fails.
+- Delete it only if no open pull request targets it and all its commits are in `main`. GitHub's
+  rule "No force push or deletion" blocks this for everyone: add that one branch to the rule's
+  exclusions, delete it, and remove the exclusion again, even if deleting failed.
+- Pushing to `main`, `release` or a version branch uses the admin bypass of GitHub's rules, which
+  Git reports; that is expected. A published release and its tag can't be changed.
 
 ## Decisions (agreed with the user)
 
@@ -49,7 +74,10 @@ cargo fmt --all
   file, the release workflow, was rewritten in 0.7.0; older commits and tags still hold it.
 - Explain technical options in plain terms, recommend one, and get agreement before planning it.
 - No roadmap document: what is open is listed here. If one is wanted, it gets its own file.
-- Feedback comes through GitHub Issues; no code contributions or pull requests are taken for now.
+- Feedback comes through GitHub Issues. Pull requests are taken, against the current version
+  branch, under GPL-3.0-only: no sign-off or contributor agreement. Contributors get no write
+  access.
+- Never build, run or open in an editor an outside pull request's code before reading it.
 - The README stays a summary with screenshots. The user guide is in the app (Help > User guide,
   `guide.rs`): change it along with what it describes.
 - Don't search the user's personal folders, or drive their mouse or keyboard, without asking.
@@ -65,6 +93,11 @@ cargo fmt --all
 - Updates are checked for only from Help > Check for updates, never at startup. It opens the
   release's download page; Dunbrec downloads and installs nothing.
 - Examples are chosen in a large window, categories on the left, not from a submenu.
+- People mustn't have to hunt for parts: palette groups say what a part is, never what circuit it
+  is for (examples may be grouped that way); each part is listed once, and other names and uses
+  are search words.
+- The parts list prints through the web browser, has one line per value, and lists sources and
+  other simulation-only items apart. No CSV file unless asked.
 - The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and
   Help live and the other headings greyed; add no buttons to that screen for what a menu does.
 - Instruments never dock. Popped-out window positions are not remembered, on purpose.
@@ -98,6 +131,14 @@ cargo fmt --all
 **Parts**
 
 - Transformers are two coupled coils: no saturating core, no ideal version.
+- Radio: the user wants to build radio circuits. The first set (above) was agreed. Proposed,
+  not agreed: a quartz crystal, a JFET, a tapped coil, a spectrum view and oscilloscope settings
+  faster than 1 µs a division; later a mixer chip. FM broadcast frequencies are left out. Test
+  that a crystal oscillator starts and is on frequency before promising it.
+- The antenna makes up its stations; its other end is ground.
+- Relays are electrically real (coil resistance, inductance, pull-in, drop-out, switching
+  times), with SPDT or DPDT contacts. Left out: bounce, sound, latching, solid-state and
+  AC-coil relays. SPICE export writes the contacts at rest.
 - Dual op-amps are placed one triangle per amplifier: no 8-pin package, no linked U1A/U1B.
 - Noise and distortion are not analysed.
 - The microphone is an electret that hears a sine wave. No live input, no sound files.
@@ -137,9 +178,13 @@ cargo fmt --all
     thread. Moving them off it is a redesign: only if sluggishness shows, and agreed first.
 11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
     as "singular", as transformers did before they were guarded (see the development notes).
+    A relay's coil with its diode is guarded and tested.
 12. **Our own SPICE export with a chip model can't be imported back:** the importer wants a
     `.subckt` before its use, and the export writes it after.
-13. **Properties descriptions cut off** in a narrow panel for the 555, CD4066, displays and other
+13. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
+    one end of the jump may end the run as "timestep too small" (see Relays in the
+    development notes).
+14. **Properties descriptions cut off** in a narrow panel for the 555, CD4066, displays and other
     older parts; the speaker, LM386 and op-amps use `help_row`, which wraps.
 
 ## Offered, not agreed (ask first)

@@ -20,8 +20,8 @@
 //!   are wired up by the circuit builder through the digital engine.
 
 use dunbrec_core::{
-    ChipCircuit, ComponentId, ComponentKind, DeviceModel, Element, ModelKind, ModelLibrary, NodeId,
-    Polarity, SPEAKER_COIL, Waveform,
+    ChipCircuit, ComponentId, ComponentKind, DeviceModel, EARPHONE_LEAK, Element, ModelKind,
+    ModelLibrary, NodeId, Polarity, SPEAKER_COIL, Waveform,
 };
 
 use crate::ac::{AcContext, AcStamper};
@@ -370,10 +370,25 @@ pub fn speaker(impedance: f64) -> MacroModel {
     let inductance = ComponentKind::Inductor {
         inductance: impedance * SPEAKER_COIL,
         initial_current: None,
+        resistance: 0.0,
     };
     e.add("L", inductance, &["coil", "-"]);
     MacroModel {
         ports: &["+", "-"],
+        elements: e.0,
+        models: ModelLibrary::new(),
+        lamps: 0,
+        through: Some(0),
+    }
+}
+
+/// A crystal earphone: its capacitance, with a very high resistance across it.
+pub fn earphone(capacitance: f64) -> MacroModel {
+    let mut e = Elements(Vec::new());
+    e.c("C", "1", "2", capacitance);
+    e.r("R", "1", "2", EARPHONE_LEAK);
+    MacroModel {
+        ports: &["1", "2"],
         elements: e.0,
         models: ModelLibrary::new(),
         lamps: 0,

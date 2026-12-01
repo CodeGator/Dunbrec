@@ -16,7 +16,9 @@
 //! Mixed-signal chips use the same machinery with two generalisations: an
 //! input may compare two voltages (a comparator, see [`InputSense`]), and an
 //! output may open and close a resistive path instead of driving a level
-//! ([`SwitchDriver`]). The 555 timer is built this way.
+//! ([`SwitchDriver`]). The 555 timer is built this way, and so is a relay,
+//! which differs in being mechanical: it holds its position between its two
+//! thresholds, and a pulse too short to move its contacts does nothing.
 
 use std::cell::Cell;
 use std::cmp::{Ordering, Reverse};
@@ -93,6 +95,19 @@ impl InputSense {
             n,
             rise: 0.5 * hysteresis,
             fall: -0.5 * hysteresis,
+        }
+    }
+
+    /// Level of an input that keeps what it was between its thresholds,
+    /// starting low (a relay's coil: it stays as it is).
+    fn held(&self, voltage: &impl Fn(NodeId) -> f64, was: Logic) -> Logic {
+        let v = voltage(self.p) - voltage(self.n);
+        if v >= self.rise {
+            Logic::High
+        } else if v <= self.fall || was != Logic::High {
+            Logic::Low
+        } else {
+            Logic::High
         }
     }
 
@@ -434,6 +449,9 @@ struct Part {
     outputs: Vec<Logic>,
     /// Last value scheduled for each output (avoids duplicate events).
     scheduled: Vec<Logic>,
+    /// The sequence number of the latest event of each output: an earlier
+    /// one of a mechanical part is overtaken by it.
+    latest: Vec<u64>,
     /// Flip-flop Q or counter value.
     state: u32,
     flop: Logic,
@@ -443,8 +461,39 @@ struct Part {
 }
 
 impl Part {
+    fn is_relay(&self) -> bool {
+        matches!(self.spec.kind, ComponentKind::Relay { .. })
+    }
+
+    /// A relay's coil has the current to pull it in, one way round or the
+    /// other.
+    fn pulled_in(&self) -> bool {
+        self.inputs.contains(&Logic::High)
+    }
+
+    /// What input `k` reads from a steady voltage.
+    fn read(&self, k: usize, voltage: &impl Fn(NodeId) -> f64) -> Logic {
+        let sense = self.spec.inputs[k];
+        if self.is_relay() {
+            sense.held(voltage, self.inputs[k])
+        } else {
+            sense.level(voltage)
+        }
+    }
+
     fn delay(&self) -> f64 {
         match self.spec.kind {
+            ComponentKind::Relay {
+                operate_time,
+                release_time,
+                ..
+            } => {
+                if self.pulled_in() {
+                    operate_time
+                } else {
+                    release_time
+                }
+            }
             ComponentKind::Gate { delay, .. }
             | ComponentKind::Inverter { delay }
             | ComponentKind::DFlipFlop { delay }
@@ -470,6 +519,11 @@ impl Part {
             ComponentKind::Timer555 => vec![self.flop, self.flop.invert(), self.flop.invert()],
             // Each switch follows its control input.
             ComponentKind::Cd4066 { .. } => self.inputs.clone(),
+            // One output for each contact, high when it is closed.
+            ComponentKind::Relay { form, .. } => form
+                .contacts()
+                .map(|(_, _, when)| Logic::from_bool(self.pulled_in() == when))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -572,6 +626,7 @@ impl DigitalSystem {
                     inputs: vec![Logic::X; spec.inputs.len()],
                     outputs: vec![Logic::X; n_out],
                     scheduled: vec![Logic::X; n_out],
+                    latest: vec![0; n_out],
                     state: 0,
                     flop: Logic::Low,
                     clock_high: false,
@@ -629,6 +684,8 @@ impl DigitalSystem {
         for (out, value) in desired.into_iter().enumerate() {
             if self.parts[p].scheduled[out] != value {
                 self.parts[p].scheduled[out] = value;
+                // `push` numbers the event one past the present count.
+                self.parts[p].latest[out] = self.seq + 1;
                 self.push(
                     at,
                     EventKind::Output {
@@ -654,8 +711,9 @@ impl DigitalSystem {
                 (1.0 - duty) * period
             };
             let generation = self.parts[p].clock_generation;
+            // An event must move time on, or `advance` would never leave it.
             self.push(
-                time + wait,
+                (time + wait).max(time.next_up()),
                 EventKind::ClockToggle {
                     part: p,
                     generation,
@@ -669,7 +727,7 @@ impl DigitalSystem {
     pub fn sync_inputs(&mut self, voltage: impl Fn(NodeId) -> f64) {
         for part in &mut self.parts {
             for k in 0..part.inputs.len() {
-                part.inputs[k] = part.spec.inputs[k].level(&voltage);
+                part.inputs[k] = part.read(k, &voltage);
             }
         }
     }
@@ -708,6 +766,11 @@ impl DigitalSystem {
             match e.kind {
                 EventKind::Output { part, out, value } => {
                     let pt = &mut self.parts[part];
+                    // A relay's armature turns back if the coil changes
+                    // again before the contacts have got there.
+                    if pt.is_relay() && pt.latest[out] != e.seq {
+                        continue;
+                    }
                     if pt.outputs[out] != value {
                         pt.outputs[out] = value;
                         changes.push((pt.spec.drivers[out], value));
@@ -754,13 +817,13 @@ impl DigitalSystem {
                     })
                     .flatten();
                 // No clock edges at the operating point: set levels only.
-                self.parts[p].inputs[k] = driven.unwrap_or_else(|| sense.level(&voltage));
+                self.parts[p].inputs[k] = driven.unwrap_or_else(|| self.parts[p].read(k, &voltage));
             }
             self.parts[p].update_latch();
             let outs = self.parts[p].evaluate();
             if outs != self.parts[p].outputs {
                 changed = true;
-                self.parts[p].outputs = outs.clone();
+                self.parts[p].outputs.clone_from(&outs);
                 self.parts[p].scheduled = outs;
             }
         }
@@ -797,6 +860,22 @@ impl DigitalSystem {
     pub fn part_kind(&self, element: usize) -> Option<&ComponentKind> {
         self.part_of_element(element)
             .map(|p| &self.parts[p].spec.kind)
+    }
+
+    /// Each relay's netlist element, and whether its contacts have moved
+    /// over.
+    pub fn relays(&self) -> Vec<(usize, bool)> {
+        self.parts
+            .iter()
+            .filter_map(|p| {
+                let ComponentKind::Relay { form, .. } = p.spec.kind else {
+                    return None;
+                };
+                // The contact that closes when it pulls in says where it is.
+                let (_, over) = form.contacts().zip(&p.outputs).find(|(c, _)| c.2)?;
+                Some((p.spec.element, *over == Logic::High))
+            })
+            .collect()
     }
 
     /// Present output levels of the part for netlist element `element`.

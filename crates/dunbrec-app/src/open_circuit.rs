@@ -9,6 +9,7 @@
 //! The caches are keyed on [`Document::generation`], which is unique across
 //! documents, so one can never be mistaken for another circuit's.
 
+use dunbrec_core::files::{self, MOST_SOURCE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -103,7 +104,7 @@ pub struct DcTable {
 /// What the file at `path` holds: `None` if there is none, `Some(None)` if
 /// it cannot be read as text.
 fn on_disk(path: &Path) -> Option<Option<String>> {
-    match std::fs::read(path) {
+    match files::read(path, MOST_SOURCE) {
         Ok(bytes) => Some(String::from_utf8(bytes).ok()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => Some(None),
@@ -634,7 +635,7 @@ impl OpenCircuit {
             if let Some(c) = s.component_mut(chip)
                 && let ComponentKind::Mcu { firmware, .. } = &mut c.kind
             {
-                *firmware = name.clone();
+                firmware.clone_from(&name);
             }
         });
         self.show_source(&name);
@@ -684,7 +685,7 @@ impl OpenCircuit {
                 if let Some(c) = s.component_mut(id)
                     && let ComponentKind::Mcu { firmware, .. } = &mut c.kind
                 {
-                    *firmware = name.clone();
+                    firmware.clone_from(&name);
                 }
             }
             self.unwritten.insert(name);
@@ -740,7 +741,7 @@ impl OpenCircuit {
                 if let ComponentKind::Mcu { firmware, .. } = &mut c.kind
                     && *firmware == old
                 {
-                    *firmware = new.clone();
+                    firmware.clone_from(&new);
                 }
             }
             // The old name stays here too: undo can bring it back.

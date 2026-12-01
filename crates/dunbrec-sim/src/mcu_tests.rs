@@ -521,7 +521,7 @@ fn a_missing_source_file_or_a_cpp_sketch_is_explained() {
 
 #[test]
 fn an_arduino_sketch_built_by_the_real_toolchain_blinks_the_led_in_the_circuit() {
-    let Some(cli) = dunbrec_mcu::arduino::find_cli(None) else {
+    let Some(cli) = dunbrec_mcu::arduino::find_cli() else {
         eprintln!("arduino-cli not installed: skipped");
         return;
     };
@@ -553,7 +553,7 @@ fn an_arduino_sketch_built_by_the_real_toolchain_blinks_the_led_in_the_circuit()
 /// Build `sketch` with the real toolchain and remember the image, so a
 /// circuit can run it as source file `main`. False if there is no tool.
 fn build_real_sketch(sketch: &str) -> bool {
-    let Some(cli) = dunbrec_mcu::arduino::find_cli(None) else {
+    let Some(cli) = dunbrec_mcu::arduino::find_cli() else {
         eprintln!("arduino-cli not installed: skipped");
         return false;
     };

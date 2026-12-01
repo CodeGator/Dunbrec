@@ -99,6 +99,7 @@ fn rlc_bandpass_peaks_at_resonance() {
             K::Inductor {
                 inductance: 1e-3,
                 initial_current: None,
+                resistance: 0.0,
             },
             &["in", "a"],
         )

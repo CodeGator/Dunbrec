@@ -1,7 +1,8 @@
 //! Example schematics, opened from the File menu.
 
 use dunbrec_core::{
-    ComponentId, ComponentKind as K, Point, Polarity, Rotation, Schematic, Waveform,
+    ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColour, Point, Polarity, RelayForm,
+    Rotation, Schematic, Waveform,
 };
 
 use crate::library::{
@@ -18,17 +19,19 @@ pub enum Category {
     Timers,
     Digital,
     Microcontrollers,
+    Radio,
 }
 
 impl Category {
     /// In the order they are listed.
-    pub const ALL: [Category; 6] = [
+    pub const ALL: [Category; 7] = [
         Category::Basics,
         Category::Power,
         Category::Amplifiers,
         Category::Timers,
         Category::Digital,
         Category::Microcontrollers,
+        Category::Radio,
     ];
 
     pub fn name(self) -> &'static str {
@@ -39,6 +42,7 @@ impl Category {
             Category::Timers => "Timers and switches",
             Category::Digital => "Digital logic",
             Category::Microcontrollers => "Microcontrollers",
+            Category::Radio => "Radio",
         }
     }
 }
@@ -167,6 +171,20 @@ pub fn examples() -> &'static [Example] {
             about: "Mains to a steady 5 V: transformer, bridge and 7805",
             build: regulated_supply,
         },
+        Example {
+            name: "Relay driver",
+            category: Category::Timers,
+            about: "A transistor works a relay that changes over two LEDs: run it, then \
+                    double-click the switch",
+            build: relay_driver,
+        },
+        Example {
+            name: "Crystal radio",
+            category: Category::Radio,
+            about: "An antenna, a tuned circuit and a germanium diode: run it, and turn \
+                    the variable capacitor to find the stations",
+            build: crystal_radio,
+        },
     ]
 }
 
@@ -224,6 +242,121 @@ pub fn opamp_inverting() -> Schematic {
     supply(&mut s, 19, 15.0, true, "-15V");
     s.add_label("VIN", Point::new(-10, -1));
     s.add_label("VOUT", Point::new(4, 0));
+    s
+}
+
+/// A medium wave crystal radio. The antenna feeds a coil and variable
+/// capacitor through 30 pF; a 1N34A detects, into 47 kΩ and a crystal
+/// earphone. The capacitor at 0.30 is tuned to the 850 kHz station (a 500 Hz
+/// tone); 0.07 finds 1200 kHz (800 Hz) and 0.70 finds 600 kHz (300 Hz).
+/// Scope TANK and AUDIO.
+pub fn crystal_radio() -> Schematic {
+    let mut s = Schematic::new();
+    // The antenna's pin is at (-18,-4).
+    place(&mut s, K::antenna(), -18, -6, Rotation::R0);
+    place(&mut s, c(30e-12), -9, -4, Rotation::R0); // (-11,-4) (-7,-4)
+    wire(&mut s, &[(-18, -4), (-11, -4)]);
+    // The tuned circuit: coil and variable capacitor from the top rail to
+    // ground.
+    let coil = K::Inductor {
+        inductance: 240e-6,
+        initial_current: None,
+        resistance: 5.0,
+    };
+    place(&mut s, coil, -4, 0, Rotation::R90); // (-4,-2) (-4,2)
+    let mut tuner = K::variable_capacitor();
+    if let K::VariableCapacitor { setting, .. } = &mut tuner {
+        *setting = 0.3;
+    }
+    place(&mut s, tuner, 2, 0, Rotation::R90); // (2,-2) (2,2)
+    wire(&mut s, &[(-7, -4), (6, -4)]);
+    for x in [-4, 2] {
+        wire(&mut s, &[(x, -4), (x, -2)]);
+        wire(&mut s, &[(x, 2), (x, 4)]);
+    }
+    // The detector, and what it feeds.
+    let diode = K::Diode {
+        model: "1N34A".into(),
+    };
+    place(&mut s, diode, 8, -4, Rotation::R0); // (6,-4) (10,-4)
+    place(&mut s, r(47e3), 13, 0, Rotation::R90); // (13,-2) (13,2)
+    let earphone = K::Earphone {
+        capacitance: EARPHONE_CAPACITANCE,
+    };
+    place(&mut s, earphone, 21, -1, Rotation::R0); // (18,-2) (18,0)
+    wire(&mut s, &[(10, -4), (18, -4), (18, -2)]);
+    wire(&mut s, &[(13, -4), (13, -2)]);
+    wire(&mut s, &[(13, 2), (13, 4)]);
+    wire(&mut s, &[(18, 0), (18, 4)]);
+    // One ground rail under it all.
+    wire(&mut s, &[(-4, 4), (18, 4)]);
+    place(&mut s, K::Ground, 7, 4, Rotation::R0);
+    s.add_label("ANT", Point::new(-15, -4));
+    s.add_label("TANK", Point::new(-2, -4));
+    s.add_label("AUDIO", Point::new(15, -4));
+    s
+}
+
+/// A switch turns on a 2N3904, which draws 70 mA through the coil of a 5 V
+/// relay. At rest the relay's contact lights the green LED from a 12 V supply
+/// of its own; pulled in, the red one. The diode across the coil takes the
+/// spike when the transistor lets go: delete it, and scope COIL, to see why.
+pub fn relay_driver() -> Schematic {
+    let mut s = Schematic::new();
+    // A1 (-3,-3), A2 (-3,3), COM (2,3), NC (0,-3), NO (4,-3).
+    place(&mut s, K::relay(RelayForm::Spdt, 5.0), 0, 0, Rotation::R0);
+    wire(&mut s, &[(-3, -3), (-3, -6)]);
+    s.add_label("+5V", Point::new(-3, -6));
+    // The diode: K (-12,-2), A (-12,2).
+    let diode = K::Diode {
+        model: "1N4148".into(),
+    };
+    place(&mut s, diode, -12, 0, Rotation::R270);
+    wire(&mut s, &[(-12, -2), (-12, -4), (-3, -4)]);
+    wire(&mut s, &[(-12, 2), (-12, 4), (-3, 4)]);
+    // The transistor: C (-3,8), B (-7,10), E (-3,12).
+    let npn = K::Bjt {
+        polarity: Polarity::N,
+        model: "2N3904".into(),
+    };
+    place(&mut s, npn, -5, 10, Rotation::R0);
+    wire(&mut s, &[(-3, 3), (-3, 8)]);
+    place(&mut s, K::Ground, -3, 14, Rotation::R0);
+    wire(&mut s, &[(-3, 12), (-3, 14)]);
+    // Its base: 1 kΩ from the switch, and 10 kΩ to ground to hold it off.
+    place(&mut s, r(1e3), -13, 10, Rotation::R0); // (-15,10) (-11,10)
+    wire(&mut s, &[(-11, 10), (-7, 10)]);
+    place(&mut s, r(10e3), -9, 13, Rotation::R90); // (-9,11) (-9,15)
+    wire(&mut s, &[(-9, 10), (-9, 11)]);
+    place(&mut s, K::Ground, -9, 16, Rotation::R0);
+    wire(&mut s, &[(-9, 15), (-9, 16)]);
+    let switch = K::Switch {
+        closed: false,
+        r_on: SWITCH_R_ON,
+        r_off: SWITCH_R_OFF,
+        momentary: false,
+    };
+    place(&mut s, switch, -19, 10, Rotation::R0); // (-21,10) (-17,10)
+    wire(&mut s, &[(-17, 10), (-15, 10)]);
+    wire(&mut s, &[(-21, 10), (-22, 10), (-22, 8)]);
+    s.add_label("+5V", Point::new(-22, 8));
+    // The contacts, on a supply of their own.
+    wire(&mut s, &[(2, 3), (2, 6)]);
+    s.add_label("+12V", Point::new(2, 6));
+    for (from, y, colour) in [(0, -10, LedColour::Green), (4, -5, LedColour::Red)] {
+        wire(&mut s, &[(from, -3), (from, y), (8, y)]);
+        place(&mut s, r(1e3), 10, y, Rotation::R0); // (8,y) (12,y)
+        place(&mut s, K::Led { colour }, 16, y, Rotation::R0); // (14,y) (18,y)
+        wire(&mut s, &[(12, y), (14, y)]);
+        wire(&mut s, &[(18, y), (20, y), (20, y + 1)]);
+        place(&mut s, K::Ground, 20, y + 1, Rotation::R0);
+    }
+    supply(&mut s, -26, 5.0, false, "+5V");
+    supply(&mut s, 25, 12.0, false, "+12V");
+    s.add_label("IN", Point::new(-16, 10));
+    s.add_label("COIL", Point::new(-3, 6));
+    s.add_label("NC", Point::new(2, -10));
+    s.add_label("NO", Point::new(6, -5));
     s
 }
 
@@ -1063,6 +1196,8 @@ mod tests {
     fn examples_are_clean_and_simulate() {
         for ex in examples() {
             let s = (ex.build)();
+            // As anything loaded from a file must be.
+            assert!(s.check().is_ok(), "{}", ex.name);
             let netlist = build_netlist(&s);
             assert!(
                 netlist.diagnostics.is_empty(),
@@ -1087,6 +1222,20 @@ mod tests {
                 "555 LED blinker" => continue,
                 "555 one-shot" => {
                     assert!(!high("OUT"), "waits for a trigger");
+                    continue;
+                }
+                // Stations are silent at the operating point.
+                "Crystal radio" => {
+                    assert!(op.voltage_by_name("AUDIO").unwrap().abs() < 1e-3);
+                    continue;
+                }
+                // At rest the green LED is fed and the red one is not.
+                "Relay driver" => {
+                    let at = |net: &str| op.voltage_by_name(net).unwrap();
+                    assert!(at("NC") > 11.9, "{}", at("NC"));
+                    // Only the open contact's leakage: too little to light it.
+                    assert!(at("NO") < 2.0, "{}", at("NO"));
+                    assert!((at("COIL") - 5.0).abs() < 0.1, "{}", at("COIL"));
                     continue;
                 }
                 // Gate low at the operating point: nothing gets through.
@@ -1155,6 +1304,68 @@ mod tests {
                 .iter()
                 .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)))
         })
+    }
+
+    #[test]
+    fn the_relay_example_changes_over_and_its_diode_takes_the_spike() {
+        use dunbrec_sim::{Transient, TransientOptions};
+        let s = relay_driver();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        let mut sim = Transient::new(circuit, TransientOptions::free_running(100e-6)).unwrap();
+        let switch = netlist
+            .elements
+            .iter()
+            .position(|e| matches!(e.kind, K::Switch { .. }))
+            .unwrap();
+        let node = |name: &str| netlist.node_by_name(name).unwrap().0;
+        let mut highest: f64 = 0.0;
+        // Closed for 30 ms, then open again.
+        for (closed, until) in [(true, 30e-3), (false, 60e-3)] {
+            let mut element = netlist.elements[switch].clone();
+            if let K::Switch { closed: c, .. } = &mut element.kind {
+                *c = closed;
+            }
+            assert!(sim.update_element(switch, &element, &s.models).unwrap());
+            while sim.time() < until {
+                let sample = sim.step().unwrap().unwrap().sample;
+                highest = highest.max(sample.voltages[node("COIL")]);
+            }
+            let sample = sim.sample();
+            assert_eq!(sample.relays[0].1, closed);
+            assert_eq!(sample.voltages[node("NO")] > 11.9, closed);
+            assert_eq!(sample.voltages[node("NC")] > 11.9, !closed);
+        }
+        assert!((5.4..6.2).contains(&highest), "{highest}");
+    }
+
+    #[test]
+    fn the_crystal_radio_tunes_each_of_its_stations() {
+        use crate::earphones::EarMeter;
+        use dunbrec_sim::{Transient, TransientOptions};
+        let radio = crystal_radio();
+        // Where the knob is, and the tone heard there.
+        for (turned, tone) in [(0.30, 500.0), (0.07, 800.0), (0.70, 300.0)] {
+            let mut s = radio.clone();
+            for part in &mut s.components {
+                if let K::VariableCapacitor { setting, .. } = &mut part.kind {
+                    *setting = turned;
+                }
+            }
+            let netlist = build_netlist(&s);
+            let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+            let options = TransientOptions::free_running(4e-6);
+            let mut sim = Transient::new(circuit, options).unwrap();
+            let mut meter = EarMeter::new(&netlist);
+            while sim.time() < 13e-3 {
+                let sample = sim.step().unwrap().unwrap().sample;
+                meter.add(&sample);
+            }
+            let heard = meter.heard().into_values().next().unwrap();
+            let pitch = heard.frequency.unwrap();
+            assert!((pitch / tone - 1.0).abs() < 0.08, "{turned}: {heard:?}");
+            assert!(heard.level > 0.08, "{turned}: {heard:?}");
+        }
     }
 
     #[test]

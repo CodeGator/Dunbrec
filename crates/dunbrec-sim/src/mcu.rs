@@ -23,6 +23,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use dunbrec_core::files::{MOST_SOURCE, read_text};
 use dunbrec_core::{ComponentKind, NodeId, SOURCE_PREFIX, SourceFile, SourceLanguage};
 use dunbrec_mcu::{Atmega328p, CpuSnapshot, PIN_COUNT, PinDrive, Stop};
 
@@ -333,7 +334,7 @@ fn find_source<'a>(
     }
     let path = dunbrec_mcu::firmware::resolve(trimmed, base_dir).expect("not a built-in");
     Some(
-        std::fs::read_to_string(&path)
+        read_text(&path, MOST_SOURCE)
             .map(|text| {
                 let file = SourceFile { language, text };
                 (trimmed.to_string(), Cow::Owned(file))

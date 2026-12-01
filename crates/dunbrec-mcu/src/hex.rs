@@ -24,6 +24,12 @@ pub fn parse(text: &str) -> Result<Vec<u8>, String> {
         if body.len() % 2 != 0 || body.len() < 10 {
             return Err(format!("line {line_no}: malformed record"));
         }
+        // Before the text is cut into pairs of bytes: a longer character
+        // would be cut in two. This also refuses a sign, which a number may
+        // otherwise start with.
+        if !body.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!("line {line_no}: not hexadecimal"));
+        }
         let bytes = (0..body.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&body[i..i + 2], 16))
@@ -110,6 +116,14 @@ mod tests {
         let image = parse(text).unwrap();
         assert_eq!(image.len(), 16);
         assert_eq!(&image[..4], &[0x0C, 0x94, 0x34, 0x00]);
+    }
+
+    #[test]
+    fn characters_that_are_no_digits_are_refused() {
+        for text in [":0\u{e9}0000000", ":+10000000F", ":00 0000001FF"] {
+            let error = parse(text).unwrap_err();
+            assert!(error.contains("line 1"), "{text:?}: {error}");
+        }
     }
 
     #[test]

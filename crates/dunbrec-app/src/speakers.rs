@@ -105,6 +105,7 @@ mod tests {
                 voltages: Vec::new(),
                 currents: vec![0.5 * (std::f64::consts::TAU * 1e3 * time).sin()],
                 lamps: Vec::new(),
+                relays: Vec::new(),
             });
         }
         let power = meter.powers()[&id];

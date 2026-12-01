@@ -53,6 +53,13 @@ impl KicadImport {
 
 /// KiCad's grid (50 mil); one Dunbrec grid unit per KiCad grid step.
 const KICAD_GRID_MM: f64 = 1.27;
+/// A kilometre: no drawing reaches so far, and within it positions stay well
+/// inside what Dunbrec can hold.
+const FARTHEST_MM: f64 = 1e6;
+/// The most symbols and wires Dunbrec imports: finding what is joined takes
+/// time that grows with the square of them.
+const MAX_SYMBOLS: usize = 5000;
+const MAX_WIRES: usize = 20_000;
 
 // ------------------------------------------------------------ geometry ---
 
@@ -161,8 +168,12 @@ struct Instance {
     pins: Vec<LibPin>,
 }
 
+/// A position in a file; none if it is too far off to be one of a drawing.
 fn xy(s: &Sexp) -> Option<(f64, f64)> {
-    Some((s.arg_number(0)?, s.arg_number(1)?))
+    let (x, y) = (s.arg_number(0)?, s.arg_number(1)?);
+    // Not a number fails the test too.
+    let near = |v: f64| v.abs() <= FARTHEST_MM;
+    (near(x) && near(y)).then_some((x, y))
 }
 
 fn lib_symbols(root: &Sexp) -> HashMap<String, LibSymbol> {
@@ -332,6 +343,7 @@ fn classify(inst: &Instance) -> Option<(K, &'static [&'static str])> {
                 K::Inductor {
                     inductance: 1e-3,
                     initial_current: None,
+                    resistance: 0.0,
                 },
                 TWO,
             ),
@@ -634,6 +646,14 @@ pub fn import(text: &str) -> Result<KicadImport, KicadError> {
     let root = sexpr::parse(text).map_err(|e| KicadError(e.to_string()))?;
     if root.head() != Some("kicad_sch") {
         return Err(KicadError("not a KiCad schematic (.kicad_sch) file".into()));
+    }
+    if root.children("symbol").take(MAX_SYMBOLS + 1).count() > MAX_SYMBOLS
+        || root.children("wire").take(MAX_WIRES + 1).count() > MAX_WIRES
+    {
+        return Err(KicadError(format!(
+            "the schematic has more than {MAX_SYMBOLS} symbols or {MAX_WIRES} wires, \
+             the most Dunbrec imports"
+        )));
     }
     let mut warnings = Vec::new();
     if root.child("sheet").is_some() {

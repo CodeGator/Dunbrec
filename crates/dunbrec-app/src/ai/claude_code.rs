@@ -12,7 +12,7 @@
 //! invisible character ([`BREAK`]), which is taken out of the reply again.
 
 use std::ffi::{OsStr, OsString};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -32,6 +32,9 @@ const NOT_FOUND: &str = "Claude Code was not found on this computer. Install it,
                          then press Test connection in Settings.";
 const NOT_SIGNED_IN: &str = "Claude Code is not signed in. Run “claude” in a terminal and \
                              type /login.";
+
+/// The longest wait to hear whether Claude Code is signed in.
+const STATUS_LIMIT: Duration = Duration::from_secs(30);
 
 /// Zero-width space.
 const BREAK: char = '\u{200b}';
@@ -87,6 +90,11 @@ impl Sessions {
 
     fn closing(&self) -> bool {
         self.closing.load(Ordering::SeqCst)
+    }
+
+    /// What [`closing`](Self::closing) reads, to hand to a program being run.
+    fn closing_flag(&self) -> &AtomicBool {
+        &self.closing
     }
 
     /// Tell every question to stop, and wait up to `wait` for them to.
@@ -298,13 +306,7 @@ pub(super) fn run(
         // A write that fails shows as Claude Code ending without a reply.
         std::thread::spawn(move || input.write_all(text.as_bytes()));
     }
-    let complaints = child.stderr.take().map(|mut errors| {
-        std::thread::spawn(move || {
-            let mut all = Vec::new();
-            let _ = errors.read_to_end(&mut all);
-            String::from_utf8_lossy(&all).into_owned()
-        })
-    });
+    let complaints = child.stderr.take().map(process::read_all);
     let (line_tx, lines) = channel();
     if let Some(output) = child.stdout.take() {
         std::thread::spawn(move || {
@@ -344,7 +346,11 @@ pub(super) fn run(
             // It ended without saying how it went.
             Err(RecvTimeoutError::Disconnected) => {
                 let _ = child.wait();
-                let said = complaints.and_then(|c| c.join().ok()).unwrap_or_default();
+                // A program it left running could hold the pipe open.
+                let said = complaints
+                    .and_then(|c| c.recv_timeout(Duration::from_secs(2)).ok())
+                    .unwrap_or_default();
+                let said = String::from_utf8_lossy(&said);
                 let said = said.trim();
                 break Err(if said.is_empty() {
                     "Claude Code ended without replying.".to_string()
@@ -355,16 +361,22 @@ pub(super) fn run(
             }
         }
     };
-    // Nothing more is wanted from it; its folder can only go once it has.
-    let _ = child.kill();
-    let _ = child.wait();
+    // Nothing more is wanted from it, or from anything it started; its folder
+    // can only go once they have.
+    if matches!(child.try_wait(), Ok(None)) {
+        process::stop(&mut child);
+    }
     outcome
 }
 
 /// What `claude auth status` says, in a sentence for Settings.
 fn describe_sign_in(text: &str) -> Result<String, String> {
-    let v: Value =
-        serde_json::from_str(text).map_err(|_| "Unexpected reply from Claude Code.".to_string())?;
+    // The answer comes first; anything it complains of may follow it.
+    let v: Value = serde_json::Deserializer::from_str(text)
+        .into_iter()
+        .next()
+        .and_then(Result::ok)
+        .ok_or("Unexpected reply from Claude Code.")?;
     if v.get("loggedIn").and_then(Value::as_bool) != Some(true) {
         return Err(NOT_SIGNED_IN.into());
     }
@@ -385,13 +397,18 @@ fn describe_sign_in(text: &str) -> Result<String, String> {
 pub fn status() -> Result<String, String> {
     let program = find().ok_or(NOT_FOUND)?;
     let folder = WorkFolder::new()?;
-    let output = command(&program, &folder.0)
-        .args(["auth", "status"])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Could not start Claude Code: {e}"))?;
-    // It answers, with a failing exit code, when signed out too.
-    describe_sign_in(&String::from_utf8_lossy(&output.stdout))
+    let mut asking = command(&program, &folder.0);
+    asking.args(["auth", "status"]);
+    // Counted as a session, so that closing the app waits for it to end.
+    let _session = SESSIONS.begin();
+    let (_, printed) = process::run_limited(asking, STATUS_LIMIT, SESSIONS.closing_flag())
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::TimedOut => "Claude Code did not answer.".to_string(),
+            _ => format!("Could not start Claude Code: {e}"),
+        })?;
+    // It answers, with a failing exit code, when signed out too. Anything it
+    // says besides comes after the answer.
+    describe_sign_in(&printed)
 }
 
 #[cfg(test)]
@@ -403,6 +420,13 @@ mod tests {
             role,
             text: text.into(),
         }
+    }
+
+    #[test]
+    fn complaints_after_the_answer_do_not_spoil_it() {
+        let text = "{\"loggedIn\": true, \"authMethod\": \"x\"}\nwarning: something\n";
+        assert!(describe_sign_in(text).unwrap().starts_with("Ready"));
+        assert!(describe_sign_in("nonsense").is_err());
     }
 
     #[test]

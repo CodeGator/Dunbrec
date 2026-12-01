@@ -42,3 +42,6 @@ pub use avr::{
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod robustness_tests;

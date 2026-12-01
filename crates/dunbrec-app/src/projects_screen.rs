@@ -704,7 +704,7 @@ mod tests {
             [Command::ShowFolder(there.clone())]
         );
         let remove = rig.find("×", 0);
-        assert_eq!(rig.click(remove.center()), [Command::Forget(there.clone())]);
+        assert_eq!(rig.click(remove.center()), [Command::Forget(there)]);
         let rename = rig.find("Rename…", 0);
         assert!(rig.click(rename.center()).is_empty());
         assert!(rig.screen.rename.is_some());

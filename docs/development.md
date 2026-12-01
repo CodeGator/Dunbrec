@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–19, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–21, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -39,6 +39,16 @@ cargo fmt --all
 cargo test -p dunbrec-mcu --release speed -- --ignored --nocapture   # emulator speed
 python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ```
+
+## Files from elsewhere
+
+- Circuits, netlists, KiCad schematics, firmware and projects may come from anyone. Read them
+  with `dunbrec_core::files`, which stops at a size limit, and give a loaded circuit to
+  `Schematic::check` before using it.
+- The simulator limits what it is given (`MAX_FREQUENCY`, `MAX_STATIONS`, connections that fit
+  the part); a new reader or part needs its own limits.
+- `robustness_tests.rs` in `dunbrec-io` and `dunbrec-mcu` feed the readers damaged files. Add a
+  new reader to them.
 
 ## The engine
 
@@ -83,8 +93,40 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - KiCad's `Transformer_1P_1S` and `_1P_SS` have no polarity dots: the top ends are taken to be
   in phase.
 
+## Relays
+
+- The coil (`relay.rs`) is the wire's resistance and the inductance in series, with a loss
+  resistance of 100 times the coil's across both (`relay_coil_resistances`): it sets the
+  switch-off spike. Its first step after any abrupt change is kept short (`Device::first_step`),
+  or the spike is stepped over.
+- The contacts are `SwitchDriver`s run by the digital engine, as the 555's switches are. The
+  coil's current is watched as the voltage on the wire's resistance, once each way round.
+- **A watched voltage must not jump.** With the losses across the inductance alone that voltage
+  did, and the scheduler, cutting the step towards a crossing that stayed put, gave up with
+  `TimestepTooSmall`.
+- A relay differs from other digital parts: its inputs hold between the two thresholds, and a
+  newer output event overtakes an older one, so a short pulse moves nothing.
+
+## Radio
+
+- The antenna (`radio.rs`) is the sum of its stations behind 25 Ω and 200 pF, with a 10 MΩ
+  leak so that a pin joined only to capacitors does not float. It asks for 30 steps per cycle
+  of its highest carrier (`STEPS_PER_CARRIER`), which keeps resonance within about 0.5 %.
+  SPICE export writes it exactly, as three sine sources a station.
+- A crystal radio takes about 50 million steps for each simulated second: some 5 ms of circuit
+  time a second in a release build.
+- The oscilloscope passes over points closer than it can use (`Scope::push`) and draws a
+  crowded trace as its highs and lows (`thinned`).
+- `earphones.rs` filters off the carrier and judges 10 ms of what is left for its strength and
+  pitch.
+- The 1N34A model is our own fit, not a maker's.
+
 ## The app
 
+- **The simulation thread** (`live.rs`) has a short queue to the interface: it never waits in a
+  way that stops it reading commands for long, and holds back when nothing is read. Dropping
+  `LiveSim` asks it to stop and does not wait. Every long loop in it looks at that flag.
+- Run other programs with `process::run_limited`, which gives them a time limit.
 - `app.rs` holds the application's state and each frame; the rest of it is in `app/`, by
   subject.
 - **Panels** (`dock.rs`, `PaneViewer` in `app/viewers.rs`) are `egui_dock` tabs; the menu, toolbar and
@@ -164,7 +206,16 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ## User guide
 
 - `guide.rs` holds the text; its last section is made from `SHORTCUTS`, and its pictures are the
-  README's, built in. A new palette group must be named in the Parts section (tested).
+  README's, built in. A new palette group must be named in the Parts section (tested). A new
+  part kind needs search words in `library.rs` (`search_words`).
+
+## Parts list
+
+- `parts_list.rs` makes the list, its window and the page to print. A new part kind must be given
+  a line in `item`, and chips that hold several amplifiers belong in `amplifiers_per_chip`.
+- Printing writes a page to the temporary folder and opens it in the web browser; a later print
+  removes pages over a day old. The page's policy allows its one script by hash: change `SCRIPT`
+  and `SCRIPT_HASH` together (a browser, not a test, shows whether they match).
 
 ## Updates
 
@@ -188,8 +239,30 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 
 - Start other programs through `dunbrec_mcu::process` (full search paths only, no console
   window, stopping a whole process tree).
-- The release workflow runs fmt, clippy and the tests with a pinned toolchain, and builds
-  `--locked`. Raise the pinned version on purpose.
+- The check (`check.yml`) and release workflows run fmt, clippy and the tests with a pinned
+  toolchain, `--locked`. Raise the pinned version on purpose, in both.
+- The check workflow's `Dependencies` job runs `cargo deny` with `deny.toml` (advisories,
+  licences, sources), also weekly. It is not one of the checks the branch rules require. To run
+  it here: `cargo install --locked cargo-deny`, then
+  `cargo deny --locked check advisories sources licenses`.
+- Lints for the whole workspace are in the root `Cargo.toml`; `unsafe` is forbidden.
+- The release workflow uses no cache, on purpose. Actions must be pinned to a commit: GitHub
+  refuses others.
+
+## Pull requests and repository rules
+
+- **Reviewing:** building runs a contributor's code (build scripts, macros, tests, and an editor's
+  rust-analyzer), so read the changes on GitHub first. Look hardest at `.github/`, `tools/`,
+  `installer/`, any `build.rs`, and changes to `Cargo.toml` or `Cargo.lock`. Read them before
+  approving a workflow run too.
+- Pull requests belong on the current version branch. Dependabot's come to `main`: move them.
+- **GitHub rules** (Settings → Rules): no force push or deletion of `main`, `release` or version
+  branches, for anyone; other changes to `main` and version branches come by pull request with
+  the check `Checks` passing, and only admins update `release`, both with an admin bypass; `v*`
+  tags can't be moved or deleted. Renaming the check's job means changing the rule.
+- **Settings:** workflows get a read-only token and can't approve pull requests; every outside
+  contributor's run needs approval; secret scanning with push protection, Dependabot, private
+  vulnerability reporting and immutable releases are on.
 
 ## Traps
 

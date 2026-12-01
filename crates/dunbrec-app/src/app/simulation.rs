@@ -1,6 +1,7 @@
 //! Keyboard shortcuts, the running simulation, the toolbar and the panels.
 
 use super::*;
+use crate::earphones::Heard;
 
 impl DunbrecApp {
     // ------------------------------------------------- simulation ---
@@ -128,6 +129,48 @@ impl DunbrecApp {
             .collect()
     }
 
+    /// Relays whose contacts have moved over: in the running simulation, or
+    /// at the DC operating point when stopped.
+    pub(super) fn pulled_in_relays(&self) -> std::collections::HashSet<dunbrec_core::ComponentId> {
+        let current = self.active().doc.generation();
+        let elements = &self.active().netlist.1.elements;
+        match (&self.live, &self.latest, &self.active().dc) {
+            (Some(_), Some(sample), _) if self.live_generation == current => sample
+                .relays
+                .iter()
+                .filter(|(_, pulled_in)| *pulled_in)
+                .filter_map(|&(index, _)| Some(elements.get(index)?.component))
+                .collect(),
+            (
+                None,
+                _,
+                Some(DcResults {
+                    outcome: Ok(t),
+                    generation,
+                }),
+            ) if *generation == current => elements
+                .iter()
+                .filter(|e| {
+                    let dunbrec_core::ComponentKind::Relay {
+                        coil_resistance,
+                        pull_in,
+                        ..
+                    } = e.kind
+                    else {
+                        return false;
+                    };
+                    // At a steady current the coil is its resistance, and
+                    // below its pull-in voltage it has not moved.
+                    t.currents
+                        .iter()
+                        .any(|(d, i)| *d == e.designator && i.abs() * coil_resistance >= pull_in)
+                })
+                .map(|e| e.component)
+                .collect(),
+            _ => Default::default(),
+        }
+    }
+
     /// The power reaching each speaker of the running simulation (W).
     pub(super) fn speaker_powers(
         &self,
@@ -135,6 +178,18 @@ impl DunbrecApp {
         match &self.live {
             Some(_) if self.live_generation == self.active().doc.generation() => {
                 self.speaker_meter.powers()
+            }
+            _ => Default::default(),
+        }
+    }
+
+    /// What reaches each earphone of the running simulation.
+    pub(super) fn heard_in_earphones(
+        &self,
+    ) -> std::collections::HashMap<dunbrec_core::ComponentId, Heard> {
+        match &self.live {
+            Some(_) if self.live_generation == self.active().doc.generation() => {
+                self.ear_meter.heard()
             }
             _ => Default::default(),
         }
@@ -262,6 +317,7 @@ impl DunbrecApp {
                 self.debugger.sim_started();
                 self.led_meter = LedMeter::new(&live.netlist);
                 self.speaker_meter = SpeakerMeter::new(&live.netlist);
+                self.ear_meter = EarMeter::new(&live.netlist);
                 self.live = Some(live);
                 self.live_generation = self.active().doc.generation();
                 self.live_error = None;
@@ -371,6 +427,7 @@ impl DunbrecApp {
                     for s in samples {
                         self.led_meter.add(&s, self.live_speed);
                         self.speaker_meter.add(&s);
+                        self.ear_meter.add(&s);
                         feed(&mut self.bench, &self.signals.1, &s);
                         self.latest = Some(s);
                     }
@@ -770,6 +827,8 @@ impl DunbrecApp {
             logic: self.lit_leds(),
             leds: self.led_currents(),
             speakers: self.speaker_powers(),
+            relays: self.pulled_in_relays(),
+            earphones: self.heard_in_earphones(),
         };
         let markers = self.bench.markers(self.active().doc.schematic());
         let title = self.active().name();
@@ -879,13 +938,20 @@ impl DunbrecApp {
         } else {
             AllowedSplits::All
         };
-        DockArea::new(&mut self.dock)
+        let dock = DockArea::new(&mut self.dock)
             .style(egui_dock::Style::from_egui(ctx.style().as_ref()))
             // Each tab has its own close button. One more that closes a whole
             // group at once only invites doing it by accident.
             .show_leaf_close_all_buttons(false)
-            .allowed_splits(splits)
-            .show(ctx, &mut viewer);
+            // A collapsed group leaves its space behind as a blank area.
+            .show_leaf_collapse_buttons(false)
+            .allowed_splits(splits);
+        // `DockArea::show` paints nothing behind the panels, which leaves
+        // black specks at the rounded corners of their rows of tabs.
+        let backdrop = egui::Frame::central_panel(&ctx.style()).inner_margin(0);
+        egui::CentralPanel::default()
+            .frame(backdrop)
+            .show(ctx, |ui| dock.show_inside(ui, &mut viewer));
         if ctx.input(|i| !i.pointer.any_down() && !i.pointer.any_released()) {
             self.dragging_circuit = false;
         }

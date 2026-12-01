@@ -13,6 +13,11 @@ use egui::{Align, Align2, FontFamily, FontId, Layout, RichText, Sense, Vec2};
 use serde::Deserialize;
 
 const TABS: [&str; 4] = ["APPLICATION", "CONTRIBUTORS", "LICENSE", "OPEN SOURCE"];
+/// The project on GitHub: where the link leads, and what it says.
+const SOURCE: (&str, &str) = (
+    "https://github.com/CodeGator/Dunbrec",
+    "github.com/CodeGator/Dunbrec",
+);
 /// Who made Dunbrec: the list the Contributors tab shows.
 const CONTRIBUTORS: &str = include_str!("../../../CONTRIBUTORS.md");
 /// Dunbrec's own license (the GNU GPL, version 3).
@@ -145,10 +150,10 @@ fn application_tab(ui: &mut egui::Ui, st: &mut AboutState) {
                 RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION")))
                     .color(ui.visuals().weak_text_color()),
             );
+            ui.hyperlink_to(format!("{} \u{2197}", SOURCE.1), SOURCE.0);
             ui.add_space(18.0);
             ui.label(
-                RichText::new("Schematic capture and circuit simulation with virtual instruments.")
-                    .color(ui.visuals().text_color()),
+                RichText::new("A toolbox for circuit designers.").color(ui.visuals().text_color()),
             );
             let rest = ui.available_height() - 30.0;
             if rest > 0.0 {

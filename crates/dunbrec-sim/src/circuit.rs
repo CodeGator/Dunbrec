@@ -3,7 +3,8 @@
 use std::collections::{BTreeSet, HashSet};
 
 use dunbrec_core::{
-    ComponentKind, Element, MICROPHONE_CURRENT, ModelLibrary, Netlist, NodeId, Polarity, Severity,
+    ComponentKind, Element, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT, ModelLibrary, Netlist,
+    NodeId, Polarity, RELAY_R_OFF, RELAY_R_ON, Severity,
 };
 
 use crate::device::StampContext;
@@ -16,10 +17,12 @@ use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, TIMER555_EDGE, TIMER555_PORTS, TIMER555_R_OFF,
-    TIMER555_R_ON, cd4066, led_display, lm317, lm386, lm7805, opamp, speaker, timer555,
+    TIMER555_R_ON, cd4066, earphone, led_display, lm317, lm386, lm7805, opamp, speaker, timer555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
+use crate::radio::Antenna;
+use crate::relay::{COIL_NET, RelayCoil};
 use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
 use crate::stamp::{BranchId, Stamper, node_rows};
 
@@ -72,6 +75,18 @@ impl Circuit {
         let mut branch_owners = Vec::new();
         let mut node_names: Vec<String> = netlist.nodes.iter().map(|n| n.name.clone()).collect();
         for element in &netlist.elements {
+            // A netlist can be put together by hand: what the devices take
+            // for granted is checked first.
+            let places = !matches!(
+                element.kind,
+                ComponentKind::Ground | ComponentKind::Junction
+            );
+            if !places
+                || element.nodes.len() != element.kind.pins().len()
+                || element.nodes.iter().any(|n| n.0 >= netlist.nodes.len())
+            {
+                return Err(invalid(element, "its connections do not fit the part"));
+            }
             let mut device = make_device(element, models)?;
             let count = device.branch_count();
             let mut slot = (None, None);
@@ -100,6 +115,21 @@ impl Circuit {
         let mut digital = Vec::new();
         let mut mcus = Vec::new();
         for (index, element) in netlist.elements.iter().enumerate() {
+            if let ComponentKind::Relay { .. } = element.kind {
+                let (spec, switches) = relay_logic(
+                    index,
+                    element,
+                    devices[index].as_ref(),
+                    slots[index],
+                    devices.len(),
+                )?;
+                for switch in switches {
+                    devices.push(Box::new(switch));
+                    slots.push((None, None));
+                }
+                digital.push(spec);
+                continue;
+            }
             if let ComponentKind::Timer555 = element.kind {
                 let (spec, switches) = timer555_logic(
                     index,
@@ -510,6 +540,76 @@ fn cd4066_logic(
     Ok((spec, switches))
 }
 
+/// The contacts of a relay placed as element `index`, whose coil is
+/// `device` (a [`RelayCoil`]): one input reads the voltage across the coil's
+/// resistance, one the same the other way round, and each contact is a switch
+/// between its two pins, in [`RelayForm::contacts`] order.
+fn relay_logic(
+    index: usize,
+    element: &Element,
+    device: &dyn Device,
+    (_, first_internal): (Option<BranchId>, Option<NodeId>),
+    first_driver: usize,
+) -> Result<(PartSpec, Vec<SwitchDriver>), SimError> {
+    let ComponentKind::Relay {
+        form,
+        pull_in,
+        drop_out,
+        operate_time,
+        release_time,
+        ..
+    } = element.kind
+    else {
+        unreachable!("only relays come here");
+    };
+    let pull_in = check_positive(element, "pull-in voltage", pull_in)?;
+    let drop_out = check_positive(element, "drop-out voltage", drop_out)?;
+    if drop_out >= pull_in {
+        return Err(invalid(
+            element,
+            "the drop-out voltage must be below the pull-in voltage",
+        ));
+    }
+    check_positive(element, "operate time", operate_time)?;
+    check_positive(element, "release time", release_time)?;
+    debug_assert_eq!(device.internal_nodes(), [COIL_NET]);
+    let (p, middle) = (
+        element.nodes[0],
+        first_internal.expect("a relay coil has an internal net"),
+    );
+    let sense = |p, n| InputSense {
+        p,
+        n,
+        rise: pull_in,
+        fall: drop_out,
+    };
+    let switches: Vec<SwitchDriver> = form
+        .contacts()
+        .map(|(a, b, _)| {
+            let pins = element.kind.pins();
+            SwitchDriver::new(
+                format!("{}:{}-{}", element.designator, pins[a].name, pins[b].name),
+                (element.nodes[a], element.nodes[b]),
+                (RELAY_R_ON, RELAY_R_OFF),
+                RELAY_EDGE,
+                CMOS_5V,
+            )
+        })
+        .collect();
+    let spec = PartSpec {
+        element: index,
+        kind: element.kind.clone(),
+        inputs: vec![sense(p, middle), sense(middle, p)],
+        drivers: (first_driver..first_driver + switches.len()).collect(),
+        output_nodes: vec![None; switches.len()],
+    };
+    Ok((spec, switches))
+}
+
+/// How long a relay's contact takes to change between open and closed as it
+/// parts or touches (s).
+const RELAY_EDGE: f64 = 1e-6;
+
 fn invalid(e: &Element, message: impl Into<String>) -> SimError {
     SimError::InvalidParameter {
         designator: e.designator.clone(),
@@ -530,6 +630,20 @@ fn check_positive(e: &Element, what: &str, v: f64) -> Result<f64, SimError> {
         Ok(v)
     } else {
         Err(invalid(e, format!("{what} must be greater than zero")))
+    }
+}
+
+/// A frequency the simulator can follow: above zero, and no higher than
+/// [`MAX_FREQUENCY`].
+fn check_frequency(e: &Element, what: &str, hz: f64) -> Result<f64, SimError> {
+    // Not a number, and infinity, fail the test too.
+    if hz > 0.0 && hz <= MAX_FREQUENCY {
+        Ok(hz)
+    } else {
+        Err(invalid(
+            e,
+            format!("{what} must be above 0 and at most 100 MHz"),
+        ))
     }
 }
 
@@ -557,7 +671,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         | ComponentKind::LogicSwitch { .. }
         | ComponentKind::LogicLed) => {
             if let ComponentKind::Clock { frequency, duty } = kind {
-                check_positive(e, "frequency", *frequency)?;
+                check_frequency(e, "frequency", *frequency)?;
                 if !(0.0 < *duty && *duty < 1.0) {
                     return Err(invalid(e, "duty cycle must be between 0 and 1"));
                 }
@@ -565,7 +679,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             Box::new(NullDevice { name })
         }
         ComponentKind::Mcu { clock, .. } => {
-            check_positive(e, "clock frequency", *clock)?;
+            check_frequency(e, "clock frequency", *clock)?;
             Box::new(NullDevice { name })
         }
         ComponentKind::OpAmp { part } => {
@@ -658,6 +772,21 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
                 resistance: if *closed { r_on } else { r_off },
             })
         }
+        &ComponentKind::Relay {
+            coil_voltage,
+            coil_resistance,
+            coil_inductance,
+            ..
+        } => {
+            check_positive(e, "coil voltage", coil_voltage)?;
+            Box::new(RelayCoil::new(
+                name,
+                node(0),
+                node(1),
+                check_positive(e, "coil resistance", coil_resistance)?,
+                check_positive(e, "coil inductance", coil_inductance)?,
+            ))
+        }
         ComponentKind::Potentiometer { resistance, wiper } => {
             let resistance = check_positive(e, "resistance", *resistance)?;
             if !(0.0..=1.0).contains(wiper) {
@@ -690,17 +819,61 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         ComponentKind::Inductor {
             inductance,
             initial_current,
+            resistance,
         } => {
             let ic = initial_current
                 .map(|i| check_finite(e, "initial current", i))
                 .transpose()?;
-            Box::new(Inductor::new(
+            if !(resistance.is_finite() && *resistance >= 0.0) {
+                return Err(invalid(e, "wire resistance must not be below zero"));
+            }
+            let coil = Inductor::new(
                 name,
                 node(0),
                 node(1),
                 check_positive(e, "inductance", *inductance)?,
                 ic,
-            ))
+            );
+            Box::new(coil.with_resistance(*resistance))
+        }
+        &ComponentKind::VariableCapacitor {
+            minimum,
+            maximum,
+            setting,
+        } => {
+            check_positive(e, "least capacitance", minimum)?;
+            check_positive(e, "most capacitance", maximum)?;
+            if maximum < minimum {
+                return Err(invalid(
+                    e,
+                    "the most capacitance must not be below the least",
+                ));
+            }
+            if !(0.0..=1.0).contains(&setting) {
+                return Err(invalid(e, "the setting must be between 0 and 1"));
+            }
+            let now = e.kind.variable_capacitance().expect("a variable capacitor");
+            Box::new(Capacitor::new(name, node(0), node(1), now, None))
+        }
+        ComponentKind::Antenna { stations } => {
+            if stations.len() > MAX_STATIONS {
+                return Err(invalid(e, format!("at most {MAX_STATIONS} stations")));
+            }
+            for station in stations {
+                check_frequency(e, "station frequency", station.frequency)?;
+                check_frequency(e, "station tone", station.tone)?;
+                if !(station.amplitude.is_finite() && station.amplitude >= 0.0) {
+                    return Err(invalid(e, "a station's strength must not be below zero"));
+                }
+                if !(0.0..=1.0).contains(&station.depth) {
+                    return Err(invalid(e, "a station's depth must be between 0 and 1"));
+                }
+            }
+            Box::new(Antenna::new(name, node(0), stations.clone()))
+        }
+        &ComponentKind::Earphone { capacitance } => {
+            let farads = check_positive(e, "capacitance", capacitance)?;
+            Box::new(Composite::new(name, earphone(farads), &e.nodes)?)
         }
         &ComponentKind::Transformer {
             ratio,

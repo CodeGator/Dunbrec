@@ -118,6 +118,16 @@ impl DunbrecApp {
                             self.export_spice();
                             ui.close();
                         }
+                        if ui
+                            .add_enabled(circuit_in_front, egui::Button::new("Parts list…"))
+                            .on_hover_text("List the circuit's parts, to print")
+                            .clicked()
+                        {
+                            let circuit = self.active();
+                            let list = PartsList::of(&circuit.name(), circuit.doc.schematic());
+                            self.parts_list = Some(PartsListWindow::new(list));
+                            ui.close();
+                        }
                         ui.separator();
                         let close = if self.program_in_front() {
                             "Close file   Ctrl+W"
@@ -638,6 +648,19 @@ impl DunbrecApp {
             if let Some(i) = answer {
                 self.request(Pending::Example(i));
             }
+        }
+
+        if let Some(window) = &self.parts_list
+            && let Some(answer) = window.show(ctx)
+            && let Some(window) = self.parts_list.take()
+            && answer == parts_list::Answer::Print
+            && let Err(why) = parts_list::print(window.list())
+        {
+            let said = Message::error(
+                "Could not print the parts list",
+                "The list was not opened in a web browser.",
+            );
+            self.message = Some(said.with_detail(why));
         }
 
         if let Some(check) = &mut self.update_check

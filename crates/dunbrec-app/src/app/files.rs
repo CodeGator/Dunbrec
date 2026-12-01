@@ -1,6 +1,7 @@
 //! Opening, importing, exporting and saving.
 
 use super::*;
+use dunbrec_core::files::{MOST_CIRCUIT, read_text};
 use dunbrec_io::tidy;
 
 impl DunbrecApp {
@@ -125,7 +126,7 @@ impl DunbrecApp {
         else {
             return;
         };
-        let text = match std::fs::read_to_string(&path) {
+        let text = match read_text(&path, MOST_CIRCUIT) {
             Ok(t) => t,
             Err(e) => {
                 self.message = Some(Message::file_error("Could not read the file", &path, e));

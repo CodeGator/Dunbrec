@@ -6,7 +6,7 @@
 //! [`Event`]s arriving on a channel. Building requests and reading the
 //! replies are plain functions, so they are tested without a network.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -128,6 +128,8 @@ pub fn unencrypted_elsewhere(url: &str) -> bool {
 
 /// The Claude API key, in the Windows Credential Manager.
 pub mod key {
+    use std::sync::atomic::{AtomicU8, Ordering};
+
     const SERVICE: &str = "Dunbrec";
     const USER: &str = "claude-api-key";
 
@@ -135,22 +137,70 @@ pub mod key {
         keyring::Entry::new(SERVICE, USER).map_err(|e| e.to_string())
     }
 
+    /// Whether a key was there when last looked, so that the question can be
+    /// asked every frame without fetching the secret each time.
+    static SAVED: Remembered = Remembered::new();
+
     pub fn get() -> Option<String> {
-        entry().ok()?.get_password().ok().filter(|k| !k.is_empty())
+        let key = entry().ok()?.get_password().ok().filter(|k| !k.is_empty());
+        SAVED.set(key.is_some());
+        key
     }
 
     pub fn exists() -> bool {
-        get().is_some()
+        SAVED.get_or(|| get().is_some())
+    }
+
+    /// [`exists`], asking the Credential Manager again: the key may have been
+    /// changed there.
+    pub fn look_again() -> bool {
+        SAVED.forget();
+        exists()
     }
 
     pub fn set(key: &str) -> Result<(), String> {
+        SAVED.forget();
         entry()?.set_password(key.trim()).map_err(|e| e.to_string())
     }
 
     pub fn remove() -> Result<(), String> {
+        SAVED.forget();
         match entry()?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// A yes or no that is asked once, and again after it is forgotten.
+    pub(super) struct Remembered(AtomicU8);
+
+    const UNKNOWN: u8 = 0;
+    const NO: u8 = 1;
+    const YES: u8 = 2;
+
+    impl Remembered {
+        pub(super) const fn new() -> Self {
+            Remembered(AtomicU8::new(UNKNOWN))
+        }
+
+        pub(super) fn set(&self, answer: bool) {
+            self.0
+                .store(if answer { YES } else { NO }, Ordering::Relaxed);
+        }
+
+        pub(super) fn forget(&self) {
+            self.0.store(UNKNOWN, Ordering::Relaxed);
+        }
+
+        pub(super) fn get_or(&self, ask: impl FnOnce() -> bool) -> bool {
+            match self.0.load(Ordering::Relaxed) {
+                UNKNOWN => {
+                    let answer = ask();
+                    self.set(answer);
+                    answer
+                }
+                known => known == YES,
+            }
         }
     }
 }
@@ -258,6 +308,9 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+/// The most of a reply that is read (bytes): far more than any answer, and a
+/// server that never ends a line cannot take all the memory.
+const REPLY_LIMIT: u64 = 16 << 20;
 /// The longest wait for the next thing a model says.
 const SILENCE: Duration = Duration::from_secs(300);
 /// How often to look whether the user pressed Stop.
@@ -338,7 +391,7 @@ fn converse(
 ) -> Result<(), String> {
     let (line_tx, lines) = channel();
     std::thread::spawn(move || {
-        if let Err(e) = fetch(web, post, &line_tx) {
+        if let Err(e) = fetch(web, post, REPLY_LIMIT, &line_tx) {
             let _ = line_tx.send(Err(e));
         }
     });
@@ -373,7 +426,12 @@ fn converse(
 
 /// Send `post` and pass on each line of the reply, until it ends or no one
 /// is listening.
-fn fetch(web: Web, post: Post, lines: &Sender<Result<String, String>>) -> Result<(), String> {
+fn fetch(
+    web: Web,
+    post: Post,
+    limit: u64,
+    lines: &Sender<Result<String, String>>,
+) -> Result<(), String> {
     let mut sending = agent()
         .post(&post.url)
         .header("content-type", "application/json");
@@ -388,12 +446,18 @@ fn fetch(web: Web, post: Post, lines: &Sender<Result<String, String>>) -> Result
         let text = response.body_mut().read_to_string().unwrap_or_default();
         return Err(http_error(status, &text));
     }
-    let reader = BufReader::new(response.into_body().into_reader());
-    for line in reader.lines() {
+    let mut reader = BufReader::new(response.into_body().into_reader().take(limit));
+    for line in (&mut reader).lines() {
         let line = line.map_err(|e| format!("The connection was interrupted: {e}"))?;
         if lines.send(Ok(line)).is_err() {
-            break;
+            return Ok(());
         }
+    }
+    if reader.get_ref().limit() == 0 {
+        return Err(format!(
+            "{} sent more than Dunbrec reads, and was stopped.",
+            web.name()
+        ));
     }
     Ok(())
 }
@@ -598,6 +662,23 @@ mod tests {
     }
 
     #[test]
+    fn a_question_is_asked_once_until_it_is_forgotten() {
+        let saved = key::Remembered::new();
+        let mut asked = 0;
+        let mut ask = |answer| {
+            saved.get_or(|| {
+                asked += 1;
+                answer
+            })
+        };
+        assert!(ask(true));
+        assert!(ask(false), "the first answer is kept");
+        saved.forget();
+        assert!(!ask(false));
+        assert_eq!(asked, 2);
+    }
+
+    #[test]
     fn ollama_request_puts_the_system_text_first() {
         let b = ollama_body(&request());
         assert_eq!(b["model"], "llama3");
@@ -760,6 +841,20 @@ mod tests {
             &|| {},
         );
         assert_eq!(result, Err("Ollama stopped replying.".to_string()));
+    }
+
+    #[test]
+    fn a_reply_without_end_is_cut_off_and_said_to_be() {
+        let post = || Post {
+            url: stalling_server(STARTED),
+            headers: Vec::new(),
+            body: String::new(),
+        };
+        let (tx, lines) = channel();
+        let result = fetch(Web::Ollama, post(), 20, &tx);
+        assert!(result.unwrap_err().contains("more than Dunbrec reads"));
+        let read: usize = lines.try_iter().map(|line| line.unwrap().len()).sum();
+        assert!(read <= 20, "{read}");
     }
 
     #[test]

@@ -117,6 +117,9 @@ pub struct Sample {
     /// For each display: its device index and the current through each of
     /// its LEDs.
     pub lamps: Vec<(usize, Vec<f64>)>,
+    /// For each relay: its device index and whether its contacts are pulled
+    /// in.
+    pub relays: Vec<(usize, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -340,13 +343,16 @@ impl Transient {
         {
             return Ok(m.spec(part).kind == element.kind);
         }
-        // The switches of a CD4066B were built with its on-resistance.
-        if matches!(element.kind, dunbrec_core::ComponentKind::Cd4066 { .. })
-            && self
-                .digital
-                .as_ref()
-                .and_then(|sys| sys.part_kind(index))
-                .is_some_and(|kind| *kind != element.kind)
+        // The switches of a CD4066B were built with its on-resistance, and
+        // those of a relay with its contacts and what moves them.
+        if matches!(
+            element.kind,
+            dunbrec_core::ComponentKind::Cd4066 { .. } | dunbrec_core::ComponentKind::Relay { .. }
+        ) && self
+            .digital
+            .as_ref()
+            .and_then(|sys| sys.part_kind(index))
+            .is_some_and(|kind| *kind != element.kind)
         {
             return Ok(false);
         }
@@ -502,6 +508,11 @@ impl Transient {
                 .map(|(i, d)| (i, d.lamp_currents(&sol)))
                 .filter(|(_, lamps)| !lamps.is_empty())
                 .collect(),
+            relays: self
+                .digital
+                .as_ref()
+                .map(|sys| sys.relays())
+                .unwrap_or_default(),
         }
     }
 
@@ -555,6 +566,10 @@ impl Transient {
             }));
         }
         let mut h = self.h_next.min(self.h_max);
+        if self.restart {
+            let devices = self.circuit.devices.iter();
+            h = devices.filter_map(|d| d.first_step()).fold(h, f64::min);
+        }
         // Land exactly on the target; stretch slightly rather than leave a
         // sliver of a step before it.
         if self.time + h * 1.25 >= target {

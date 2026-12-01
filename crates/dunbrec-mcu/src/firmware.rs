@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use dunbrec_core::files::{MOST_FIRMWARE, read_text};
+
 pub const BUILTIN_PREFIX: &str = "builtin:";
 
 /// Resolve a firmware reference to a file path (`None` for built-ins).
@@ -45,7 +47,7 @@ pub fn load(reference: &str, base_dir: Option<&Path>) -> Result<Vec<u8>, String>
             path.display()
         ));
     }
-    let text = std::fs::read_to_string(&path)
+    let text = read_text(&path, MOST_FIRMWARE)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     crate::hex::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
 }

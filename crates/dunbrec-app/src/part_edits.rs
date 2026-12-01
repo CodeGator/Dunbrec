@@ -40,8 +40,9 @@ use std::collections::{HashMap, HashSet};
 use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
     CD4066_DEFAULT_R_ON, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
-    DEFAULT_MCU_CLOCK, GateOp, LedColour, MICROPHONE_CURRENT, ModelKind, ModelLibrary, Netlist,
-    NodeId, OPAMP_PARTS, Point, Polarity, Rotation, Schematic, SwitchForm, Waveform, build_netlist,
+    DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, LedColour, MICROPHONE_CURRENT, ModelKind,
+    ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Point, Polarity, RelayForm, Rotation, Schematic,
+    SwitchForm, Waveform, build_netlist,
 };
 use dunbrec_io::layout::{
     self, MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, pin_direction,
@@ -104,7 +105,7 @@ pub fn parse_add(body: &str) -> Result<Vec<NewPart>, String> {
         let (kind, summary) = build_kind(&words[1].to_ascii_lowercase(), words[2])
             .map_err(|e| format!("{designator}: {e}"))?;
         let pins = kind.pins();
-        let named = pins.len() > MANY_PINS && words[3..].iter().any(|n| n.contains('='));
+        let named = may_name_pins(&kind) && words[3..].iter().any(|n| n.contains('='));
         let nets = if named {
             named_nets(designator, &kind, &words[3..])?
         } else {
@@ -136,6 +137,12 @@ pub fn parse_add(body: &str) -> Result<Vec<NewPart>, String> {
         return Err("The block has no parts in it.".into());
     }
     Ok(parts)
+}
+
+/// Whether a part may be given by naming only the pins it uses: one with
+/// many pins, or a relay, which often has a contact spare.
+fn may_name_pins(kind: &K) -> bool {
+    kind.pins().len() > MANY_PINS || matches!(kind, K::Relay { .. })
 }
 
 /// The nets of a part's pins from `PIN=NET` words: pins not named are left
@@ -203,6 +210,23 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("switch", "open", "open or closed"),
     ("transformer", "10:1", TURNS),
     ("transformer-ct", "10:1", TURNS),
+    ("relay", "5", COIL),
+    ("relay-dpdt", "5", COIL),
+    (
+        "varcap",
+        "365p",
+        "a variable capacitor's most capacitance; it starts at the middle",
+    ),
+    (
+        "antenna",
+        "default",
+        "the word default: medium wave stations at 600, 850 and 1200 kHz",
+    ),
+    (
+        "earphone",
+        "default",
+        "the word default: a crystal earphone",
+    ),
     ("vsource", "5", "DC volts"),
     ("vsine", "0.1@1k", "sine source: peak volts@hertz"),
     ("isource", "1m", "DC amps"),
@@ -262,6 +286,9 @@ const KINDS: &[(&str, &str, &str)] = &[
 /// What the value of a transformer is.
 const TURNS: &str = "the turns ratio, primary to the whole secondary: 10:1 steps down";
 
+/// What the value of a relay is.
+const COIL: &str = "the coil voltage: 5, 12 or 24";
+
 /// What the value of an op-amp is.
 const OPAMPS: &str = "the part, one amplifier: TL072 or NE5532 for audio, or uA741";
 
@@ -275,7 +302,7 @@ pub fn help() -> String {
         .filter_map(|(word, example, meaning)| {
             let (kind, _) = build_kind(word, example).ok()?;
             let pins: Vec<&str> = kind.pins().iter().map(|p| p.name).collect();
-            let how = if pins.len() > MANY_PINS {
+            let how = if may_name_pins(&kind) {
                 "name the pins used, as PIN=NET, from"
             } else {
                 "pins in order:"
@@ -320,6 +347,11 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "7805" => "lm7805",
         "317" => "lm317",
         "xfmr" => "transformer",
+        "spdt-relay" | "relay-spdt" => "relay",
+        "variable-capacitor" | "variablecapacitor" | "varicap" | "trimmer" => "varcap",
+        "aerial" => "antenna",
+        "crystal-earphone" | "earpiece" => "earphone",
+        "dpdt-relay" | "relay_dpdt" => "relay-dpdt",
         "transformer_ct" | "centre-tapped-transformer" | "center-tapped-transformer" => {
             "transformer-ct"
         }
@@ -358,6 +390,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
                 K::Inductor {
                     inductance: v,
                     initial_current: None,
+                    resistance: 0.0,
                 },
                 format!("inductor {}", format_value(v, "H")),
             )
@@ -423,6 +456,49 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             let summary = transformer_summary(&kind);
             (kind, summary)
         }
+        "relay" | "relay-dpdt" => {
+            let form = if word == "relay" {
+                RelayForm::Spdt
+            } else {
+                RelayForm::Dpdt
+            };
+            let volts = if value.eq_ignore_ascii_case("default") {
+                5.0
+            } else {
+                crate::edits::coil_voltage(value)?
+            };
+            (
+                K::relay(form, volts),
+                format!("{} relay, {} coil", form.name(), format_value(volts, "V")),
+            )
+        }
+        "varcap" => {
+            let mut kind = K::variable_capacitor();
+            if !value.eq_ignore_ascii_case("default") {
+                let most = positive()?;
+                if let K::VariableCapacitor {
+                    minimum, maximum, ..
+                } = &mut kind
+                {
+                    // A small one has a small least value too.
+                    *minimum = minimum.min(most / 20.0);
+                    *maximum = most;
+                }
+            }
+            let most = match kind {
+                K::VariableCapacitor { maximum, .. } => maximum,
+                _ => 0.0,
+            };
+            let summary = format!("variable capacitor, up to {}", format_value(most, "F"));
+            (kind, summary)
+        }
+        "antenna" => (K::antenna(), "antenna".to_string()),
+        "earphone" => (
+            K::Earphone {
+                capacitance: EARPHONE_CAPACITANCE,
+            },
+            "crystal earphone".to_string(),
+        ),
         "switch" => {
             let closed = match value.to_ascii_lowercase().as_str() {
                 "closed" => true,
@@ -1093,7 +1169,8 @@ fn join_new_pins(parts: &mut [NewPart]) {
                 let p = &parts[part];
                 parts[part].nets[pin] = format!("{}_{}", p.designator, p.kind.pins()[pin].name);
             }
-            parts[i].nets[j] = parts[part].nets[pin].clone();
+            let net = parts[part].nets[pin].clone();
+            parts[i].nets[j] = net;
         }
     }
 }
@@ -2656,6 +2733,7 @@ C1 capacitor 10u INPUT BASE
                     (K::Bjt { polarity: a, .. }, K::Bjt { polarity: b, .. }) => a == b,
                     (K::Mosfet { polarity: a, .. }, K::Mosfet { polarity: b, .. }) => a == b,
                     (K::MultiSwitch { form: a, .. }, K::MultiSwitch { form: b, .. }) => a == b,
+                    (K::Relay { form: a, .. }, K::Relay { form: b, .. }) => a == b,
                     (
                         K::Transformer {
                             centre_tapped: a, ..
@@ -2680,8 +2758,8 @@ C1 capacitor 10u INPUT BASE
             .collect();
         for entry in library::palette() {
             let kind = (entry.make)();
-            // Ground is net 0, and a junction only joins wires.
-            if matches!(kind, K::Ground | K::Junction) {
+            // Ground is net 0.
+            if matches!(kind, K::Ground) {
                 continue;
             }
             assert!(
@@ -2717,6 +2795,61 @@ C1 capacitor 10u INPUT BASE
         assert_eq!(node_of(&s, "T3", 3), "0");
         assert!(parse_add("T4 transformer ten a 0 b 0").is_err());
         assert!(parse_add("T4 transformer 10:1 a 0 b").is_err());
+    }
+
+    #[test]
+    fn relays_are_added_with_their_coil_and_the_pins_used() {
+        let parts = parse_add(
+            "K1 relay 12 VOUT 0 COM NC NO
+             K2 relay-dpdt 5V A1=VOUT A2=0 COM1=P NO1=Q COM2=R NC2=T",
+        )
+        .unwrap();
+        assert_eq!(parts[0].kind, K::relay(RelayForm::Spdt, 12.0));
+        assert_eq!(parts[0].summary, "SPDT relay, 12 V coil");
+        assert_eq!(parts[1].nets, ["VOUT", "0", "P", "-", "Q", "R", "T", "-"]);
+        let mut s = divider();
+        add_parts(&mut s, &parts).unwrap();
+        for (d, pin, net) in [
+            ("K1", 0, "VOUT"),
+            ("K1", 3, "NC"),
+            ("K1", 4, "NO"),
+            ("K2", 0, "VOUT"),
+            ("K2", 4, "Q"),
+            ("K2", 6, "T"),
+        ] {
+            assert_eq!(node_of(&s, d, pin), net, "{d} pin {pin}");
+        }
+        assert_eq!(node_of(&s, "K2", 1), "0");
+        for bad in ["K3 relay 9 a 0 b c d", "K3 relay five a 0 b c d"] {
+            assert!(parse_add(bad).unwrap_err().contains("5, 12 or 24"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn radio_parts_are_added_and_join_their_nets() {
+        let parts = parse_add(
+            "ANT1 antenna default AIR
+C1 capacitor 30p AIR TANK
+L1 inductor 240u TANK 0
+             C2 varcap 365p TANK 0
+D1 diode 1N34A TANK AUDIO
+R1 resistor 47k AUDIO 0
+             EP1 earphone default AUDIO 0",
+        )
+        .unwrap();
+        assert_eq!(parts[3].kind, K::variable_capacitor());
+        assert_eq!(parts[3].summary, "variable capacitor, up to 365 pF");
+        let mut s = Schematic::new();
+        add_parts(&mut s, &parts).unwrap();
+        for (d, pin, net) in [
+            ("ANT1", 0, "AIR"),
+            ("C2", 0, "TANK"),
+            ("D1", 1, "AUDIO"),
+            ("EP1", 0, "AUDIO"),
+        ] {
+            assert_eq!(node_of(&s, d, pin), net, "{d} pin {pin}");
+        }
+        assert_eq!(s.models.get("1N34A").unwrap().get_or("EG", 0.0), 0.67);
     }
 
     #[test]
@@ -3073,7 +3206,7 @@ C1 capacitor 10u INPUT BASE
         // part must still be refused.
         let s = lone_chip();
         let before = build_netlist(&s);
-        let mut bad = s.clone();
+        let mut bad = s;
         let chip = bad.components[0].clone();
         let (_, at) = chip.pin_positions().find(|(d, _)| d.name == "D3").unwrap();
         let ground = bad.add_component(K::Ground, Point::new(at.x - 4, at.y));

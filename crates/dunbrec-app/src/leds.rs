@@ -11,6 +11,8 @@ use dunbrec_core::{ComponentId, ComponentKind, LedColour, Netlist};
 use dunbrec_sim::Sample;
 use egui::Color32;
 
+use crate::earphones::Heard;
+
 /// The current (A) at which an LED is drawn at full brightness.
 pub const FULL_CURRENT: f64 = 0.020;
 /// More than this, on average, is too much for an ordinary LED.
@@ -33,6 +35,10 @@ pub struct Lights {
     pub leds: HashMap<ComponentId, Vec<f64>>,
     /// The power reaching each speaker of a running circuit (W).
     pub speakers: HashMap<ComponentId, f64>,
+    /// Relays whose contacts have moved over.
+    pub relays: HashSet<ComponentId>,
+    /// What reaches each earphone of a running circuit.
+    pub earphones: HashMap<ComponentId, Heard>,
 }
 
 /// How brightly an LED carrying `current` shines, from 0 to 1. The eye sees
@@ -215,6 +221,7 @@ mod tests {
             voltages: Vec::new(),
             currents: currents.to_vec(),
             lamps: Vec::new(),
+            relays: Vec::new(),
         }
     }
 

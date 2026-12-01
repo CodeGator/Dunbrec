@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use dunbrec_core::{
-    CommonPin, ComponentId, ComponentKind, LedColour, ModelKind, Polarity, Schematic,
-    SourceLanguage, SwitchForm, Waveform,
+    CommonPin, ComponentId, ComponentKind, LedColour, ModelKind, Polarity, STATIONS, Schematic,
+    SourceLanguage, Station, SwitchForm, Waveform,
     units::{format_ratio, format_value, parse_eng, parse_ratio, parse_spice},
 };
 use egui::{Color32, RichText, Ui};
@@ -147,9 +147,34 @@ impl Properties {
                     ComponentKind::Inductor {
                         inductance,
                         initial_current,
+                        resistance,
                     } => {
-                        self.value(ui, id, "Inductance", "H", inductance)
-                            | self.optional_value(ui, id, "Initial current", "A", initial_current)
+                        let mut changed = self.value(ui, id, "Inductance", "H", inductance);
+                        changed |= self.value(ui, id, "Resistance", "Ω", resistance);
+                        changed |=
+                            self.optional_value(ui, id, "Initial current", "A", initial_current);
+                        help_row(
+                            ui,
+                            "Resistance is that of the wire. In a tuned circuit it sets how \
+                             sharply it tunes: Q is 6.28 × frequency × inductance ÷ \
+                             resistance. A medium wave coil has a few ohms.",
+                        );
+                        changed
+                    }
+                    kind @ ComponentKind::VariableCapacitor { .. } => {
+                        self.variable_capacitor(ui, id, kind)
+                    }
+                    ComponentKind::Antenna { stations } => self.antenna(ui, id, stations),
+                    ComponentKind::Earphone { capacitance } => {
+                        let changed = self.value(ui, id, "Capacitance", "F", capacitance);
+                        help_row(
+                            ui,
+                            "A crystal earphone draws next to no current, so it suits a \
+                             crystal radio. Put about 47 kΩ across it for the detector to \
+                             discharge through. It makes no sound: while the circuit runs, \
+                             the pitch and strength of what reaches it are shown beside it.",
+                        );
+                        changed
                     }
                     ComponentKind::Transformer {
                         ratio,
@@ -218,6 +243,7 @@ impl Properties {
                         a | self.value(ui, id, "On resistance", "Ω", r_on)
                             | self.value(ui, id, "Off resistance", "Ω", r_off)
                     }
+                    kind @ ComponentKind::Relay { .. } => self.relay(ui, id, kind),
                     ComponentKind::Potentiometer { resistance, wiper } => {
                         let a = self.value(ui, id, "Resistance", "Ω", resistance);
                         ui.label("Wiper");
@@ -634,7 +660,19 @@ impl Properties {
         unit: &str,
         value: &mut f64,
     ) -> bool {
-        let k = key(id, label);
+        self.keyed_value(ui, key(id, label), label, unit, value)
+    }
+
+    /// [`value`](Self::value) for a field that shares its name with others,
+    /// told apart by `k`.
+    fn keyed_value(
+        &mut self,
+        ui: &mut Ui,
+        k: String,
+        label: &str,
+        unit: &str,
+        value: &mut f64,
+    ) -> bool {
         let shown = format_value(*value, unit);
         let Some(text) = self.text_field(ui, &k, label, &shown) else {
             return false;
@@ -653,6 +691,142 @@ impl Properties {
                 false
             }
         }
+    }
+
+    /// A relay's fields: a choice of the usual coils, which fills in the
+    /// values below it, and those values. True if anything changed.
+    fn relay(&mut self, ui: &mut Ui, id: ComponentId, kind: &mut ComponentKind) -> bool {
+        let ComponentKind::Relay {
+            form,
+            coil_voltage,
+            coil_resistance,
+            coil_inductance,
+            pull_in,
+            drop_out,
+            operate_time,
+            release_time,
+        } = kind
+        else {
+            unreachable!("a relay");
+        };
+        ui.label("Coil");
+        let mut chosen = None;
+        egui::ComboBox::from_id_salt(("relay", id))
+            .selected_text(format_value(*coil_voltage, "V"))
+            .show_ui(ui, |ui| {
+                for (volts, ..) in dunbrec_core::RELAY_COILS {
+                    let name = format_value(volts, "V");
+                    // Choosing the present one again restores its values.
+                    if ui.selectable_label(*coil_voltage == volts, name).clicked() {
+                        chosen = Some(volts);
+                    }
+                }
+            });
+        ui.end_row();
+        if let Some(volts) = chosen {
+            let form = *form;
+            *kind = ComponentKind::relay(form, volts);
+            return true;
+        }
+        // Short names: a wide first column cuts off a narrow panel.
+        let mut changed = self.value(ui, id, "Resistance", "Ω", coil_resistance);
+        changed |= self.value(ui, id, "Inductance", "H", coil_inductance);
+        changed |= self.value(ui, id, "Pull-in", "V", pull_in);
+        changed |= self.value(ui, id, "Drop-out", "V", drop_out);
+        changed |= self.value(ui, id, "Operate time", "s", operate_time);
+        changed |= self.value(ui, id, "Release time", "s", release_time);
+        help_row(
+            ui,
+            "A1 and A2 are the coil, either way round. Each common contact, C, \
+             rests on NC and moves to NO when the coil's current reaches what \
+             the pull-in voltage drives; it stays until the current falls to \
+             that of the drop-out voltage. Put a diode across the coil, its \
+             cathode to the positive end: switching the coil off otherwise \
+             makes a spike of hundreds of volts. Changing a value while the \
+             circuit runs restarts it.",
+        );
+        changed
+    }
+
+    /// A variable capacitor's knob and its two ends.
+    fn variable_capacitor(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        kind: &mut ComponentKind,
+    ) -> bool {
+        let now = kind.variable_capacitance().unwrap_or_default();
+        let ComponentKind::VariableCapacitor {
+            minimum,
+            maximum,
+            setting,
+        } = kind
+        else {
+            unreachable!("a variable capacitor");
+        };
+        ui.label("Capacitance");
+        ui.label(format_value(now, "F"));
+        ui.end_row();
+        ui.label("Setting");
+        let slider = ui.add(egui::Slider::new(setting, 0.0..=1.0).fixed_decimals(3));
+        ui.end_row();
+        if slider.dragged() && !slider.drag_started() {
+            self.continuous = true;
+        }
+        let mut changed = slider.changed();
+        changed |= self.value(ui, id, "Minimum", "F", minimum);
+        changed |= self.value(ui, id, "Maximum", "F", maximum);
+        help_row(
+            ui,
+            "Drag the slider, or click it and use the arrow keys, to tune; also while \
+             the circuit runs.",
+        );
+        changed
+    }
+
+    /// An antenna's stations, each with its four values.
+    fn antenna(&mut self, ui: &mut Ui, id: ComponentId, stations: &mut Vec<Station>) -> bool {
+        let mut changed = false;
+        let mut removed = None;
+        for (number, station) in stations.iter_mut().enumerate() {
+            ui.strong(format!("Station {}", number + 1));
+            if ui.button("Remove").clicked() {
+                removed = Some(number);
+            }
+            ui.end_row();
+            for (label, unit, value) in [
+                ("Frequency", "Hz", &mut station.frequency),
+                ("Strength", "V", &mut station.amplitude),
+                ("Tone", "Hz", &mut station.tone),
+                ("Depth", "", &mut station.depth),
+            ] {
+                let field = format!("{number}:{label}");
+                changed |= self.keyed_value(ui, key(id, &field), label, unit, value);
+            }
+        }
+        if let Some(number) = removed {
+            stations.remove(number);
+            // What was typed belonged to the station that was there.
+            self.buffers.clear();
+            changed = true;
+        }
+        if stations.len() < MOST_STATIONS {
+            ui.label("");
+            if ui.button("Add station").clicked() {
+                stations.push(STATIONS[1]);
+                changed = true;
+            }
+            ui.end_row();
+        }
+        help_row(
+            ui,
+            "A long wire aerial, with ground as its other end. Each station is a \
+             carrier whose strength follows a tone: Strength is its peak voltage, \
+             Depth from 0 to 1 how far the tone swings it. To a circuit the antenna \
+             looks like 200 pF in series with 25 Ω, so couple it to a tuned circuit \
+             through a small capacitor.",
+        );
+        changed
     }
 
     /// A turns ratio field ("10:1", "1:20"); true if `ratio` changed.
@@ -968,6 +1142,9 @@ fn parse_pwl(text: &str) -> Option<Vec<(f64, f64)>> {
     (!points.is_empty() && rising).then_some(points)
 }
 
+/// The most stations an antenna can be given.
+const MOST_STATIONS: usize = 8;
+
 /// The languages a demo program comes in, and what to call them.
 const DEMO_LANGUAGES: &[(SourceLanguage, &str)] = &[
     (SourceLanguage::Cpp, "Arduino"),
@@ -1010,6 +1187,9 @@ pub fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Resistor { .. } => "Resistor",
         ComponentKind::Capacitor { .. } => "Capacitor",
         ComponentKind::Inductor { .. } => "Inductor",
+        ComponentKind::VariableCapacitor { .. } => "Variable capacitor",
+        ComponentKind::Antenna { .. } => "Antenna",
+        ComponentKind::Earphone { .. } => "Crystal earphone",
         ComponentKind::VoltageSource { .. } => "Voltage source",
         ComponentKind::CurrentSource { .. } => "Current source",
         ComponentKind::Diode { .. } => "Diode",
@@ -1036,6 +1216,11 @@ pub fn kind_name(kind: &ComponentKind) -> &'static str {
             ..
         } => "DPST switch",
         ComponentKind::MultiSwitch { .. } => "DPDT switch",
+        ComponentKind::Relay {
+            form: dunbrec_core::RelayForm::Spdt,
+            ..
+        } => "SPDT relay",
+        ComponentKind::Relay { .. } => "DPDT relay",
         ComponentKind::Potentiometer { .. } => "Potentiometer",
         ComponentKind::Transformer {
             centre_tapped: false,
