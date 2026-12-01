@@ -8,7 +8,7 @@ quotes; git has those.
 
 ## Status (2026-12-01)
 
-- **0.8.0** is released and published. **0.9.0** is on branch `0.9.0`.
+- **0.9.0** is released and published. **0.10.0** is on branch `0.10.0`.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes). Not yet tried with a request from an outside fork.
 - **In 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
@@ -31,9 +31,8 @@ quotes; git has those.
   browser. Not tried on a real printer.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
   this file and commit messages). The user asked for the fixes to be made for them: most are
-  done, the larger reorganisations are not, and nothing of it is released. The report records
-  the state of each item.
-- The new `Dependencies` job in the check workflow has not run on GitHub.
+  done and released in 0.9.0; the larger reorganisations are not done. The report records the
+  state of each item.
 - **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
   assistant answers, the new conversation on changing model, the bar display's bolder look, and
   several chains on neighbouring chip pins. Of transformers, only the power supply example is known
