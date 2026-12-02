@@ -18,7 +18,7 @@ quotes; git has those.
   this file and commit messages). The user asked for the fixes to be made for them: most are
   done and released in 0.9.0; the larger reorganisations are not done. The report records the
   state of each item.
-- 806 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 807 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -164,9 +164,8 @@ cargo fmt --all
 11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
     as "singular", as transformers did before they were guarded (see the development notes).
     A relay's coil with its diode is guarded and tested.
-12. **SPICE import of `POLY` sources** (seen in the code, untested): an `E` or `G` line with
-    `POLY` may be read as a plain gain, with no warning. Our own uA741 model is recognised whole,
-    but another maker's op-amp model may hold these.
+12. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
+    holds them will not work. Supporting them is not planned or agreed.
 13. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
     one end of the jump may end the run as "timestep too small" (see Relays in the
     development notes).

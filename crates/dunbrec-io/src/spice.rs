@@ -585,6 +585,17 @@ impl Importer {
                 })
             };
 
+            // `E1 a b POLY(2) …`: read as a plain source it would be wrong.
+            if matches!(letter, 'E' | 'F' | 'G' | 'H')
+                && t.get(3).is_some_and(|w| w.eq_ignore_ascii_case("poly"))
+            {
+                self.warn(
+                    number,
+                    format!("{first}: POLY sources are not supported; skipped"),
+                );
+                continue;
+            }
+
             let (kind, nets): (K, Vec<String>) = match letter {
                 'R' => {
                     need(4)?;
@@ -1170,6 +1181,23 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
 mod tests {
     use super::*;
     use dunbrec_core::build_netlist;
+
+    #[test]
+    fn poly_sources_are_skipped_with_a_warning() {
+        let back = import(
+            "poly
+             R1 a 0 1k
+             E1 b 0 POLY(2) (a,0) (c,0) 0 .5 .5
+             G1 b 0 poly(1) a 0 0 1m
+             F1 b 0 POLY(2) v1 v2 0 1 1
+             H1 b 0 POLY(1) v1 0 1k
+",
+        )
+        .unwrap();
+        assert_eq!(back.parts.len(), 1);
+        assert_eq!(back.warnings.len(), 4, "{:?}", back.warnings);
+        assert!(back.warnings[0].starts_with("line 3: E1: POLY"));
+    }
 
     #[test]
     fn subcircuits_may_follow_their_use() {
