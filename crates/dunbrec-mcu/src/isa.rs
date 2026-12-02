@@ -290,7 +290,7 @@ pub fn register_name(addr: u16) -> Option<&'static str> {
 
 /// Name of the register at I/O address `io` (0 to 63, as IN and OUT use).
 pub fn io_name(io: u8) -> Option<&'static str> {
-    register_name(0x20 + io as u16)
+    register_name(0x20 + u16::from(io))
 }
 
 #[cfg(test)]

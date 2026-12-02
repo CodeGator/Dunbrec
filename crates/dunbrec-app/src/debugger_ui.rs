@@ -13,7 +13,7 @@ use dunbrec_core::{ComponentKind, Netlist, SOURCE_PREFIX, SourceLanguage, units:
 use dunbrec_mcu::CpuSnapshot;
 use dunbrec_mcu::asm_text::{Assembled, assemble};
 use dunbrec_mcu::disasm::{Line, disassemble};
-use dunbrec_sim::{FirmwareFiles, HaltReason, McuHalt, McuInfo};
+use dunbrec_sim::{FirmwareFiles, HaltReason, McuHalt, McuIndex, McuInfo};
 use egui::{Color32, RichText, ScrollArea, Sense, Ui, vec2};
 
 use crate::live::{Command, DebugSetup, LiveSim};
@@ -130,7 +130,7 @@ fn mcu_parts(netlist: &Netlist) -> Vec<(String, String, f64)> {
 fn words(image: &[u8]) -> Vec<u16> {
     image
         .chunks(2)
-        .map(|p| p[0] as u16 | (*p.get(1).unwrap_or(&0xFF) as u16) << 8)
+        .map(|p| u16::from(p[0]) | u16::from(*p.get(1).unwrap_or(&0xFF)) << 8)
         .collect()
 }
 
@@ -218,7 +218,7 @@ impl Debugger {
             .enumerate()
             .filter_map(|(part, (designator, _, _))| {
                 let set = self.breakpoints.get(designator)?;
-                (!set.is_empty()).then(|| (part, set.iter().copied().collect()))
+                (!set.is_empty()).then(|| (McuIndex(part), set.iter().copied().collect()))
             })
             .collect();
         DebugSetup {
@@ -253,22 +253,22 @@ impl Debugger {
     }
 
     /// The state asked for with a snapshot request.
-    pub fn on_state(&mut self, part: usize, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
+    pub fn on_state(&mut self, part: McuIndex, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
         if self.index_of(part, sim_mcus) == Some(self.selected) {
             self.store(snapshot, None);
         }
     }
 
     /// Our index of the microcontroller the simulation calls `part`.
-    fn index_of(&self, part: usize, sim_mcus: &[McuInfo]) -> Option<usize> {
-        let designator = &sim_mcus.get(part)?.designator;
+    fn index_of(&self, part: McuIndex, sim_mcus: &[McuInfo]) -> Option<usize> {
+        let designator = &sim_mcus.get(part.0)?.designator;
         self.mcus.iter().position(|m| &m.designator == designator)
     }
 
     /// The selected microcontroller's number in the running simulation, or
     /// in the one that would start now if none runs. `None` if the running
     /// simulation does not have it (the circuit changed since it started).
-    fn part(&self, live: &Option<LiveSim>) -> Option<usize> {
+    fn part(&self, live: &Option<LiveSim>) -> Option<McuIndex> {
         let designator = &self.mcus.get(self.selected)?.designator;
         match live {
             Some(l) => l
@@ -276,7 +276,7 @@ impl Debugger {
                 .iter()
                 .find(|m| &m.designator == designator)
                 .map(|m| m.part),
-            None => Some(self.selected),
+            None => Some(McuIndex(self.selected)),
         }
     }
 
@@ -926,13 +926,13 @@ loop: rjmp loop
         d.toggle_breakpoint(&mut None, 5); // cleared again
         let setup = d.setup(&n, true);
         assert!(setup.start_paused);
-        assert_eq!(setup.breakpoints, vec![(1, vec![9])]);
+        assert_eq!(setup.breakpoints, vec![(McuIndex(1), vec![9])]);
         // The first has none.
         assert!(
             d.setup(&n, false)
                 .breakpoints
                 .iter()
-                .all(|(part, _)| *part == 1)
+                .all(|(part, _)| *part == McuIndex(1))
         );
     }
 
@@ -961,18 +961,18 @@ loop: rjmp loop
         d.load(&n, &dunbrec_sim::NoFiles);
         assert!(!d.show);
         let stepped = McuHalt {
-            part: 0,
+            part: McuIndex(0),
             reason: HaltReason::Stepped,
         };
         let sim = [McuInfo {
-            part: 0,
+            part: McuIndex(0),
             element: 0,
             designator: "U1".into(),
         }];
         d.on_halt(stepped, snapshot(1, [0; 32]), &sim);
         assert!(!d.show, "a step does not open the window");
         let hit = McuHalt {
-            part: 0,
+            part: McuIndex(0),
             reason: HaltReason::Breakpoint,
         };
         d.on_halt(hit, snapshot(5, [0; 32]), &sim);
@@ -1011,12 +1011,12 @@ loop: rjmp loop
         frame(&mut d);
         d.on_halt(
             McuHalt {
-                part: 0,
+                part: McuIndex(0),
                 reason: HaltReason::Breakpoint,
             },
             snapshot(0, [1; 32]),
             &[McuInfo {
-                part: 0,
+                part: McuIndex(0),
                 element: 0,
                 designator: "U1".into(),
             }],

@@ -1289,6 +1289,10 @@ impl ComponentKind {
     /// A relay with the usual values for a coil of `coil_voltage` volts: the
     /// nearest of [`RELAY_COILS`], scaled to the voltage asked for at the
     /// same power.
+    ///
+    /// # Panics
+    ///
+    /// Never: there is always a coil to be nearest.
     pub fn relay(form: RelayForm, coil_voltage: f64) -> ComponentKind {
         let &(volts, ohms, henries) = RELAY_COILS
             .iter()
@@ -1603,12 +1607,12 @@ impl Wire {
             return false;
         }
         let (d, e) = (self.b - self.a, p - self.a);
-        let cross = d.x as i64 * e.y as i64 - d.y as i64 * e.x as i64;
+        let cross = i64::from(d.x) * i64::from(e.y) - i64::from(d.y) * i64::from(e.x);
         if cross != 0 {
             return false;
         }
-        let dot = d.x as i64 * e.x as i64 + d.y as i64 * e.y as i64;
-        let len2 = d.x as i64 * d.x as i64 + d.y as i64 * d.y as i64;
+        let dot = i64::from(d.x) * i64::from(e.x) + i64::from(d.y) * i64::from(e.y);
+        let len2 = i64::from(d.x) * i64::from(d.x) + i64::from(d.y) * i64::from(d.y);
         dot > 0 && dot < len2
     }
 }
@@ -1686,6 +1690,10 @@ impl Schematic {
     /// room for more, stand near enough to the middle for their positions to
     /// be added and multiplied, and no antenna has more stations than can be
     /// shown.
+    ///
+    /// # Errors
+    ///
+    /// The first reason found that it cannot be trusted.
     pub fn check(&self) -> Result<(), &'static str> {
         let mut seen = HashSet::new();
         let ids = self

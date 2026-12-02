@@ -18,6 +18,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
 ];
 
 /// The flash image of a built-in program.
+///
+/// # Panics
+///
+/// If a built-in program does not assemble, which the tests rule out.
 pub fn builtin(name: &str) -> Option<Vec<u8>> {
     let asm = match name {
         "blink" => blink(),

@@ -153,6 +153,11 @@ fn unused_net(names: &[String], mut wanted: String) -> String {
 
 /// Export `schematic` as a SPICE netlist. `directives` (e.g. `.tran 1u 1m`)
 /// are added before `.end`.
+///
+/// # Errors
+///
+/// If the schematic has problems that stop it being simulated, or holds parts
+/// that plain SPICE cannot express.
 pub fn export(
     schematic: &Schematic,
     title: &str,

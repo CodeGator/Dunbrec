@@ -15,7 +15,7 @@ fn words(source: &str) -> Vec<u16> {
     ok(source)
         .image
         .chunks(2)
-        .map(|p| p[0] as u16 | (p[1] as u16) << 8)
+        .map(|p| u16::from(p[0]) | u16::from(p[1]) << 8)
         .collect()
 }
 
@@ -75,7 +75,7 @@ fn every_instruction_word_survives_a_round_trip_through_the_disassembler() {
                 Ok(a) => {
                     let got: Vec<u16> = a.image[AT * 2..]
                         .chunks(2)
-                        .map(|p| p[0] as u16 | (p[1] as u16) << 8)
+                        .map(|p| u16::from(p[0]) | u16::from(p[1]) << 8)
                         .collect();
                     if got != expected {
                         failures.push(format!("{text:?}: {got:04X?} instead of {expected:04X?}"));

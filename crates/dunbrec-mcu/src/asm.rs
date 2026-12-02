@@ -108,12 +108,12 @@ pub mod mem {
 
 fn rd_rr(base: u16, d: u8, r: u8) -> u16 {
     assert!(d < 32 && r < 32, "register out of range");
-    base | ((r as u16 & 0x10) << 5) | ((d as u16) << 4) | (r as u16 & 0xF)
+    base | ((u16::from(r) & 0x10) << 5) | (u16::from(d) << 4) | (u16::from(r) & 0xF)
 }
 
 fn rd_k(base: u16, d: u8, k: u8) -> u16 {
     assert!((16..32).contains(&d), "immediate instructions need r16–r31");
-    base | ((k as u16 & 0xF0) << 4) | (((d - 16) as u16) << 4) | (k as u16 & 0xF)
+    base | ((u16::from(k) & 0xF0) << 4) | (u16::from(d - 16) << 4) | (u16::from(k) & 0xF)
 }
 
 macro_rules! two_reg {
@@ -132,7 +132,7 @@ macro_rules! one_reg {
     ($($name:ident = $base:expr),* $(,)?) => {
         $(pub fn $name(&mut self, d: u8) -> &mut Self {
             assert!(d < 32);
-            self.emit($base | (d as u16) << 4)
+            self.emit($base | u16::from(d) << 4)
         })*
     };
 }
@@ -176,6 +176,11 @@ impl Asm {
         self.fixups.push((self.code.len(), label.to_string(), kind));
     }
 
+    /// Name the next instruction's address.
+    ///
+    /// # Panics
+    ///
+    /// If a label of this name is already defined.
     pub fn label(&mut self, name: &str) -> &mut Self {
         let prev = self.labels.insert(name.to_string(), self.code.len());
         assert!(prev.is_none(), "label '{name}' defined twice");
@@ -183,6 +188,10 @@ impl Asm {
     }
 
     /// Pad with erased flash up to word address `addr`.
+    ///
+    /// # Panics
+    ///
+    /// If `addr` is behind what has already been written.
     pub fn org(&mut self, addr: usize) -> &mut Self {
         assert!(addr >= self.code.len(), "org moves backwards");
         self.code.resize(addr, 0xFFFF);
@@ -197,7 +206,7 @@ impl Asm {
     /// Bytes in flash (padded to a whole word), e.g. strings for LPM.
     pub fn bytes(&mut self, data: &[u8]) -> &mut Self {
         for pair in data.chunks(2) {
-            let w = pair[0] as u16 | (*pair.get(1).unwrap_or(&0) as u16) << 8;
+            let w = u16::from(pair[0]) | u16::from(*pair.get(1).unwrap_or(&0)) << 8;
             self.code.push(w);
         }
         self
@@ -263,19 +272,29 @@ impl Asm {
         self.ldi(d, 0xFF)
     }
 
+    /// `MOVW`: copy a pair of registers.
+    ///
+    /// # Panics
+    ///
+    /// If either register number is odd.
     pub fn movw(&mut self, d: u8, r: u8) -> &mut Self {
         assert!(d.is_multiple_of(2) && r.is_multiple_of(2));
-        self.emit(0x0100 | ((d as u16 / 2) << 4) | (r as u16 / 2))
+        self.emit(0x0100 | ((u16::from(d) / 2) << 4) | (u16::from(r) / 2))
     }
 
+    /// `MULS`: multiply signed.
+    ///
+    /// # Panics
+    ///
+    /// If either register is not one of r16 to r31.
     pub fn muls(&mut self, d: u8, r: u8) -> &mut Self {
         assert!((16..32).contains(&d) && (16..32).contains(&r));
-        self.emit(0x0200 | (((d - 16) as u16) << 4) | (r - 16) as u16)
+        self.emit(0x0200 | (u16::from(d - 16) << 4) | u16::from(r - 16))
     }
 
     fn mul_low(&mut self, base: u16, d: u8, r: u8) -> &mut Self {
         assert!((16..24).contains(&d) && (16..24).contains(&r));
-        self.emit(base | (((d - 16) as u16) << 4) | (r - 16) as u16)
+        self.emit(base | (u16::from(d - 16) << 4) | u16::from(r - 16))
     }
     pub fn mulsu(&mut self, d: u8, r: u8) -> &mut Self {
         self.mul_low(0x0300, d, r)
@@ -292,7 +311,11 @@ impl Asm {
 
     fn word_imm(&mut self, base: u16, d: u8, k: u8) -> &mut Self {
         assert!(matches!(d, 24 | 26 | 28 | 30) && k < 64);
-        self.emit(base | ((k as u16 & 0x30) << 2) | (((d - 24) as u16 / 2) << 4) | (k as u16 & 0xF))
+        self.emit(
+            base | ((u16::from(k) & 0x30) << 2)
+                | ((u16::from(d - 24) / 2) << 4)
+                | (u16::from(k) & 0xF),
+        )
     }
     pub fn adiw(&mut self, d: u8, k: u8) -> &mut Self {
         self.word_imm(0x9600, d, k)
@@ -303,7 +326,7 @@ impl Asm {
 
     fn io_bit(&mut self, base: u16, a: u8, b: u8) -> &mut Self {
         assert!(a < 32 && b < 8);
-        self.emit(base | (a as u16) << 3 | b as u16)
+        self.emit(base | u16::from(a) << 3 | u16::from(b))
     }
     pub fn cbi(&mut self, a: u8, b: u8) -> &mut Self {
         self.io_bit(0x9800, a, b)
@@ -320,7 +343,7 @@ impl Asm {
 
     fn reg_bit(&mut self, base: u16, d: u8, b: u8) -> &mut Self {
         assert!(d < 32 && b < 8);
-        self.emit(base | (d as u16) << 4 | b as u16)
+        self.emit(base | u16::from(d) << 4 | u16::from(b))
     }
     pub fn bld(&mut self, d: u8, b: u8) -> &mut Self {
         self.reg_bit(0xF800, d, b)
@@ -335,31 +358,41 @@ impl Asm {
         self.reg_bit(0xFE00, d, b)
     }
 
+    /// `IN`: read an I/O register.
+    ///
+    /// # Panics
+    ///
+    /// If `d` is not a register or `a` not one of the 64 I/O addresses.
     pub fn in_(&mut self, d: u8, a: u8) -> &mut Self {
         assert!(d < 32 && a < 64);
-        self.emit(0xB000 | ((a as u16 & 0x30) << 5) | (d as u16) << 4 | (a as u16 & 0xF))
+        self.emit(0xB000 | ((u16::from(a) & 0x30) << 5) | u16::from(d) << 4 | (u16::from(a) & 0xF))
     }
+    /// `OUT`: write an I/O register.
+    ///
+    /// # Panics
+    ///
+    /// If `r` is not a register or `a` not one of the 64 I/O addresses.
     pub fn out(&mut self, a: u8, r: u8) -> &mut Self {
         assert!(r < 32 && a < 64);
-        self.emit(0xB800 | ((a as u16 & 0x30) << 5) | (r as u16) << 4 | (a as u16 & 0xF))
+        self.emit(0xB800 | ((u16::from(a) & 0x30) << 5) | u16::from(r) << 4 | (u16::from(a) & 0xF))
     }
 
     pub fn lds(&mut self, d: u8, addr: u16) -> &mut Self {
-        self.emit(0x9000 | (d as u16) << 4).emit(addr)
+        self.emit(0x9000 | u16::from(d) << 4).emit(addr)
     }
     pub fn sts(&mut self, addr: u16, r: u8) -> &mut Self {
-        self.emit(0x9200 | (r as u16) << 4).emit(addr)
+        self.emit(0x9200 | u16::from(r) << 4).emit(addr)
     }
 
     fn disp(&mut self, y: bool, store: bool, d: u8, q: u8) -> &mut Self {
         assert!(d < 32 && q < 64);
-        let q = q as u16;
+        let q = u16::from(q);
         self.emit(
             0x8000
                 | ((q & 0x20) << 8)
                 | ((q & 0x18) << 7)
                 | (q & 7)
-                | (d as u16) << 4
+                | u16::from(d) << 4
                 | if y { 8 } else { 0 }
                 | if store { 0x200 } else { 0 },
         )
@@ -414,6 +447,11 @@ impl Asm {
     }
 
     /// Resolve labels and return the flash image (little-endian words).
+    ///
+    /// # Errors
+    ///
+    /// If a label is used but not defined, or is too far away for the instruction
+    /// that names it.
     pub fn finish(&self) -> Result<Vec<u8>, String> {
         let mut code = self.code.clone();
         for (at, label, kind) in &self.fixups {

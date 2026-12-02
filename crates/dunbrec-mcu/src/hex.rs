@@ -8,6 +8,11 @@ use std::fmt::Write;
 
 /// Parse an Intel HEX file into a flat image starting at address 0.
 /// Unwritten bytes are 0xFF (erased flash).
+///
+/// # Errors
+///
+/// The first record that is malformed, fails its checksum or lies outside the
+/// flash, or that the end record is missing.
 pub fn parse(text: &str) -> Result<Vec<u8>, String> {
     let mut image: Vec<u8> = Vec::new();
     let mut base: u32 = 0;
@@ -42,7 +47,7 @@ pub fn parse(text: &str) -> Result<Vec<u8>, String> {
         if bytes.iter().fold(0u8, |a, &b| a.wrapping_add(b)) != 0 {
             return Err(format!("line {line_no}: checksum error"));
         }
-        let address = u16::from_be_bytes([bytes[1], bytes[2]]) as u32;
+        let address = u32::from(u16::from_be_bytes([bytes[1], bytes[2]]));
         let data = &bytes[4..4 + count];
         match bytes[3] {
             0x00 => {
@@ -60,8 +65,8 @@ pub fn parse(text: &str) -> Result<Vec<u8>, String> {
                 saw_eof = true;
                 break;
             }
-            0x02 if count == 2 => base = (u16::from_be_bytes([data[0], data[1]]) as u32) << 4,
-            0x04 if count == 2 => base = (u16::from_be_bytes([data[0], data[1]]) as u32) << 16,
+            0x02 if count == 2 => base = u32::from(u16::from_be_bytes([data[0], data[1]])) << 4,
+            0x04 if count == 2 => base = u32::from(u16::from_be_bytes([data[0], data[1]])) << 16,
             // Start addresses: irrelevant for AVR, which starts at 0.
             0x03 | 0x05 => {}
             t => return Err(format!("line {line_no}: unsupported record type {t:02X}")),

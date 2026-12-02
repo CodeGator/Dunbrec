@@ -824,7 +824,7 @@ dependencies = [
  "keyring",
  "pulldown-cmark",
  "rfd",
- "ron 0.10.1",
+ "ron",
  "serde",
  "serde_json",
  "trash",
@@ -854,7 +854,7 @@ version = "0.10.0"
 dependencies = [
  "dunbrec-core",
  "dunbrec-sim",
- "ron 0.10.1",
+ "ron",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -926,7 +926,7 @@ dependencies = [
  "percent-encoding",
  "profiling",
  "raw-window-handle",
- "ron 0.11.0",
+ "ron",
  "serde",
  "static_assertions",
  "wasm-bindgen",
@@ -951,7 +951,7 @@ dependencies = [
  "log",
  "nohash-hasher",
  "profiling",
- "ron 0.11.0",
+ "ron",
  "serde",
  "smallvec",
  "unicode-segmentation",
@@ -2737,19 +2737,6 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
-]
-
-[[package]]
-name = "ron"
-version = "0.10.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "beceb6f7bf81c73e73aeef6dd1356d9a1b2b4909e1f0fc3e59b034f9572d7b7f"
-dependencies = [
- "base64 0.22.1",
- "bitflags 2.13.2",
- "serde",
- "serde_derive",
- "unicode-ident",
 ]
 
 [[package]]

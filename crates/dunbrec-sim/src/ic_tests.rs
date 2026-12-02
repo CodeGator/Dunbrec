@@ -503,7 +503,7 @@ fn cd4066_follows_a_control_signal_while_running() {
     let out = res.voltage("a2").unwrap();
     // High for the first half-millisecond of each period, low for the rest.
     for k in 0..3 {
-        let t = k as f64 * 1e-3;
+        let t = f64::from(k) * 1e-3;
         let on = res.at(out, t + 0.25e-3);
         let off = res.at(out, t + 0.75e-3);
         assert!(on > 4.8, "period {k}: on at {on} V");

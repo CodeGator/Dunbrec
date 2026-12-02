@@ -18,6 +18,10 @@ pub trait FirmwareFiles {
     /// The text of the file a circuit calls `name`, of at most `limit` bytes,
     /// or why it cannot be had. A relative name starts at the circuit's
     /// folder.
+    ///
+    /// # Errors
+    ///
+    /// Why the file cannot be had: refused, missing, too large or not text.
     fn read(&self, name: &str, limit: u64) -> Result<String, String>;
 }
 
@@ -33,6 +37,11 @@ impl FirmwareFiles for NoFiles {
 }
 
 /// Load the flash image a reference names.
+///
+/// # Errors
+///
+/// If no firmware or an unknown built-in is named, it is an ELF file, the file
+/// cannot be had, or it is not valid Intel HEX.
 pub fn load(reference: &str, files: &dyn FirmwareFiles) -> Result<Vec<u8>, String> {
     let reference = reference.trim();
     if reference.is_empty() {

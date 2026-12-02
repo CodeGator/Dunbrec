@@ -139,6 +139,10 @@ fn two_word(op: u16) -> bool {
 impl Atmega328p {
     /// A chip programmed with `image` (flash contents from address 0),
     /// just out of reset, with all pins floating inputs.
+    ///
+    /// # Errors
+    ///
+    /// If `image` is larger than the chip's flash.
     pub fn new(image: &[u8]) -> Result<Self, String> {
         if image.len() > FLASH_BYTES {
             return Err(format!(
@@ -148,7 +152,7 @@ impl Atmega328p {
         }
         let mut flash = vec![0xFFFFu16; FLASH_WORDS];
         for (i, pair) in image.chunks(2).enumerate() {
-            flash[i] = pair[0] as u16 | (*pair.get(1).unwrap_or(&0xFF) as u16) << 8;
+            flash[i] = u16::from(pair[0]) | u16::from(*pair.get(1).unwrap_or(&0xFF)) << 8;
         }
         let mut chip = Self {
             flash: flash.into(),
@@ -359,7 +363,7 @@ impl Atmega328p {
                     return Stop::Breakpoint;
                 }
                 let cycles = self.step();
-                self.tick(cycles as u64);
+                self.tick(u64::from(cycles));
                 self.armed = true;
                 steps = steps.saturating_sub(1);
             }
@@ -498,11 +502,11 @@ impl Atmega328p {
 
     fn znvs(r: u8, v: bool) -> u8 {
         let n = r & 0x80 != 0;
-        ((r == 0) as u8) << Z | (n as u8) << N | (v as u8) << V | ((n ^ v) as u8) << S
+        u8::from(r == 0) << Z | u8::from(n) << N | u8::from(v) << V | u8::from(n ^ v) << S
     }
 
     fn add8(&mut self, a: u8, b: u8, carry: bool) -> u8 {
-        let r = a.wrapping_add(b).wrapping_add(carry as u8);
+        let r = a.wrapping_add(b).wrapping_add(u8::from(carry));
         let cv = (a & b) | (b & !r) | (!r & a);
         let v = (a & b & !r) | (!a & !b & r);
         let bits = Self::znvs(r, v & 0x80 != 0) | ((cv >> 3 & 1) << H) | ((cv >> 7) << C);
@@ -512,7 +516,7 @@ impl Atmega328p {
 
     /// `a - b - carry`. With `chain` (SBC, SBCI, CPC), Z can only stay set.
     fn sub8(&mut self, a: u8, b: u8, carry: bool, chain: bool) -> u8 {
-        let r = a.wrapping_sub(b).wrapping_sub(carry as u8);
+        let r = a.wrapping_sub(b).wrapping_sub(u8::from(carry));
         let bv = (!a & b) | (b & r) | (r & !a);
         let v = (a & !b & !r) | (!a & b & r);
         let mut bits = Self::znvs(r, v & 0x80 != 0) | ((bv >> 3 & 1) << H) | ((bv >> 7) << C);
@@ -532,16 +536,16 @@ impl Atmega328p {
     fn shift_flags(&mut self, r: u8, c: bool) {
         let n = r & 0x80 != 0;
         let v = n ^ c;
-        let bits = ((r == 0) as u8) << Z
-            | (n as u8) << N
-            | (v as u8) << V
-            | ((n ^ v) as u8) << S
-            | (c as u8) << C;
+        let bits = u8::from(r == 0) << Z
+            | u8::from(n) << N
+            | u8::from(v) << V
+            | u8::from(n ^ v) << S
+            | u8::from(c) << C;
         self.set_flags(1 << H | 1 << T | 1 << I, bits);
     }
 
     fn mul_flags(&mut self, r: u16, c: bool) {
-        self.set_flags(!(1 << C | 1 << Z), ((r == 0) as u8) << Z | (c as u8) << C);
+        self.set_flags(!(1 << C | 1 << Z), u8::from(r == 0) << Z | u8::from(c) << C);
     }
 
     // --------------------------------------------------- execution ---
@@ -597,7 +601,7 @@ impl Atmega328p {
                             self.data[dh] as i8,
                             self.data[16 + (op & 0xF) as usize] as i8,
                         );
-                        let p = (a as i16 * b as i16) as u16;
+                        let p = (i16::from(a) * i16::from(b)) as u16;
                         self.set_pair(0, p);
                         self.mul_flags(p, p & 0x8000 != 0);
                         2
@@ -606,10 +610,10 @@ impl Atmega328p {
                         let a = self.data[16 + (op >> 4 & 7) as usize];
                         let b = self.data[16 + (op & 7) as usize];
                         let (p, fractional) = match op & 0x88 {
-                            0x00 => ((a as i8 as i16 * b as i16) as u16, false),
-                            0x08 => ((a as u16) * (b as u16), true),
-                            0x80 => ((a as i8 as i16 * b as i8 as i16) as u16, true),
-                            _ => ((a as i8 as i16 * b as i16) as u16, true),
+                            0x00 => ((i16::from(a as i8) * i16::from(b)) as u16, false),
+                            0x08 => (u16::from(a) * u16::from(b), true),
+                            0x80 => ((i16::from(a as i8) * i16::from(b as i8)) as u16, true),
+                            _ => ((i16::from(a as i8) * i16::from(b)) as u16, true),
                         };
                         let c = p & 0x8000 != 0;
                         let p = if fractional { p << 1 } else { p };
@@ -745,7 +749,7 @@ impl Atmega328p {
                     _ if op & 8 != 0 => self.invalid(op, at),
                     4 => {
                         let t = self.flag(T);
-                        self.data[d] = (self.data[d] & !(1 << bit)) | ((t as u8) << bit);
+                        self.data[d] = (self.data[d] & !(1 << bit)) | (u8::from(t) << bit);
                         1
                     }
                     5 => {
@@ -841,11 +845,11 @@ impl Atmega328p {
                 } else {
                     (!a15 && r15, !r15 && a15)
                 };
-                let bits = ((res == 0) as u8) << Z
-                    | (r15 as u8) << N
-                    | (v as u8) << V
-                    | ((r15 ^ v) as u8) << S
-                    | (c as u8) << C;
+                let bits = u8::from(res == 0) << Z
+                    | u8::from(r15) << N
+                    | u8::from(v) << V
+                    | u8::from(r15 ^ v) << S
+                    | u8::from(c) << C;
                 self.set_flags(1 << H | 1 << T | 1 << I, bits);
                 self.set_pair(rd, res);
                 2
@@ -870,7 +874,7 @@ impl Atmega328p {
             }
             _ => {
                 // MUL
-                let p = self.data[d] as u16 * self.data[r] as u16;
+                let p = u16::from(self.data[d]) * u16::from(self.data[r]);
                 self.set_pair(0, p);
                 self.mul_flags(p, p & 0x8000 != 0);
                 2
@@ -890,7 +894,7 @@ impl Atmega328p {
             0x1 => {
                 let r = 0u8.wrapping_sub(v);
                 let h = (r | v) >> 3 & 1;
-                let bits = Self::znvs(r, r == 0x80) | h << H | ((r != 0) as u8) << C;
+                let bits = Self::znvs(r, r == 0x80) | h << H | u8::from(r != 0) << C;
                 self.set_flags(1 << T | 1 << I, bits);
                 self.data[d] = r;
                 1
@@ -915,7 +919,7 @@ impl Atmega328p {
                 let top = match op & 0xF {
                     0x5 => v & 0x80,
                     0x6 => 0,
-                    _ => (self.flag(C) as u8) << 7,
+                    _ => u8::from(self.flag(C)) << 7,
                 };
                 let r = (v >> 1) | top;
                 self.shift_flags(r, v & 1 == 1);
@@ -927,7 +931,7 @@ impl Atmega328p {
                     // BSET / BCLR
                     let bit = ((op >> 4) & 7) as u8;
                     let set = op & 0x80 == 0;
-                    self.set_flags(!(1 << bit), (set as u8) << bit);
+                    self.set_flags(!(1 << bit), u8::from(set) << bit);
                     if set && bit == I {
                         self.irq_delay = true;
                     }

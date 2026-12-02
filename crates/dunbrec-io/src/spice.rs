@@ -1105,6 +1105,14 @@ fn transformer_name(c: &Coupling, taken: &mut HashSet<String>) -> String {
     name
 }
 
+/// Read a SPICE netlist.
+///
+/// # Errors
+///
+/// If an element is short of fields or has a value that cannot be read, a
+/// subcircuit is not defined or is used with the wrong number of nodes, or the
+/// netlist is larger than Dunbrec imports. Lines that are only unsupported are
+/// warnings instead.
 pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
     let (title, lines) = logical_lines(text);
     let mut imp = Importer {

@@ -10,7 +10,7 @@ use crate::{
     Circuit, HaltReason, McuHalt, SimError, Transient, TransientOptions, TransientResult,
     operating_point, transient,
 };
-use crate::{FirmwareFiles, NoFiles};
+use crate::{FirmwareFiles, McuIndex, NoFiles};
 
 fn r(ohms: f64) -> K {
     K::Resistor { resistance: ohms }
@@ -175,7 +175,7 @@ fn adc_follows_a_changing_voltage() {
     for (k, &v) in readings.iter().enumerate() {
         let expect = (k + 1) as f64 * 0.1 / 1.0 * 1024.0;
         assert!(
-            (v as f64 - expect).abs() < 6.0,
+            (f64::from(v) - expect).abs() < 6.0,
             "reading {k}: {v} vs {expect}"
         );
     }
@@ -379,17 +379,17 @@ fn a_breakpoint_halts_the_whole_simulation_at_its_exact_time() {
     let late = a.label_address("late").unwrap();
     let circuit = circuit_with_program(NetlistBuilder::new(), &a, "bp");
     let mut sim = start(circuit, TransientOptions::free_running(1e-6)).unwrap();
-    sim.set_breakpoints(0, &[late]);
+    sim.set_breakpoints(McuIndex(0), &[late]);
 
     let (halt, t) = until_halt(&mut sim);
     assert_eq!(
         halt,
         McuHalt {
-            part: 0,
+            part: McuIndex(0),
             reason: HaltReason::Breakpoint
         }
     );
-    let snap = sim.mcu_snapshot(0).unwrap();
+    let snap = sim.mcu_snapshot(McuIndex(0)).unwrap();
     assert_eq!(snap.pc, late, "stopped before the breakpoint's instruction");
     // SBI DDRB (2) + SBI PORTB (2) + two NOPs: cycle 6. The simulated time
     // is that cycle, to within half a cycle.
@@ -403,7 +403,7 @@ fn a_breakpoint_halts_the_whole_simulation_at_its_exact_time() {
     let (halt, t2) = until_halt(&mut sim);
     assert_eq!(halt.reason, HaltReason::Breakpoint);
     assert!((t2 - t - 8.0 / 16e6).abs() < 1e-9, "{}", t2 - t);
-    assert_eq!(sim.mcu_snapshot(0).unwrap().pc, late);
+    assert_eq!(sim.mcu_snapshot(McuIndex(0)).unwrap().pc, late);
     assert!(sim.sample().voltages[d13] > 4.9);
 }
 
@@ -416,11 +416,11 @@ fn single_steps_advance_the_chip_and_the_circuit_together() {
     // RJMP 2, then round again: SBI 2, NOP 1.
     let mut cycle = 0u64;
     for (n, cost) in [2u64, 2, 1, 1, 2, 2, 2, 1].into_iter().enumerate() {
-        sim.step_mcu(0);
+        sim.step_mcu(McuIndex(0));
         let (halt, t) = until_halt(&mut sim);
         assert_eq!(halt.reason, HaltReason::Stepped, "step {n}");
         cycle += cost;
-        let snap = sim.mcu_snapshot(0).unwrap();
+        let snap = sim.mcu_snapshot(McuIndex(0)).unwrap();
         assert_eq!(snap.cycle, cycle, "step {n}");
         assert!(
             (t - cycle as f64 / 16e6).abs() < 0.5 / 16e6,
@@ -462,10 +462,10 @@ fn an_input_edge_during_a_step_does_not_make_it_run_two_instructions() {
         let circuit = circuit_with_program(b, &a, "edge");
         let mut sim = start(circuit, TransientOptions::free_running(1e-6)).unwrap();
         for n in 1..=10u64 {
-            sim.step_mcu(0);
+            sim.step_mcu(McuIndex(0));
             let (halt, _) = until_halt(&mut sim);
             assert_eq!(halt.reason, HaltReason::Stepped);
-            let snap = sim.mcu_snapshot(0).unwrap();
+            let snap = sim.mcu_snapshot(McuIndex(0)).unwrap();
             assert_eq!(
                 (snap.pc as u64, snap.cycle),
                 (n, 2 * n),

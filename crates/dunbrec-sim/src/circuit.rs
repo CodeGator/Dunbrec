@@ -57,6 +57,10 @@ impl Circuit {
     /// Prepare a netlist for simulation. Fails if the netlist has errors,
     /// uses unsupported devices, has invalid values, or is topologically
     /// unsolvable (voltage-source loops, current sources with no return path).
+    ///
+    /// # Errors
+    ///
+    /// As above.
     pub fn from_netlist(netlist: &Netlist, models: &ModelLibrary) -> Result<Self, SimError> {
         let errors: Vec<_> = netlist
             .diagnostics

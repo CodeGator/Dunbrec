@@ -188,12 +188,12 @@ mod tests {
         let mut v = [f64::NAN; LOGIC_CHANNELS];
         // A slow ramp 0 → 5 → 0: switches high at 3.5 V and low at 1.5 V.
         for k in 0..=100 {
-            let t = k as f64 * 1e-4;
+            let t = f64::from(k) * 1e-4;
             // Offset by 0.05 V so no sample sits exactly on a threshold.
             let volts = if k <= 50 {
-                k as f64 * 0.1
+                f64::from(k) * 0.1
             } else {
-                (100 - k) as f64 * 0.1
+                f64::from(100 - k) * 0.1
             } + 0.05;
             v[0] = volts;
             la.push(t, v);

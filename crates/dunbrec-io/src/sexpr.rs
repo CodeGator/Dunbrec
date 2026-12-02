@@ -67,6 +67,11 @@ impl Sexp {
 /// included.
 const MAX_DEPTH: usize = 100;
 
+/// Read the first S-expression of `text`.
+///
+/// # Errors
+///
+/// If the brackets or a string do not close, or lists are nested too deeply.
 pub fn parse(text: &str) -> Result<Sexp, SexpError> {
     let bytes = text.as_bytes();
     let mut pos = 0;

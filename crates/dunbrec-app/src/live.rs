@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use dunbrec_core::{Element, ModelLibrary, Netlist};
 use dunbrec_mcu::CpuSnapshot;
 use dunbrec_sim::{
-    Circuit, FirmwareFiles, McuHalt, McuInfo, Sample, SerialByte, Transient, TransientOptions,
+    Circuit, FirmwareFiles, McuHalt, McuIndex, McuInfo, Sample, SerialByte, Transient,
+    TransientOptions,
 };
 
 pub enum Command {
@@ -31,17 +32,17 @@ pub enum Command {
     /// Stop microcontroller `part` before these word addresses, replacing
     /// its previous breakpoints.
     SetBreakpoints {
-        part: usize,
+        part: McuIndex,
         words: Vec<usize>,
     },
     /// Run microcontroller `part` for exactly one instruction. The
     /// simulation then stays paused, answered by [`Event::Halted`].
     Step {
-        part: usize,
+        part: McuIndex,
     },
     /// Ask for the state of microcontroller `part` ([`Event::McuState`]).
     Snapshot {
-        part: usize,
+        part: McuIndex,
     },
 }
 
@@ -65,7 +66,7 @@ pub enum Event {
     },
     /// The state of a microcontroller, as asked for.
     McuState {
-        part: usize,
+        part: McuIndex,
         snapshot: CpuSnapshot,
     },
     Error(String),
@@ -76,7 +77,7 @@ pub enum Event {
 #[derive(Debug, Clone, Default)]
 pub struct DebugSetup {
     /// Breakpoints (word addresses) per microcontroller index.
-    pub breakpoints: Vec<(usize, Vec<usize>)>,
+    pub breakpoints: Vec<(McuIndex, Vec<usize>)>,
     /// Start paused, at time zero, so the first instruction can be stepped.
     pub start_paused: bool,
 }
@@ -787,7 +788,7 @@ mod tests {
             1e-3,
             &crate::fence::Files::new("", Some(dir)),
             DebugSetup {
-                breakpoints: vec![(0, vec![late])],
+                breakpoints: vec![(McuIndex(0), vec![late])],
                 start_paused: false,
             },
         )
@@ -809,14 +810,14 @@ mod tests {
         );
 
         // One step runs CBI (2 cycles) and halts again.
-        live.send(Command::Step { part: 0 });
+        live.send(Command::Step { part: McuIndex(0) });
         assert!(live.paused);
         let (halt, snap) = wait_halt(&live);
         assert_eq!(halt.reason, HaltReason::Stepped);
         assert_eq!((snap.pc, snap.cycle), (late + 1, 8));
 
         // The state can be asked for without moving.
-        live.send(Command::Snapshot { part: 0 });
+        live.send(Command::Snapshot { part: McuIndex(0) });
         let deadline = Instant::now() + Duration::from_secs(5);
         let state = 'wait: loop {
             for e in live.poll() {
@@ -827,7 +828,7 @@ mod tests {
             assert!(Instant::now() < deadline, "no state");
             thread::sleep(Duration::from_millis(5));
         };
-        assert_eq!((state.0, state.1.cycle), (0, 8));
+        assert_eq!((state.0, state.1.cycle), (McuIndex(0), 8));
 
         // Resuming runs on to the next pass through the breakpoint.
         live.send(Command::Resume);
@@ -862,7 +863,7 @@ mod tests {
                 .all(|e| !matches!(e, Event::Halted { .. }))
         );
         for (n, regs) in [(1u64, (7u8, 0u8)), (2, (7, 9))] {
-            live.send(Command::Step { part: 0 });
+            live.send(Command::Step { part: McuIndex(0) });
             let (halt, snap) = wait_halt(&live);
             assert_eq!(halt.reason, HaltReason::Stepped);
             assert_eq!((snap.pc as u64, snap.cycle), (n, n));

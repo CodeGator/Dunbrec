@@ -61,6 +61,10 @@ impl OperatingPoint {
 /// Solve for the DC operating point: capacitors open, inductors shorted,
 /// sources at their t = 0 value. Nonlinear circuits are solved by
 /// Newton-Raphson iteration with gmin and source stepping as fallbacks.
+///
+/// # Errors
+///
+/// If the circuit is singular or the solution does not converge.
 pub fn operating_point(circuit: &Circuit) -> Result<OperatingPoint, SimError> {
     let mut ws = Workspace::new(circuit.unknown_count());
     let x = crate::digital::operating_solution(circuit, &mut ws, &Tolerances::default())?;

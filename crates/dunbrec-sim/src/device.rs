@@ -307,7 +307,7 @@ impl History {
         if error <= 0.0 || !error.is_finite() {
             return None;
         }
-        Some(h * (tol / error).powf(1.0 / order as f64))
+        Some(h * (tol / error).powf(1.0 / f64::from(order)))
     }
 }
 
@@ -1275,7 +1275,7 @@ mod tests {
         // A sampled sine (50 points per period) crosses zero cleanly.
         let mut d = RingDetector::default();
         let any = (0..500)
-            .map(|k| (std::f64::consts::TAU * k as f64 / 50.0 + 0.01).sin())
+            .map(|k| (std::f64::consts::TAU * f64::from(k) / 50.0 + 0.01).sin())
             .any(|x| d.push(x, 1e-9));
         assert!(!any);
 

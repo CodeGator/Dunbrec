@@ -251,7 +251,7 @@ impl Atmega328p {
         if wide {
             u16::from_le_bytes([self.data[addr], self.data[addr + 1]])
         } else {
-            self.data[addr] as u16
+            u16::from(self.data[addr])
         }
     }
 
@@ -517,7 +517,10 @@ impl Atmega328p {
         let Some(byte) = self.usart.buffer.take() else {
             return;
         };
-        let ubrr = u16::from_le_bytes([self.data[UBRR0L], self.data[UBRR0H] & 0x0F]) as u64;
+        let ubrr = u64::from(u16::from_le_bytes([
+            self.data[UBRR0L],
+            self.data[UBRR0H] & 0x0F,
+        ]));
         let double = self.data[UCSR0A] & 0x02 != 0;
         let bit_cycles = (ubrr + 1) * if double { 8 } else { 16 };
         let c = self.data[UCSR0C];
@@ -529,9 +532,9 @@ impl Atmega328p {
             7 => 9,
             _ => 8,
         };
-        let mut word = byte as u16;
+        let mut word = u16::from(byte);
         if data_bits == 9 {
-            word |= ((self.data[UCSR0B] & 1) as u16) << 8;
+            word |= u16::from(self.data[UCSR0B] & 1) << 8;
         }
         word &= (1u16 << data_bits) - 1;
         let mut bits = word << 1;
@@ -540,7 +543,7 @@ impl Atmega328p {
         if parity >= 2 {
             let odd = word.count_ones() % 2 == 1;
             let p = if parity == 2 { odd } else { !odd };
-            bits |= (p as u16) << len;
+            bits |= u16::from(p) << len;
             len += 1;
         }
         let stops = if c & 0x08 != 0 { 2 } else { 1 };
@@ -550,7 +553,7 @@ impl Atmega328p {
         }
         self.usart.shift = Some(Frame {
             bits,
-            len: len as u64,
+            len: u64::from(len),
             start,
             bit_cycles,
             byte,
@@ -638,7 +641,8 @@ impl Atmega328p {
             for ch in 0..2 {
                 if self.oc_connected(t, ch) {
                     let (port, bit) = def.pins[ch];
-                    val[port] = (val[port] & !(1 << bit)) | ((self.timers[t].oc[ch] as u8) << bit);
+                    val[port] =
+                        (val[port] & !(1 << bit)) | (u8::from(self.timers[t].oc[ch]) << bit);
                 }
             }
         }
@@ -646,13 +650,13 @@ impl Atmega328p {
         if self.tx_enabled() {
             dir[0] |= 2;
             pull[0] &= !2;
-            val[0] = (val[0] & !2) | ((self.tx_level() as u8) << 1);
+            val[0] = (val[0] & !2) | (u8::from(self.tx_level()) << 1);
         }
         if d[UCSR0B] & 0x10 != 0 {
             // Receiver enabled: RXD is an input.
             dir[0] &= !1;
         }
-        let pack = |b: [u8; 3]| b[0] as u64 | (b[1] as u64) << 8 | (b[2] as u64) << 14;
+        let pack = |b: [u8; 3]| u64::from(b[0]) | u64::from(b[1]) << 8 | u64::from(b[2]) << 14;
         let out: [u8; 3] = std::array::from_fn(|p| val[p] & dir[p]);
         pack(dir) | pack(out) << 20 | pack(pull) << 40
     }
@@ -759,8 +763,8 @@ impl Atmega328p {
             TCNT1H | ICR1H => self.temp,
             UCSR0A => {
                 (self.data[UCSR0A] & 0x03)
-                    | (self.usart.buffer.is_none() as u8) << 5
-                    | (self.usart.txc as u8) << 6
+                    | u8::from(self.usart.buffer.is_none()) << 5
+                    | u8::from(self.usart.txc) << 6
             }
             UDR0 => 0,
             _ => self.data[addr],

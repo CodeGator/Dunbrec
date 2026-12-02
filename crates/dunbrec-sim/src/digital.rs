@@ -987,7 +987,7 @@ mod tests {
 
         // Counter: five rising edges -> 0101.
         for k in 0..5 {
-            let t = 10e-6 + k as f64 * 1e-6;
+            let t = 10e-6 + f64::from(k) * 1e-6;
             sys.input_event(t, 1, 0, Low);
             sys.input_event(t + 0.5e-6, 1, 0, High);
             sys.advance(t + 0.9e-6);

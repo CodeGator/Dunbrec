@@ -29,7 +29,7 @@ use crate::dc::OperatingPoint;
 use crate::device::{Integration, StampContext, Tolerances};
 use crate::digital::{CMOS_5V, DigitalSystem, Logic, settle_dc};
 use crate::error::SimError;
-use crate::mcu::{MCU_VIH, MCU_VIL, McuHalt, McuInfo, McuSystem, SerialByte};
+use crate::mcu::{MCU_VIH, MCU_VIL, McuHalt, McuIndex, McuInfo, McuSystem, SerialByte};
 use crate::newton::{TRANSIENT_MAX_ITERATIONS, Workspace, dc_solve, newton};
 use crate::stamp::{SolutionView, node_rows};
 
@@ -138,7 +138,7 @@ enum WatchTarget {
     /// A logic input: (part, input, level it signals).
     Logic(usize, usize, Logic),
     /// A microcontroller pin: (part, pin, level it signals).
-    Mcu(usize, usize, bool),
+    Mcu(McuIndex, usize, bool),
 }
 
 /// Limits on how far ahead a microcontroller may run before syncing with
@@ -178,6 +178,10 @@ pub struct Transient {
 impl Transient {
     /// Compute the initial operating point (honouring capacitor and inductor
     /// initial conditions) and prepare to step.
+    ///
+    /// # Errors
+    ///
+    /// As [`with_firmware`](Self::with_firmware).
     pub fn new(circuit: Circuit, options: TransientOptions) -> Result<Self, SimError> {
         Self::with_firmware(circuit, options, &NoFiles)
     }
@@ -185,6 +189,11 @@ impl Transient {
     /// [`new`](Self::new), reading the files that microcontrollers name
     /// through `files`. Without it they run only built-in programs and the
     /// sources the circuit holds.
+    ///
+    /// # Errors
+    ///
+    /// If the options cannot be used, the starting point cannot be solved, or a
+    /// microcontroller's program cannot be loaded.
     pub fn with_firmware(
         mut circuit: Circuit,
         options: TransientOptions,
@@ -318,6 +327,10 @@ impl Transient {
 
     /// Change the largest allowed step (e.g. when the oscilloscope
     /// timebase changes). Sources may still impose a smaller limit.
+    ///
+    /// # Errors
+    ///
+    /// [`SimError::InvalidOptions`] if `max_step` is not above zero.
     pub fn set_max_step(&mut self, max_step: f64) -> Result<(), SimError> {
         if !(max_step.is_finite() && max_step > 0.0) {
             return Err(SimError::InvalidOptions(
@@ -339,6 +352,10 @@ impl Transient {
     /// `Ok(false)` without changing anything if the new parameters change
     /// the circuit's structure (e.g. a model gaining a series resistance);
     /// the caller must then restart the simulation.
+    ///
+    /// # Errors
+    ///
+    /// If the new values cannot be used.
     pub fn update_element(
         &mut self,
         index: usize,
@@ -451,7 +468,7 @@ impl Transient {
 
     /// Stop microcontroller `part` before the instructions at these word
     /// addresses (replacing its previous breakpoints).
-    pub fn set_breakpoints(&mut self, part: usize, words: &[usize]) {
+    pub fn set_breakpoints(&mut self, part: McuIndex, words: &[usize]) {
         if let Some(m) = &mut self.mcu {
             m.set_breakpoints(part, words);
         }
@@ -461,7 +478,7 @@ impl Transient {
     /// Run microcontroller `part` for exactly one instruction. Keep calling
     /// [`step`](Self::step) until [`take_mcu_halt`](Self::take_mcu_halt)
     /// reports it.
-    pub fn step_mcu(&mut self, part: usize) {
+    pub fn step_mcu(&mut self, part: McuIndex) {
         if let Some(m) = &mut self.mcu {
             m.request_step(part);
         }
@@ -469,7 +486,7 @@ impl Transient {
     }
 
     /// Committed state of microcontroller `part`.
-    pub fn mcu_snapshot(&self, part: usize) -> Option<dunbrec_mcu::CpuSnapshot> {
+    pub fn mcu_snapshot(&self, part: McuIndex) -> Option<dunbrec_mcu::CpuSnapshot> {
         self.mcu.as_ref().and_then(|m| m.snapshot(part))
     }
 
@@ -556,6 +573,11 @@ impl Transient {
 
     /// Advance to the next accepted time point. Returns `None` once the stop
     /// time has been reached.
+    ///
+    /// # Errors
+    ///
+    /// If a step does not converge however small it is made, or a microcontroller
+    /// faults.
     pub fn step(&mut self) -> Result<Option<StepResult>, SimError> {
         if self.finished {
             return Ok(None);
@@ -795,11 +817,19 @@ impl TransientResult {
 }
 
 /// Run a transient analysis to completion.
+///
+/// # Errors
+///
+/// As [`Transient::new`] and [`Transient::step`].
 pub fn transient(circuit: Circuit, options: TransientOptions) -> Result<TransientResult, SimError> {
     run(Transient::new(circuit, options)?)
 }
 
 /// Run a prepared [`Transient`] (e.g. one with watches added) to completion.
+///
+/// # Errors
+///
+/// As [`Transient::step`].
 pub fn run(mut sim: Transient) -> Result<TransientResult, SimError> {
     let first = sim.sample();
     let mut result = TransientResult {

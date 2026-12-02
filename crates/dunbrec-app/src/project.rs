@@ -20,8 +20,9 @@
 //! moves them out into files.
 
 use dunbrec_core::files::{MOST_SOURCE, read_text};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
 
 use dunbrec_core::{
     ComponentId, ComponentKind, SOURCE_PREFIX, Schematic, SourceFile, SourceLanguage,
@@ -104,6 +105,19 @@ struct ProjectData {
 
 const FORMAT_VERSION: u32 = 1;
 
+/// When a file was last written, and its size: while both are the same, it
+/// is taken to hold what it held.
+type Stamp = (SystemTime, u64);
+
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    let about = std::fs::metadata(path).ok()?;
+    Some((about.modified().ok()?, about.len()))
+}
+
+/// The circuits read from the disk, so that one that has not changed is not
+/// read and parsed again. `None` for one that could not be read.
+type Circuits = BTreeMap<PathBuf, (Stamp, Option<Schematic>)>;
+
 /// An open project: its file, and the tree of what it lists.
 #[derive(Debug, Clone)]
 pub struct Project {
@@ -119,6 +133,8 @@ pub struct Project {
     /// Entries of the project file that are not used: other computers and
     /// devices, folders outside the project's own, and anything holding it.
     pub refused: Vec<String>,
+    /// The listed circuits, as last read.
+    read: Circuits,
 }
 
 /// True if `path` is `base` or inside it, by reading the paths.
@@ -140,6 +156,7 @@ impl Project {
             entries: Vec::new(),
             code: Vec::new(),
             refused: Vec::new(),
+            read: Circuits::new(),
         };
         p.tidy();
         p.refresh();
@@ -461,14 +478,31 @@ impl Project {
         sort_entries(&mut entries);
         self.entries = entries;
         self.refused = refused;
-        self.code = self
-            .schematics()
-            .into_iter()
-            .filter_map(|path| {
-                let s = dunbrec_io::dbr::load(&path).ok()?;
-                Some(code_of(&s, &path, &self.root))
-            })
-            .collect();
+        self.read_code();
+    }
+
+    /// Find what each listed circuit's microcontrollers run, reading only the
+    /// circuits that have changed on the disk.
+    fn read_code(&mut self) {
+        let mut before = std::mem::take(&mut self.read);
+        let mut code = Vec::new();
+        for path in self.schematics() {
+            // The stamp is taken first: a file written while it is being read
+            // is then read again next time.
+            let stamp = stamp_of(&path);
+            let circuit = match before.remove(&path) {
+                Some((then, circuit)) if Some(then) == stamp => circuit,
+                _ => dunbrec_io::dbr::load(&path).ok(),
+            };
+            // Worked out every time: it also depends on what else is on disk.
+            if let Some(s) = &circuit {
+                code.push(code_of(s, &path, &self.root));
+            }
+            if let Some(stamp) = stamp {
+                self.read.insert(path, (stamp, circuit));
+            }
+        }
+        self.code = code;
     }
 
     /// True if the project was given `path` as a folder to show, even empty.
@@ -1624,6 +1658,48 @@ loop: rjmp loop
             project.add_file(&path).unwrap();
         }
         project
+    }
+
+    #[test]
+    fn a_circuit_is_read_again_only_when_its_file_changes() {
+        let root = scratch("reread");
+        let path = root.join("x.dbr");
+        let write = |firmware: &str| {
+            dunbrec_io::dbr::save(&schematic_with(firmware), &path).unwrap();
+        };
+        // The new project has a circuit of its own too.
+        let ours = |p: &Project| p.code.iter().position(|c| c.circuit.ends_with("x.dbr"));
+        let runs = |p: &Project| p.code[ours(p).unwrap()].chips[0].firmware.clone();
+        write("one.asm");
+        let mut project = project_in(&root, &["x.dbr"]);
+        assert_eq!(runs(&project), "one.asm");
+
+        // Other text of the same size, with the old time put back: not read.
+        let then = std::fs::metadata(&path).unwrap().modified().unwrap();
+        write("two.asm");
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(then).unwrap();
+        drop(file);
+        project.refresh();
+        assert_eq!(runs(&project), "one.asm");
+
+        // A new time, or a new size, and it is read.
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(then + std::time::Duration::from_secs(2))
+            .unwrap();
+        drop(file);
+        project.refresh();
+        assert_eq!(runs(&project), "two.asm");
+        write("longer.asm");
+        project.refresh();
+        assert_eq!(runs(&project), "longer.asm");
+
+        // One that is gone is forgotten.
+        std::fs::remove_file(&path).unwrap();
+        project.refresh();
+        assert_eq!(ours(&project), None);
+        assert!(project.read.keys().all(|p| !p.ends_with("x.dbr")));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

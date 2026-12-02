@@ -151,6 +151,11 @@ pub fn ground_rotation(dir: Point) -> Rotation {
     }
 }
 
+/// Place `parts` on a new schematic, joined by the names of their nets.
+///
+/// # Panics
+///
+/// Never: each part is found again just after it is added.
 pub fn layout(parts: &[Part], models: ModelLibrary) -> Schematic {
     let mut s = Schematic::new();
     s.models = models;

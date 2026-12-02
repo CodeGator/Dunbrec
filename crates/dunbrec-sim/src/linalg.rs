@@ -63,6 +63,10 @@ pub struct Singular {
 /// calls so repeated solves with the same sparsity pattern are cheap.
 pub trait LinearSolver: Send {
     /// Solve in place: on success `rhs` holds `x`. `matrix` may be destroyed.
+    ///
+    /// # Errors
+    ///
+    /// [`Singular`] if the matrix has no single solution.
     fn solve(&mut self, matrix: &mut DenseMatrix, rhs: &mut [f64]) -> Result<(), Singular>;
 }
 

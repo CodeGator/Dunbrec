@@ -428,6 +428,15 @@ pub struct Composite {
 }
 
 impl Composite {
+    /// The op-amp `name`, built from `model`, with its ports on `pins`.
+    ///
+    /// # Errors
+    ///
+    /// If an element of the model has a value that cannot be used.
+    ///
+    /// # Panics
+    ///
+    /// If `pins` does not give one node for each port of the model.
     pub fn new(name: String, model: MacroModel, pins: &[NodeId]) -> Result<Self, SimError> {
         assert_eq!(pins.len(), model.ports.len(), "{name}: wrong pin count");
         let nets = model.nets();

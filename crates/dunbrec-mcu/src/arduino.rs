@@ -225,6 +225,11 @@ pub fn close() {
 /// Build `source` as an Arduino sketch called `name` with the tool at
 /// `cli`. Takes seconds (the first build after installing: longer), so call
 /// it from a worker thread.
+///
+/// # Errors
+///
+/// If the sketch does not compile, the tool or its AVR core is missing, the
+/// build takes too long, or Dunbrec is closing.
 pub fn build(cli: &Path, name: &str, source: &str) -> Result<BuildOutput, BuildError> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let sketch = sketch_name(name);

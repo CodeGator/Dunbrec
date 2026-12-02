@@ -115,7 +115,7 @@ pub fn plot(
     };
     let fy = |y: f64| -> f32 { area.bottom() - ((y - y0) / (y1 - y0)) as f32 * area.height() };
     let inv_x = |px: f32| -> f64 {
-        let t = ((px - area.left()) / area.width()) as f64;
+        let t = f64::from((px - area.left()) / area.width());
         if x_axis.log {
             10f64.powf(x0.log10() + t * (x1.log10() - x0.log10()))
         } else {
@@ -148,7 +148,7 @@ pub fn plot(
         let mut d = 10f64.powf(x0.log10().floor());
         while d < x1 {
             for m in 2..10 {
-                let x = d * m as f64;
+                let x = d * f64::from(m);
                 if x > x0 && x < x1 {
                     let px = fx(x);
                     painter.line_segment(

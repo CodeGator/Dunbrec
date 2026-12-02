@@ -165,6 +165,8 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   app is `fence::Files`, where the rule is applied. `Transient::new` reads nothing; use
   `Transient::with_firmware`. `fence::confine` also clears refused programs from the netlist, so
   that Checks says why.
+- Many public items still have no `///` comment: add them to the code you change, not all at
+  once.
 - Write the user's files with `dunbrec_io::safe::write`, never `fs::write`: it replaces a file
   only once the new one is complete and on the disk.
 - A source file belongs to one circuit; opening or saving another that shares it offers a copy.

@@ -324,7 +324,7 @@ fn timer_interrupts_and_sleep() {
     let mut c = chip(&a);
     c.run(256 * 50 + 100);
     assert!(c.fault().is_none());
-    assert!((c.reg(20) as i32 - 50).abs() <= 1, "{}", c.reg(20));
+    assert!((i32::from(c.reg(20)) - 50).abs() <= 1, "{}", c.reg(20));
     assert!(c.is_sleeping());
 }
 

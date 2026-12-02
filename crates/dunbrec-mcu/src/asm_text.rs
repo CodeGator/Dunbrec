@@ -118,6 +118,10 @@ impl Assembled {
 }
 
 /// Assemble `source`. On failure, every error found, sorted by place.
+///
+/// # Errors
+///
+/// Every error found in `source`.
 pub fn assemble(source: &str) -> Result<Assembled, Vec<AsmError>> {
     let mut asm = Assembler::default();
     asm.pass_one(source);
@@ -305,7 +309,7 @@ fn port_bit(name: &str) -> Option<i64> {
     if chars.next().is_some() || !matches!(port, 'B' | 'C' | 'D') || !digit.is_ascii_digit() {
         return None;
     }
-    let bit = digit.to_digit(10)? as i64;
+    let bit = i64::from(digit.to_digit(10)?);
     (bit < 8).then_some(bit)
 }
 
@@ -313,7 +317,7 @@ fn port_bit(name: &str) -> Option<i64> {
 /// caller wants data-space addresses (LDS, STS) or I/O addresses.
 fn builtin(name: &str, data: bool) -> Option<i64> {
     if let Some((addr, _)) = REGISTERS.iter().find(|(_, n)| *n == name) {
-        let addr = *addr as i64;
+        let addr = i64::from(*addr);
         return Some(if !data && (0x20..=0x5F).contains(&addr) {
             addr - 0x20
         } else {
@@ -1137,7 +1141,7 @@ impl Assembler {
         }
         Ok(bytes
             .chunks(2)
-            .map(|p| p[0] as u16 | (p[1] as u16) << 8)
+            .map(|p| u16::from(p[0]) | u16::from(p[1]) << 8)
             .collect())
     }
 
@@ -1200,11 +1204,11 @@ fn pattern(mnemonic: &str) -> u16 {
 }
 
 fn rd_rr(base: u16, d: u8, r: u8) -> u16 {
-    base | ((r as u16 & 0x10) << 5) | ((d as u16) << 4) | (r as u16 & 0xF)
+    base | ((u16::from(r) & 0x10) << 5) | (u16::from(d) << 4) | (u16::from(r) & 0xF)
 }
 
 fn rd_k(base: u16, d: u8, k: u8) -> u16 {
-    base | ((k as u16 & 0xF0) << 4) | (((d - 16) as u16) << 4) | (k as u16 & 0xF)
+    base | ((u16::from(k) & 0xF0) << 4) | (u16::from(d - 16) << 4) | (u16::from(k) & 0xF)
 }
 
 /// Pointer operands of LD, ST, LDD, STD, LPM and ELPM.
@@ -1435,7 +1439,7 @@ impl Assembler {
                     .iter()
                     .find(|o| o.mnemonic == name && o.form == Form::Load(ptr))
                     .expect("table has the pointer forms");
-                return Ok(vec![op.pattern | (d as u16) << 4]);
+                return Ok(vec![op.pattern | u16::from(d) << 4]);
             }
             _ => {}
         }
@@ -1486,7 +1490,7 @@ impl Assembler {
             }
             Form::Rd => {
                 want(1)?;
-                vec![p | (self.reg_at(&ops[0])? as u16) << 4]
+                vec![p | u16::from(self.reg_at(&ops[0])?) << 4]
             }
             Form::RdK => {
                 want(2)?;
@@ -1498,13 +1502,13 @@ impl Assembler {
                 want(2)?;
                 let d = self.pair(&ops[0])?;
                 let r = self.pair(&ops[1])?;
-                vec![p | ((d / 2) as u16) << 4 | (r / 2) as u16]
+                vec![p | u16::from(d / 2) << 4 | u16::from(r / 2)]
             }
             Form::Muls => {
                 want(2)?;
                 let d = self.high_reg(&ops[0])?;
                 let r = self.high_reg(&ops[1])?;
-                vec![p | ((d - 16) as u16) << 4 | (r - 16) as u16]
+                vec![p | u16::from(d - 16) << 4 | u16::from(r - 16)]
             }
             Form::Mul8 => {
                 want(2)?;
@@ -1519,7 +1523,7 @@ impl Assembler {
                     }
                     regs[i] = r - 16;
                 }
-                vec![p | (regs[0] as u16) << 4 | regs[1] as u16]
+                vec![p | u16::from(regs[0]) << 4 | u16::from(regs[1])]
             }
             Form::PairK => {
                 want(2)?;
@@ -1534,7 +1538,7 @@ impl Assembler {
                     ));
                 }
                 let k = self.number(&ops[1], addr, 0, 63, "the value")? as u16;
-                vec![p | (((d - 24) / 2) as u16) << 4 | (k & 0x30) << 2 | (k & 0xF)]
+                vec![p | u16::from((d - 24) / 2) << 4 | (k & 0x30) << 2 | (k & 0xF)]
             }
             Form::IoBit => {
                 want(2)?;
@@ -1544,14 +1548,14 @@ impl Assembler {
             }
             Form::In => {
                 want(2)?;
-                let d = self.reg_at(&ops[0])? as u16;
+                let d = u16::from(self.reg_at(&ops[0])?);
                 let a = self.number(&ops[1], addr, 0, 63, "the I/O address")? as u16;
                 vec![p | d << 4 | (a & 0x30) << 5 | (a & 0xF)]
             }
             Form::Out => {
                 want(2)?;
                 let a = self.number(&ops[0], addr, 0, 63, "the I/O address")? as u16;
-                let r = self.reg_at(&ops[1])? as u16;
+                let r = u16::from(self.reg_at(&ops[1])?);
                 vec![p | r << 4 | (a & 0x30) << 5 | (a & 0xF)]
             }
             Form::Rel12 => {
@@ -1570,18 +1574,18 @@ impl Assembler {
             }
             Form::Lds => {
                 want(2)?;
-                let d = self.reg_at(&ops[0])? as u16;
+                let d = u16::from(self.reg_at(&ops[0])?);
                 vec![p | d << 4, self.data_address(&ops[1], addr)?]
             }
             Form::Sts => {
                 want(2)?;
                 let k = self.data_address(&ops[0], addr)?;
-                let r = self.reg_at(&ops[1])? as u16;
+                let r = u16::from(self.reg_at(&ops[1])?);
                 vec![p | r << 4, k]
             }
             Form::RdBit => {
                 want(2)?;
-                let d = self.reg_at(&ops[0])? as u16;
+                let d = u16::from(self.reg_at(&ops[0])?);
                 let b = self.number(&ops[1], addr, 0, 7, "the bit number")? as u16;
                 vec![p | d << 4 | b]
             }
@@ -1607,7 +1611,7 @@ impl Assembler {
         } else {
             (&ops[1], &ops[0])
         };
-        let d = self.reg_at(reg_op)? as u16;
+        let d = u16::from(self.reg_at(reg_op)?);
         let ptr = parse_pointer(ptr_op)?;
         // Y or Z with no displacement, or with one, is LDD or STD.
         let (q, y) = match &ptr {

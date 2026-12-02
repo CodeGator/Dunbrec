@@ -238,6 +238,11 @@ pub fn log_frequencies(start: f64, stop: f64, per_decade: usize) -> Vec<f64> {
 
 /// Small-signal response to a unit AC signal on `source` (a voltage or
 /// current source, by designator) at each of `frequencies` (Hz).
+///
+/// # Errors
+///
+/// If `source` is not a source of the circuit, a frequency is not above zero,
+/// the circuit cannot be prepared, or it cannot be solved.
 pub fn ac_analysis(
     netlist: &Netlist,
     models: &ModelLibrary,

@@ -35,7 +35,7 @@ pub fn next_breakpoint(w: &Waveform, after: f64) -> Option<f64> {
             let cycles = if *period > 0.0 { 2 } else { 1 };
             (0..cycles)
                 .flat_map(|c| {
-                    let base = delay + (first_cycle + c as f64) * period.max(0.0);
+                    let base = delay + (first_cycle + f64::from(c)) * period.max(0.0);
                     corners.into_iter().map(move |o| base + o)
                 })
                 .filter(|&t| later(t))

@@ -12,6 +12,11 @@ use std::time::Duration;
 ///
 /// A read-only file is not replaced. A link at `path` is replaced itself, not
 /// written through.
+///
+/// # Errors
+///
+/// If the file is read-only, or the new one cannot be made, written or renamed
+/// over it. `path` is then as it was.
 pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> io::Result<()> {
     let path = path.as_ref();
     // Renaming over a file can succeed where writing into it would not.

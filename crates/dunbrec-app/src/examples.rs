@@ -1442,7 +1442,7 @@ mod tests {
         // swings with the tone (about 4.5 ± 2 V, a little less across the
         // 180 Ω); low 5–10 ms: it sits at 0 V.
         for k in 0..3 {
-            let t0 = k as f64 * 10e-3;
+            let t0 = f64::from(k) * 10e-3;
             let window = |from: f64, to: f64| {
                 let v: Vec<f64> = res
                     .times
