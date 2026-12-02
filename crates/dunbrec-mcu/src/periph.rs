@@ -6,63 +6,63 @@ use crate::avr::Atmega328p;
 
 /// Data-space addresses of the I/O registers used here.
 pub(crate) mod reg {
-    pub const PINB: usize = 0x23;
-    pub const PINC: usize = 0x26;
-    pub const PIND: usize = 0x29;
-    pub const DDRB: usize = 0x24;
-    pub const PORTB: usize = 0x25;
-    pub const DDRC: usize = 0x27;
-    pub const PORTC: usize = 0x28;
-    pub const DDRD: usize = 0x2A;
-    pub const PORTD: usize = 0x2B;
-    pub const TIFR0: usize = 0x35;
-    pub const TIFR1: usize = 0x36;
-    pub const TIFR2: usize = 0x37;
-    pub const PCIFR: usize = 0x3B;
-    pub const EIFR: usize = 0x3C;
-    pub const EIMSK: usize = 0x3D;
-    pub const TCCR0A: usize = 0x44;
-    pub const TCCR0B: usize = 0x45;
-    pub const TCNT0: usize = 0x46;
-    pub const OCR0A: usize = 0x47;
-    pub const OCR0B: usize = 0x48;
-    pub const SMCR: usize = 0x53;
-    pub const MCUCR: usize = 0x55;
-    pub const SPL: usize = 0x5D;
-    pub const SPH: usize = 0x5E;
-    pub const SREG: usize = 0x5F;
-    pub const PCICR: usize = 0x68;
-    pub const EICRA: usize = 0x69;
-    pub const PCMSK0: usize = 0x6B;
-    pub const TIMSK0: usize = 0x6E;
-    pub const TIMSK1: usize = 0x6F;
-    pub const TIMSK2: usize = 0x70;
-    pub const ADCL: usize = 0x78;
-    pub const ADCH: usize = 0x79;
-    pub const ADCSRA: usize = 0x7A;
-    pub const ADCSRB: usize = 0x7B;
-    pub const ADMUX: usize = 0x7C;
-    pub const TCCR1A: usize = 0x80;
-    pub const TCCR1B: usize = 0x81;
-    pub const TCNT1L: usize = 0x84;
-    pub const TCNT1H: usize = 0x85;
-    pub const ICR1L: usize = 0x86;
-    pub const ICR1H: usize = 0x87;
-    pub const OCR1AL: usize = 0x88;
-    pub const OCR1AH: usize = 0x89;
-    pub const OCR1BL: usize = 0x8A;
-    pub const OCR1BH: usize = 0x8B;
-    pub const TCCR2A: usize = 0xB0;
-    pub const TCCR2B: usize = 0xB1;
-    pub const TCNT2: usize = 0xB2;
-    pub const OCR2A: usize = 0xB3;
-    pub const OCR2B: usize = 0xB4;
-    pub const UCSR0A: usize = 0xC0;
-    pub const UCSR0B: usize = 0xC1;
-    pub const UCSR0C: usize = 0xC2;
-    pub const UBRR0L: usize = 0xC4;
-    pub const UBRR0H: usize = 0xC5;
-    pub const UDR0: usize = 0xC6;
+    pub(crate) const PINB: usize = 0x23;
+    pub(crate) const PINC: usize = 0x26;
+    pub(crate) const PIND: usize = 0x29;
+    pub(crate) const DDRB: usize = 0x24;
+    pub(crate) const PORTB: usize = 0x25;
+    pub(crate) const DDRC: usize = 0x27;
+    pub(crate) const PORTC: usize = 0x28;
+    pub(crate) const DDRD: usize = 0x2A;
+    pub(crate) const PORTD: usize = 0x2B;
+    pub(crate) const TIFR0: usize = 0x35;
+    pub(crate) const TIFR1: usize = 0x36;
+    pub(crate) const TIFR2: usize = 0x37;
+    pub(crate) const PCIFR: usize = 0x3B;
+    pub(crate) const EIFR: usize = 0x3C;
+    pub(crate) const EIMSK: usize = 0x3D;
+    pub(crate) const TCCR0A: usize = 0x44;
+    pub(crate) const TCCR0B: usize = 0x45;
+    pub(crate) const TCNT0: usize = 0x46;
+    pub(crate) const OCR0A: usize = 0x47;
+    pub(crate) const OCR0B: usize = 0x48;
+    pub(crate) const SMCR: usize = 0x53;
+    pub(crate) const MCUCR: usize = 0x55;
+    pub(crate) const SPL: usize = 0x5D;
+    pub(crate) const SPH: usize = 0x5E;
+    pub(crate) const SREG: usize = 0x5F;
+    pub(crate) const PCICR: usize = 0x68;
+    pub(crate) const EICRA: usize = 0x69;
+    pub(crate) const PCMSK0: usize = 0x6B;
+    pub(crate) const TIMSK0: usize = 0x6E;
+    pub(crate) const TIMSK1: usize = 0x6F;
+    pub(crate) const TIMSK2: usize = 0x70;
+    pub(crate) const ADCL: usize = 0x78;
+    pub(crate) const ADCH: usize = 0x79;
+    pub(crate) const ADCSRA: usize = 0x7A;
+    pub(crate) const ADCSRB: usize = 0x7B;
+    pub(crate) const ADMUX: usize = 0x7C;
+    pub(crate) const TCCR1A: usize = 0x80;
+    pub(crate) const TCCR1B: usize = 0x81;
+    pub(crate) const TCNT1L: usize = 0x84;
+    pub(crate) const TCNT1H: usize = 0x85;
+    pub(crate) const ICR1L: usize = 0x86;
+    pub(crate) const ICR1H: usize = 0x87;
+    pub(crate) const OCR1AL: usize = 0x88;
+    pub(crate) const OCR1AH: usize = 0x89;
+    pub(crate) const OCR1BL: usize = 0x8A;
+    pub(crate) const OCR1BH: usize = 0x8B;
+    pub(crate) const TCCR2A: usize = 0xB0;
+    pub(crate) const TCCR2B: usize = 0xB1;
+    pub(crate) const TCNT2: usize = 0xB2;
+    pub(crate) const OCR2A: usize = 0xB3;
+    pub(crate) const OCR2B: usize = 0xB4;
+    pub(crate) const UCSR0A: usize = 0xC0;
+    pub(crate) const UCSR0B: usize = 0xC1;
+    pub(crate) const UCSR0C: usize = 0xC2;
+    pub(crate) const UBRR0L: usize = 0xC4;
+    pub(crate) const UBRR0H: usize = 0xC5;
+    pub(crate) const UDR0: usize = 0xC6;
 }
 
 use reg::*;
@@ -251,7 +251,7 @@ impl Atmega328p {
         if wide {
             u16::from_le_bytes([self.data[addr], self.data[addr + 1]])
         } else {
-            self.data[addr] as u16
+            u16::from(self.data[addr])
         }
     }
 
@@ -517,7 +517,10 @@ impl Atmega328p {
         let Some(byte) = self.usart.buffer.take() else {
             return;
         };
-        let ubrr = u16::from_le_bytes([self.data[UBRR0L], self.data[UBRR0H] & 0x0F]) as u64;
+        let ubrr = u64::from(u16::from_le_bytes([
+            self.data[UBRR0L],
+            self.data[UBRR0H] & 0x0F,
+        ]));
         let double = self.data[UCSR0A] & 0x02 != 0;
         let bit_cycles = (ubrr + 1) * if double { 8 } else { 16 };
         let c = self.data[UCSR0C];
@@ -529,9 +532,9 @@ impl Atmega328p {
             7 => 9,
             _ => 8,
         };
-        let mut word = byte as u16;
+        let mut word = u16::from(byte);
         if data_bits == 9 {
-            word |= ((self.data[UCSR0B] & 1) as u16) << 8;
+            word |= u16::from(self.data[UCSR0B] & 1) << 8;
         }
         word &= (1u16 << data_bits) - 1;
         let mut bits = word << 1;
@@ -540,7 +543,7 @@ impl Atmega328p {
         if parity >= 2 {
             let odd = word.count_ones() % 2 == 1;
             let p = if parity == 2 { odd } else { !odd };
-            bits |= (p as u16) << len;
+            bits |= u16::from(p) << len;
             len += 1;
         }
         let stops = if c & 0x08 != 0 { 2 } else { 1 };
@@ -550,7 +553,7 @@ impl Atmega328p {
         }
         self.usart.shift = Some(Frame {
             bits,
-            len: len as u64,
+            len: u64::from(len),
             start,
             bit_cycles,
             byte,
@@ -638,7 +641,8 @@ impl Atmega328p {
             for ch in 0..2 {
                 if self.oc_connected(t, ch) {
                     let (port, bit) = def.pins[ch];
-                    val[port] = (val[port] & !(1 << bit)) | ((self.timers[t].oc[ch] as u8) << bit);
+                    val[port] =
+                        (val[port] & !(1 << bit)) | (u8::from(self.timers[t].oc[ch]) << bit);
                 }
             }
         }
@@ -646,13 +650,13 @@ impl Atmega328p {
         if self.tx_enabled() {
             dir[0] |= 2;
             pull[0] &= !2;
-            val[0] = (val[0] & !2) | ((self.tx_level() as u8) << 1);
+            val[0] = (val[0] & !2) | (u8::from(self.tx_level()) << 1);
         }
         if d[UCSR0B] & 0x10 != 0 {
             // Receiver enabled: RXD is an input.
             dir[0] &= !1;
         }
-        let pack = |b: [u8; 3]| b[0] as u64 | (b[1] as u64) << 8 | (b[2] as u64) << 14;
+        let pack = |b: [u8; 3]| u64::from(b[0]) | u64::from(b[1]) << 8 | u64::from(b[2]) << 14;
         let out: [u8; 3] = std::array::from_fn(|p| val[p] & dir[p]);
         pack(dir) | pack(out) << 20 | pack(pull) << 40
     }
@@ -759,8 +763,8 @@ impl Atmega328p {
             TCNT1H | ICR1H => self.temp,
             UCSR0A => {
                 (self.data[UCSR0A] & 0x03)
-                    | (self.usart.buffer.is_none() as u8) << 5
-                    | (self.usart.txc as u8) << 6
+                    | u8::from(self.usart.buffer.is_none()) << 5
+                    | u8::from(self.usart.txc) << 6
             }
             UDR0 => 0,
             _ => self.data[addr],

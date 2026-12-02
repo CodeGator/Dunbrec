@@ -10,7 +10,7 @@ use egui::{RichText, TextStyle};
 const MAX_CHARS: usize = 64 * 1024;
 
 #[derive(Debug, Default)]
-pub struct SerialMonitor {
+pub(crate) struct SerialMonitor {
     pub show: bool,
     /// Closed by the user during this session: don't pop up again.
     dismissed: bool,
@@ -20,13 +20,13 @@ pub struct SerialMonitor {
 }
 
 impl SerialMonitor {
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.logs.clear();
     }
 
     /// Append bytes from microcontroller `designator`, opening the window
     /// the first time anything arrives (unless the user closed it).
-    pub fn push(&mut self, designator: &str, bytes: &[u8]) {
+    pub(crate) fn push(&mut self, designator: &str, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
         }
@@ -56,7 +56,7 @@ impl SerialMonitor {
     }
 
     /// The last `max` characters of each microcontroller's output.
-    pub fn tails(&self, max: usize) -> Vec<(String, String)> {
+    pub(crate) fn tails(&self, max: usize) -> Vec<(String, String)> {
         self.logs
             .iter()
             .filter(|(_, log)| !log.is_empty())
@@ -70,13 +70,13 @@ impl SerialMonitor {
     }
 
     #[cfg(test)]
-    pub fn text(&self, designator: &str) -> Option<&str> {
+    pub(crate) fn text(&self, designator: &str) -> Option<&str> {
         self.logs.get(designator).map(|s| s.as_str())
     }
 
     /// The monitor as a floating window; closing it keeps it closed until
     /// the user opens it again.
-    pub fn window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn window(&mut self, ctx: &egui::Context) {
         if !self.show {
             return;
         }

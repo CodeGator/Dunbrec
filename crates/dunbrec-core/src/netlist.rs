@@ -244,6 +244,10 @@ impl NetlistBuilder {
     }
 
     /// Non-consuming form of [`element`](Self::element).
+    ///
+    /// # Panics
+    ///
+    /// If `nodes` does not name one node for each pin of `kind`.
     pub fn push(&mut self, designator: &str, kind: ComponentKind, nodes: &[&str]) -> ComponentId {
         assert_eq!(
             nodes.len(),

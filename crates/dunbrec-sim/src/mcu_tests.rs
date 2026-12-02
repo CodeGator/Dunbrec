@@ -10,6 +10,7 @@ use crate::{
     Circuit, HaltReason, McuHalt, SimError, Transient, TransientOptions, TransientResult,
     operating_point, transient,
 };
+use crate::{FirmwareFiles, McuIndex, NoFiles};
 
 fn r(ohms: f64) -> K {
     K::Resistor { resistance: ohms }
@@ -50,16 +51,38 @@ fn circuit(b: NetlistBuilder) -> Circuit {
     Circuit::from_netlist(&b.build(), &ModelLibrary::new()).unwrap()
 }
 
+/// The files in a folder, as an application would read them.
+struct Folder(std::path::PathBuf);
+
+impl FirmwareFiles for Folder {
+    fn read(&self, name: &str, limit: u64) -> Result<String, String> {
+        dunbrec_core::files::read_text(self.0.join(name), limit)
+            .map_err(|e| format!("cannot read {name}: {e}"))
+    }
+}
+
+/// A simulation that may read the temporary programs.
+fn start(circuit: Circuit, options: TransientOptions) -> Result<Transient, SimError> {
+    Transient::with_firmware(circuit, options, &Folder(std::env::temp_dir()))
+}
+
 /// A circuit whose MCU runs an assembled program from a temporary .hex
-/// file, found through the firmware folder.
+/// file, to be simulated with [`start`].
 fn circuit_with_program(b: NetlistBuilder, program: &Asm, tag: &str) -> Circuit {
-    let dir = std::env::temp_dir().join(format!("dunbrec-mcu-{tag}-{}", std::process::id()));
+    let folder = format!("dunbrec-mcu-{tag}-{}", std::process::id());
+    let dir = std::env::temp_dir().join(&folder);
     std::fs::create_dir_all(&dir).unwrap();
     let image = program.finish().unwrap();
     std::fs::write(dir.join("fw.hex"), dunbrec_mcu::hex::write(&image)).unwrap();
-    let mut circuit = circuit(with_mcu(b, "fw.hex"));
-    circuit.set_firmware_dir(&dir);
-    circuit
+    circuit(with_mcu(b, &format!("{folder}/fw.hex")))
+}
+
+/// [`transient`] with the temporary programs to hand.
+fn transient_files(
+    circuit: Circuit,
+    options: TransientOptions,
+) -> Result<TransientResult, SimError> {
+    run(start(circuit, options)?)
 }
 
 /// Times at which `node` crosses `level` upwards.
@@ -152,7 +175,7 @@ fn adc_follows_a_changing_voltage() {
     for (k, &v) in readings.iter().enumerate() {
         let expect = (k + 1) as f64 * 0.1 / 1.0 * 1024.0;
         assert!(
-            (v as f64 - expect).abs() < 6.0,
+            (f64::from(v) - expect).abs() < 6.0,
             "reading {k}: {v} vs {expect}"
         );
     }
@@ -189,7 +212,7 @@ fn inputs_reach_the_firmware_within_a_few_cycles() {
             &["D2", "0"],
         )
         .element("R1", r(10e3), &["D8", "0"]);
-    let res = transient(
+    let res = transient_files(
         circuit_with_program(b, &follower(), "follow"),
         TransientOptions::new(5e-3),
     )
@@ -238,7 +261,7 @@ fn interrupt_driven_response_and_pull_ups() {
         )
         .element("R1", r(10e3), &["D9", "0"])
         .element("R2", r(10e3), &["D4", "0"]);
-    let res = transient(
+    let res = transient_files(
         circuit_with_program(b, &a, "int0"),
         TransientOptions::new(6.5e-3),
     )
@@ -280,7 +303,7 @@ fn firmware_problems_are_reported() {
     // A program that runs into empty flash stops the simulation.
     let mut a = Asm::new();
     a.nop().nop();
-    let sim = Transient::new(
+    let sim = start(
         circuit_with_program(load(), &a, "crash"),
         TransientOptions::new(1e-3),
     )
@@ -298,7 +321,7 @@ fn live_edits_of_the_mcu_need_a_restart() {
     .build();
     let models = ModelLibrary::new();
     let circuit = Circuit::from_netlist(&netlist, &models).unwrap();
-    let mut sim = Transient::new(circuit, TransientOptions::free_running(1e-3)).unwrap();
+    let mut sim = start(circuit, TransientOptions::free_running(1e-3)).unwrap();
     for _ in 0..50 {
         sim.step().unwrap();
     }
@@ -355,18 +378,18 @@ fn a_breakpoint_halts_the_whole_simulation_at_its_exact_time() {
     let a = blinker();
     let late = a.label_address("late").unwrap();
     let circuit = circuit_with_program(NetlistBuilder::new(), &a, "bp");
-    let mut sim = Transient::new(circuit, TransientOptions::free_running(1e-6)).unwrap();
-    sim.set_breakpoints(0, &[late]);
+    let mut sim = start(circuit, TransientOptions::free_running(1e-6)).unwrap();
+    sim.set_breakpoints(McuIndex(0), &[late]);
 
     let (halt, t) = until_halt(&mut sim);
     assert_eq!(
         halt,
         McuHalt {
-            part: 0,
+            part: McuIndex(0),
             reason: HaltReason::Breakpoint
         }
     );
-    let snap = sim.mcu_snapshot(0).unwrap();
+    let snap = sim.mcu_snapshot(McuIndex(0)).unwrap();
     assert_eq!(snap.pc, late, "stopped before the breakpoint's instruction");
     // SBI DDRB (2) + SBI PORTB (2) + two NOPs: cycle 6. The simulated time
     // is that cycle, to within half a cycle.
@@ -380,7 +403,7 @@ fn a_breakpoint_halts_the_whole_simulation_at_its_exact_time() {
     let (halt, t2) = until_halt(&mut sim);
     assert_eq!(halt.reason, HaltReason::Breakpoint);
     assert!((t2 - t - 8.0 / 16e6).abs() < 1e-9, "{}", t2 - t);
-    assert_eq!(sim.mcu_snapshot(0).unwrap().pc, late);
+    assert_eq!(sim.mcu_snapshot(McuIndex(0)).unwrap().pc, late);
     assert!(sim.sample().voltages[d13] > 4.9);
 }
 
@@ -388,16 +411,16 @@ fn a_breakpoint_halts_the_whole_simulation_at_its_exact_time() {
 fn single_steps_advance_the_chip_and_the_circuit_together() {
     let a = blinker();
     let circuit = circuit_with_program(NetlistBuilder::new(), &a, "step");
-    let mut sim = Transient::new(circuit, TransientOptions::free_running(1e-6)).unwrap();
+    let mut sim = start(circuit, TransientOptions::free_running(1e-6)).unwrap();
     // Cost of each instruction in turn: SBI 2, SBI 2, NOP 1, NOP 1, CBI 2,
     // RJMP 2, then round again: SBI 2, NOP 1.
     let mut cycle = 0u64;
     for (n, cost) in [2u64, 2, 1, 1, 2, 2, 2, 1].into_iter().enumerate() {
-        sim.step_mcu(0);
+        sim.step_mcu(McuIndex(0));
         let (halt, t) = until_halt(&mut sim);
         assert_eq!(halt.reason, HaltReason::Stepped, "step {n}");
         cycle += cost;
-        let snap = sim.mcu_snapshot(0).unwrap();
+        let snap = sim.mcu_snapshot(McuIndex(0)).unwrap();
         assert_eq!(snap.cycle, cycle, "step {n}");
         assert!(
             (t - cycle as f64 / 16e6).abs() < 0.5 / 16e6,
@@ -437,12 +460,12 @@ fn an_input_edge_during_a_step_does_not_make_it_run_two_instructions() {
             &["D2", "0"],
         );
         let circuit = circuit_with_program(b, &a, "edge");
-        let mut sim = Transient::new(circuit, TransientOptions::free_running(1e-6)).unwrap();
+        let mut sim = start(circuit, TransientOptions::free_running(1e-6)).unwrap();
         for n in 1..=10u64 {
-            sim.step_mcu(0);
+            sim.step_mcu(McuIndex(0));
             let (halt, _) = until_halt(&mut sim);
             assert_eq!(halt.reason, HaltReason::Stepped);
-            let snap = sim.mcu_snapshot(0).unwrap();
+            let snap = sim.mcu_snapshot(McuIndex(0)).unwrap();
             assert_eq!(
                 (snap.pc as u64, snap.cycle),
                 (n, 2 * n),
@@ -641,6 +664,221 @@ fn sketch_millis_counts_real_milliseconds() {
     assert!((span - expect).abs() <= 1, "{times:?}");
 }
 
+/// A 0 V to 5 V pulse train with fast edges.
+fn pulse(width: f64, period: f64) -> K {
+    K::VoltageSource {
+        waveform: Waveform::Pulse {
+            v1: 0.0,
+            v2: 5.0,
+            delay: 0.0,
+            rise: 1e-6,
+            fall: 1e-6,
+            width,
+            period,
+        },
+    }
+}
+
+/// Times at which `node` crosses `level` downwards.
+fn falling(res: &TransientResult, node: &str, level: f64) -> Vec<f64> {
+    let v = res.voltage(node).unwrap();
+    (1..v.len())
+        .filter(|&i| v[i - 1] >= level && v[i] < level)
+        .map(|i| {
+            let (t0, t1) = (res.times[i - 1], res.times[i]);
+            t0 + (level - v[i - 1]) / (v[i] - v[i - 1]) * (t1 - t0)
+        })
+        .collect()
+}
+
+/// The numbers on each line of the serial output that has `count` of them.
+fn serial_rows(res: &TransientResult, count: usize) -> Vec<Vec<f64>> {
+    serial_text(res)
+        .lines()
+        .filter_map(|l| {
+            let row: Vec<f64> = l
+                .split_whitespace()
+                .filter_map(|w| w.parse().ok())
+                .collect();
+            (row.len() == count).then_some(row)
+        })
+        .collect()
+}
+
+/// `attachInterrupt` on `pin` (external interrupt 0 is D2, 1 is D3) counts
+/// the edges of a 1 kHz signal: each 100 ms of the loop adds 100 rising
+/// edges, or 100 falling ones, or 200 of either.
+fn edges_counted(pin: u8, mode: &str) -> Vec<f64> {
+    let sketch = format!(
+        "volatile unsigned int n;\n\
+         void isr() {{ n++; }}\n\
+         void setup() {{ Serial.begin(9600); pinMode({pin}, INPUT);\n\
+           attachInterrupt(digitalPinToInterrupt({pin}), isr, {mode}); }}\n\
+         void loop() {{ noInterrupts(); unsigned int c = n; interrupts();\n\
+           Serial.println(c); delay(100); }}\n"
+    );
+    if !build_real_sketch(&sketch) {
+        return Vec::new();
+    }
+    let net = format!("D{pin}");
+    let circuit = sketch_circuit(&sketch, |b| {
+        b.element("V1", pulse(0.5e-3, 1e-3), &[&net, "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+    let counts: Vec<f64> = serial_rows(&res, 1).into_iter().map(|r| r[0]).collect();
+    assert!(counts.len() >= 5, "{:?}", serial_text(&res));
+    counts.windows(2).map(|w| w[1] - w[0]).collect()
+}
+
+#[test]
+fn sketch_attach_interrupt_counts_edges_on_both_pins() {
+    for (pin, mode, expect) in [
+        (2, "RISING", 100.0),
+        (2, "FALLING", 100.0),
+        (2, "CHANGE", 200.0),
+        (3, "RISING", 100.0),
+    ] {
+        let steps = edges_counted(pin, mode);
+        for step in &steps {
+            assert!(
+                (step - expect).abs() <= 3.0,
+                "D{pin} {mode}: expected {expect} a step, got {steps:?}"
+            );
+        }
+    }
+}
+
+/// The numbers on each line of the serial output that has `count` of them,
+/// each with the time (s) the sketch printed it, found from the end of the
+/// first character's stop bit at 9600 baud.
+fn timed_serial_rows(res: &TransientResult, count: usize) -> Vec<(f64, Vec<f64>)> {
+    let mut rows = Vec::new();
+    let (mut text, mut first) = (String::new(), None);
+    for b in &res.serial {
+        first.get_or_insert(b.time - 10.0 / 9600.0);
+        if b.byte == b'\n' {
+            let row: Vec<f64> = text
+                .split_whitespace()
+                .filter_map(|w| w.parse().ok())
+                .collect();
+            if row.len() == count {
+                rows.push((first.unwrap(), row));
+            }
+            (text, first) = (String::new(), None);
+        } else {
+            text.push(b.byte as char);
+        }
+    }
+    rows
+}
+
+#[test]
+fn sketch_timer1_compare_and_overflow_interrupts_run_at_the_right_rate() {
+    // Compare match every 2000 counts of a 2 MHz clock: once a millisecond.
+    // (The Arduino start-up code leaves flags set that would fire an
+    // interrupt at once, so a careful sketch clears them: `TIFR1 = 0xFF`.)
+    let compare = "volatile unsigned long ms;
+        ISR(TIMER1_COMPA_vect) { ms++; }
+        void setup() { Serial.begin(9600); cli(); TCCR1A = 0;
+          TCCR1B = (1 << WGM12) | (1 << CS11); OCR1A = 1999; TCNT1 = 0;
+          TIFR1 = 0xFF; TIMSK1 = (1 << OCIE1A); sei(); }
+        void loop() { noInterrupts(); unsigned long c = ms; interrupts();
+          Serial.println(c); delay(100); }
+";
+    // Overflow of the 16-bit counter every 65536 counts of a 2 MHz clock.
+    let overflow = "volatile unsigned long n;
+        ISR(TIMER1_OVF_vect) { n++; }
+        void setup() { Serial.begin(9600); cli(); TCCR1A = 0; TCCR1B = (1 << CS11);
+          TCNT1 = 0; TIFR1 = 0xFF; TIMSK1 = (1 << TOIE1); sei(); }
+        void loop() { noInterrupts(); unsigned long c = n; interrupts();
+          Serial.println(c); delay(100); }
+";
+    for (sketch, per_count) in [(compare, 1e-3), (overflow, 65536.0 / 2e6)] {
+        if !build_real_sketch(sketch) {
+            return;
+        }
+        let circuit = sketch_circuit(sketch, |b| b.element("R1", r(1e3), &["D13", "0"]));
+        let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+        let rows = timed_serial_rows(&res, 1);
+        assert!(rows.len() >= 5, "{:?}", serial_text(&res));
+        for (time, row) in &rows {
+            // Counting from a moment after reset, and a whole count at a time.
+            let expect = time / per_count;
+            assert!(
+                (row[0] - expect).abs() <= 1.5,
+                "{row:?} at {time} s: expected {expect}; all {rows:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sketch_tone_makes_the_requested_frequency_and_stops_after_its_duration() {
+    // 1 kHz for 50 ms, then silence.
+    let sketch = "void setup() { tone(8, 1000, 50); }\nvoid loop() {}\n";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    let circuit = sketch_circuit(sketch, |b| b.element("R1", r(1e3), &["D8", "0"]));
+    let res = transient(circuit, TransientOptions::new(0.2)).unwrap();
+    let edges = rising(&res, "D8", 2.5);
+    assert!(
+        (48..=52).contains(&edges.len()),
+        "{} rising edges in 50 ms of 1 kHz",
+        edges.len()
+    );
+    let period = (edges[edges.len() - 1] - edges[0]) / (edges.len() as f64 - 1.0);
+    assert!((period - 1e-3).abs() < 2e-5, "period {period}");
+    assert!(*edges.last().unwrap() < 0.06, "{edges:?}");
+}
+
+#[test]
+fn sketch_pulse_in_measures_pulse_widths_in_microseconds() {
+    let sketch = "void setup() { Serial.begin(9600); pinMode(2, INPUT); }\n\
+        void loop() { unsigned long h = pulseIn(2, HIGH); unsigned long l = pulseIn(2, LOW);\n\
+          Serial.print(h); Serial.print(' '); Serial.println(l); delay(100); }\n";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    // High for 1.5 ms of every 5 ms.
+    let circuit = sketch_circuit(sketch, |b| {
+        b.element("V1", pulse(1.5e-3, 5e-3), &["D2", "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+    let rows = serial_rows(&res, 2);
+    assert!(rows.len() >= 4, "{:?}", serial_text(&res));
+    for row in &rows {
+        assert!((row[0] - 1500.0).abs() <= 30.0, "high: {row:?}");
+        assert!((row[1] - 3500.0).abs() <= 70.0, "low: {row:?}");
+    }
+}
+
+#[test]
+fn sketch_shift_out_sends_bits_in_the_requested_order() {
+    // 0xA5 most significant bit first, then 0x01 least significant bit first.
+    let sketch = "void setup() { pinMode(11, OUTPUT); pinMode(12, OUTPUT);\n\
+          shiftOut(12, 11, MSBFIRST, 0xA5); shiftOut(12, 11, LSBFIRST, 0x01); }\n\
+        void loop() {}\n";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    let circuit = sketch_circuit(sketch, |b| {
+        b.element("R1", r(1e3), &["D11", "0"])
+            .element("R2", r(1e3), &["D12", "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.01)).unwrap();
+    let (up, down) = (rising(&res, "D11", 2.5), falling(&res, "D11", 2.5));
+    assert_eq!(up.len(), 16, "clock pulses");
+    // The data pin in the middle of each clock pulse.
+    let data = res.voltage("D12").unwrap();
+    let bits: Vec<u8> = up
+        .iter()
+        .zip(&down)
+        .map(|(&t0, &t1)| u8::from(res.at(data, 0.5 * (t0 + t1)) > 2.5))
+        .collect();
+    assert_eq!(bits, [1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0]);
+}
+
 const BLINK_SOURCE: &str = "sbi DDRB, PB5\nloop: rjmp loop\n";
 
 #[test]
@@ -656,7 +894,7 @@ fn a_source_file_is_named_by_its_path() {
             text: BLINK_SOURCE.into(),
         },
     );
-    let image = crate::load_firmware("fw/main.asm", None, &sources).unwrap();
+    let image = crate::load_firmware("fw/main.asm", &NoFiles, &sources).unwrap();
     assert_eq!(image, expected);
 
     // Not open: read from disk, relative to the schematic's folder.
@@ -664,23 +902,23 @@ fn a_source_file_is_named_by_its_path() {
     std::fs::create_dir_all(dir.join("fw")).unwrap();
     std::fs::write(dir.join("fw").join("main.asm"), BLINK_SOURCE).unwrap();
     let none = std::collections::BTreeMap::new();
-    let image = crate::load_firmware(" fw/main.asm ", Some(&dir), &none).unwrap();
+    let image = crate::load_firmware(" fw/main.asm ", &Folder(dir.clone()), &none).unwrap();
     assert_eq!(image, expected);
 
     // The text open in the schematic wins over the file on disk.
     let mut edited = sources.clone();
     edited.get_mut("fw/main.asm").unwrap().text = "nop\nloop: rjmp loop\n".into();
-    let image = crate::load_firmware("fw/main.asm", Some(&dir), &edited).unwrap();
+    let image = crate::load_firmware("fw/main.asm", &Folder(dir.clone()), &edited).unwrap();
     assert_ne!(image, expected);
 
     // Errors name the file.
     std::fs::write(dir.join("bad.asm"), "bogus r1\n").unwrap();
-    let err = crate::load_firmware("bad.asm", Some(&dir), &none).unwrap_err();
+    let err = crate::load_firmware("bad.asm", &Folder(dir.clone()), &none).unwrap_err();
     assert!(err.contains("bad.asm:1:1:"), "{err}");
     // A missing file is explained, and a hex path still works as before.
-    let err = crate::load_firmware("gone.asm", Some(&dir), &none).unwrap_err();
+    let err = crate::load_firmware("gone.asm", &Folder(dir.clone()), &none).unwrap_err();
     assert!(err.contains("cannot read"), "{err}");
-    let err = crate::load_firmware("gone.hex", Some(&dir), &none).unwrap_err();
+    let err = crate::load_firmware("gone.hex", &Folder(dir.clone()), &none).unwrap_err();
     assert!(err.contains("cannot read"), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -710,7 +948,7 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
         ("b.asm".to_string(), file(SourceLanguage::Asm, "nop")),
         ("kept".to_string(), file(SourceLanguage::Cpp, text)),
     ]);
-    let unbuilt = |reference: &str| crate::unbuilt_sketch(reference, None, &sources);
+    let unbuilt = |reference: &str| crate::unbuilt_sketch(reference, &NoFiles, &sources);
     assert_eq!(unbuilt(" a.ino "), Some(("a.ino".into(), text.into())));
     assert_eq!(unbuilt("source:kept"), Some(("kept".into(), text.into())));
     // Nothing to build: assembly, a built-in, a .hex file, a missing file.
@@ -728,9 +966,9 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
     let dir = std::env::temp_dir().join(format!("dunbrec-unbuilt-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("disk.ino"), text).unwrap();
-    assert!(crate::unbuilt_sketch("disk.ino", Some(&dir), &sources).is_some());
+    assert!(crate::unbuilt_sketch("disk.ino", &Folder(dir.clone()), &sources).is_some());
     dunbrec_mcu::arduino::remember(text, vec![0, 0]);
     assert_eq!(unbuilt("a.ino"), None, "built");
-    assert!(crate::unbuilt_sketch("disk.ino", Some(&dir), &sources).is_none());
+    assert!(crate::unbuilt_sketch("disk.ino", &Folder(dir.clone()), &sources).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }

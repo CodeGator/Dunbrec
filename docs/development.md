@@ -37,6 +37,8 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo test -p dunbrec-mcu --release speed -- --ignored --nocapture   # emulator speed
+NGSPICE=<folder with ngspice_con> cargo test -p dunbrec-app ngspice   # DC results against ngspice (skipped if not found)
+NGSPICE=<folder with ngspice_con> cargo test -p dunbrec-app transients_match -- --ignored   # in time; about 40 s
 python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ```
 
@@ -159,7 +161,16 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - `Schematic.sources` is `#[serde(default)]`, so the format version did not change.
 - **The folder rule** (`fence.rs`): judge a path as written before touching the disk, pass the
   project folder to anything reading or writing a path named in a file (empty means nothing is
-  inside), and give the simulator only a netlist that has been through `fence::confine`.
+  inside). The simulator opens no file a circuit names: it asks a `FirmwareFiles`, which in the
+  app is `fence::Files`, where the rule is applied. `Transient::new` reads nothing; use
+  `Transient::with_firmware`. `fence::confine` also clears refused programs from the netlist, so
+  that Checks says why.
+- `pub` means other crates can use it. The `unreachable_pub` lint asks for `pub(crate)` (or
+  `pub(super)`) otherwise.
+- `project.rs` fails with a `ProjectError`, whose text is what the user is shown: give a new kind
+  of failure its own variant, and match variants in tests, not words.
+- Many public items still have no `///` comment: add them to the code you change, not all at
+  once.
 - Write the user's files with `dunbrec_io::safe::write`, never `fs::write`: it replaces a file
   only once the new one is complete and on the disk.
 - A source file belongs to one circuit; opening or saving another that shares it offers a copy.

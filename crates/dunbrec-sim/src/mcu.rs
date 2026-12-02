@@ -21,10 +21,10 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use dunbrec_core::files::{MOST_SOURCE, read_text};
+use dunbrec_core::files::MOST_SOURCE;
 use dunbrec_core::{ComponentKind, NodeId, SOURCE_PREFIX, SourceFile, SourceLanguage};
+use dunbrec_mcu::firmware::FirmwareFiles;
 use dunbrec_mcu::{Atmega328p, CpuSnapshot, PIN_COUNT, PinDrive, Stop};
 
 use crate::ac::{AcContext, AcStamper};
@@ -167,18 +167,23 @@ pub enum HaltReason {
     Stepped,
 }
 
+/// Which microcontroller of a circuit, counting only microcontrollers: the
+/// number debugger commands use. It is not the part's place in the netlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct McuIndex(pub usize);
+
 /// A microcontroller that stopped the simulation for the debugger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct McuHalt {
-    /// Which microcontroller (an index into [`McuSystem::infos`]).
-    pub part: usize,
+    /// Which microcontroller (see [`McuSystem::infos`]).
+    pub part: McuIndex,
     pub reason: HaltReason,
 }
 
 /// A microcontroller of the circuit, as debugger commands address it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McuInfo {
-    pub part: usize,
+    pub part: McuIndex,
     /// Index of the part in the netlist.
     pub element: usize,
     pub designator: String,
@@ -278,20 +283,25 @@ const MAX_BUILD_ERRORS: usize = 5;
 /// or the path of a source file (`main.asm`, `fw/blink.ino`; see
 /// [`dunbrec_core::source_language_of`]), which is built here. A file that
 /// is open in the schematic (`sources`) is built from that text, and
-/// otherwise it is read from disk, relative to `base_dir`. Build errors
+/// otherwise it is had from `files`, as a `.hex` file is. Build errors
 /// come back as one message, a line each, as `<name>:<line>:<column>:
 /// <problem>`.
+///
+/// # Errors
+///
+/// What stops there being an image: nothing chosen, a file that cannot be had,
+/// bad HEX, assembly errors, or a sketch not yet built.
 pub fn load_firmware(
     reference: &str,
-    base_dir: Option<&Path>,
+    files: &dyn FirmwareFiles,
     sources: &BTreeMap<String, SourceFile>,
 ) -> Result<Vec<u8>, String> {
-    match find_source(reference, base_dir, sources) {
+    match find_source(reference, files, sources) {
         Some(found) => {
             let (name, file) = found?;
             build_source(&name, &file)
         }
-        None => dunbrec_mcu::firmware::load(reference, base_dir),
+        None => dunbrec_mcu::firmware::load(reference, files),
     }
 }
 
@@ -301,10 +311,10 @@ pub fn load_firmware(
 /// References are resolved as `load_firmware` does.
 pub fn unbuilt_sketch(
     reference: &str,
-    base_dir: Option<&Path>,
+    files: &dyn FirmwareFiles,
     sources: &BTreeMap<String, SourceFile>,
 ) -> Option<(String, String)> {
-    let (name, file) = find_source(reference, base_dir, sources)?.ok()?;
+    let (name, file) = find_source(reference, files, sources)?.ok()?;
     let unbuilt = file.language == SourceLanguage::Cpp
         && dunbrec_mcu::arduino::cached_image(&file.text).is_none();
     unbuilt.then(|| (name, file.into_owned().text))
@@ -314,7 +324,7 @@ pub fn unbuilt_sketch(
 /// names something else (a built-in program or a `.hex` file).
 fn find_source<'a>(
     reference: &str,
-    base_dir: Option<&Path>,
+    files: &dyn FirmwareFiles,
     sources: &'a BTreeMap<String, SourceFile>,
 ) -> Option<Result<(String, Cow<'a, SourceFile>), String>> {
     let trimmed = reference.trim();
@@ -332,15 +342,10 @@ fn find_source<'a>(
     if let Some(file) = sources.get(trimmed) {
         return Some(Ok((trimmed.to_string(), Cow::Borrowed(file))));
     }
-    let path = dunbrec_mcu::firmware::resolve(trimmed, base_dir).expect("not a built-in");
-    Some(
-        read_text(&path, MOST_SOURCE)
-            .map(|text| {
-                let file = SourceFile { language, text };
-                (trimmed.to_string(), Cow::Owned(file))
-            })
-            .map_err(|e| format!("cannot read {}: {e}", path.display())),
-    )
+    Some(files.read(trimmed, MOST_SOURCE).map(|text| {
+        let file = SourceFile { language, text };
+        (trimmed.to_string(), Cow::Owned(file))
+    }))
 }
 
 /// Build a source file into a flash image.
@@ -379,11 +384,15 @@ pub struct McuSystem {
 }
 
 impl McuSystem {
-    /// Load each part's firmware (relative paths against `base_dir`,
-    /// `source:` references from `sources`).
+    /// Load each part's firmware (files through `files`, `source:`
+    /// references from `sources`).
+    ///
+    /// # Errors
+    ///
+    /// [`SimError::Firmware`] for the first part whose program cannot be loaded.
     pub fn new(
         specs: &[McuSpec],
-        base_dir: Option<&Path>,
+        files: &dyn FirmwareFiles,
         sources: &BTreeMap<String, SourceFile>,
     ) -> Result<Self, SimError> {
         let parts = specs
@@ -396,7 +405,7 @@ impl McuSystem {
                     designator: spec.designator.clone(),
                     message,
                 };
-                let image = load_firmware(firmware, base_dir, sources).map_err(err)?;
+                let image = load_firmware(firmware, files, sources).map_err(err)?;
                 let chip = Atmega328p::new(&image).map_err(err)?;
                 Ok(Part {
                     spec: spec.clone(),
@@ -419,16 +428,17 @@ impl McuSystem {
         self.parts.is_empty()
     }
 
-    pub fn part_of_element(&self, element: usize) -> Option<usize> {
-        self.parts.iter().position(|p| p.spec.element == element)
+    pub fn part_of_element(&self, element: usize) -> Option<McuIndex> {
+        let found = self.parts.iter().position(|p| p.spec.element == element);
+        found.map(McuIndex)
     }
 
-    pub fn spec(&self, part: usize) -> &McuSpec {
-        &self.parts[part].spec
+    pub fn spec(&self, part: McuIndex) -> &McuSpec {
+        &self.parts[part.0].spec
     }
 
     /// (part, pin, node) of every pin, for input threshold watches.
-    pub fn inputs(&self) -> Vec<(usize, usize, NodeId)> {
+    pub fn inputs(&self) -> Vec<(McuIndex, usize, NodeId)> {
         self.parts
             .iter()
             .enumerate()
@@ -437,7 +447,7 @@ impl McuSystem {
                     .nodes
                     .iter()
                     .enumerate()
-                    .map(move |(pin, &n)| (p, pin, n))
+                    .map(move |(pin, &n)| (McuIndex(p), pin, n))
             })
             .collect()
     }
@@ -507,12 +517,12 @@ impl McuSystem {
     pub fn input_event(
         &mut self,
         time: f64,
-        part: usize,
+        part: McuIndex,
         pin: usize,
         high: bool,
         voltage: &dyn Fn(NodeId) -> f64,
     ) -> Vec<(usize, PinDrive)> {
-        let p = &mut self.parts[part];
+        let p = &mut self.parts[part.0];
         let cycle = p.cycle_at(time).max(p.chip.cycle());
         if !p.adopt_if_due(cycle, voltage) {
             p.ahead = None;
@@ -541,7 +551,7 @@ impl McuSystem {
             .iter()
             .enumerate()
             .map(|(part, p)| McuInfo {
-                part,
+                part: McuIndex(part),
                 element: p.spec.element,
                 designator: p.spec.designator.clone(),
             })
@@ -549,8 +559,8 @@ impl McuSystem {
     }
 
     /// Stop `part` before the instructions at these word addresses.
-    pub fn set_breakpoints(&mut self, part: usize, words: &[usize]) {
-        if let Some(p) = self.parts.get_mut(part) {
+    pub fn set_breakpoints(&mut self, part: McuIndex, words: &[usize]) {
+        if let Some(p) = self.parts.get_mut(part.0) {
             p.chip.set_breakpoints(words);
             // The speculative copy ran under the old set.
             p.ahead = None;
@@ -558,8 +568,8 @@ impl McuSystem {
     }
 
     /// Run `part` for exactly one instruction, then halt.
-    pub fn request_step(&mut self, part: usize) {
-        if let Some(p) = self.parts.get_mut(part) {
+    pub fn request_step(&mut self, part: McuIndex) {
+        if let Some(p) = self.parts.get_mut(part.0) {
             p.step = Some(p.chip.cycle());
             p.ahead = None;
         }
@@ -567,16 +577,16 @@ impl McuSystem {
 
     /// The committed state of `part`: what the circuit has seen so far,
     /// never the speculative run-ahead.
-    pub fn snapshot(&self, part: usize) -> Option<CpuSnapshot> {
-        self.parts.get(part).map(|p| p.chip.snapshot())
+    pub fn snapshot(&self, part: McuIndex) -> Option<CpuSnapshot> {
+        self.parts.get(part.0).map(|p| p.chip.snapshot())
     }
 
     /// The first pending halt, if any chip stopped for the debugger.
     pub fn take_halt(&mut self) -> Option<McuHalt> {
-        self.parts
-            .iter_mut()
-            .enumerate()
-            .find_map(|(part, p)| p.halt.take().map(|reason| McuHalt { part, reason }))
+        self.parts.iter_mut().enumerate().find_map(|(part, p)| {
+            let part = McuIndex(part);
+            p.halt.take().map(|reason| McuHalt { part, reason })
+        })
     }
 
     fn collect_serial(&mut self) {

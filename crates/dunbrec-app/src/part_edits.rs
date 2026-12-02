@@ -56,9 +56,9 @@ use crate::library::{
 };
 
 /// Fence tag of a block that adds parts.
-pub const ADD_TAG: &str = "dunbrec-add";
+pub(crate) const ADD_TAG: &str = "dunbrec-add";
 /// Fence tag of a block that removes parts.
-pub const REMOVE_TAG: &str = "dunbrec-remove";
+pub(crate) const REMOVE_TAG: &str = "dunbrec-remove";
 
 /// Rows between the bottom of the existing drawing and the new parts.
 const GAP: i32 = 12;
@@ -67,7 +67,7 @@ const CLEARANCE: i32 = 4;
 
 /// A part to add.
 #[derive(Debug, Clone, PartialEq)]
-pub struct NewPart {
+pub(crate) struct NewPart {
     pub designator: String,
     pub kind: K,
     /// The net of each pin, in pin order.
@@ -81,7 +81,7 @@ fn skip(line: &str) -> bool {
 }
 
 /// Read the lines of a `dunbrec-add` block.
-pub fn parse_add(body: &str) -> Result<Vec<NewPart>, String> {
+pub(crate) fn parse_add(body: &str) -> Result<Vec<NewPart>, String> {
     let mut parts = Vec::new();
     for raw in body.lines() {
         let line = raw.trim();
@@ -175,7 +175,7 @@ fn named_nets(designator: &str, kind: &K, words: &[&str]) -> Result<Vec<String>,
 }
 
 /// Read the lines of a `dunbrec-remove` block: one designator per line.
-pub fn parse_remove(body: &str) -> Result<Vec<String>, String> {
+pub(crate) fn parse_remove(body: &str) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     for raw in body.lines() {
         let line = raw.trim();
@@ -296,7 +296,7 @@ const OPAMPS: &str = "the part, one amplifier: TL072 or NE5532 for audio, or uA7
 const COLOURS: &str = "the colour: red, yellow, green, blue or white";
 
 /// The kinds, values and pin orders, one per line, for the assistant.
-pub fn help() -> String {
+pub(crate) fn help() -> String {
     KINDS
         .iter()
         .filter_map(|(word, example, meaning)| {
@@ -955,7 +955,7 @@ fn classify(before: &Netlist, net: &str) -> Net {
 /// empty space below the drawing with net labels. Returns notes saying what
 /// was done. If anything is wrong, `s` may have been changed: callers use a
 /// copy first (see [`check_add`]).
-pub fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<String>, String> {
+pub(crate) fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<String>, String> {
     let mut taken: HashSet<String> = s
         .components
         .iter()
@@ -2291,12 +2291,12 @@ fn verify(
 }
 
 /// Try adding `parts` to a copy of `s`; the notes if it would work.
-pub fn check_add(s: &Schematic, parts: &[NewPart]) -> Result<Vec<String>, String> {
+pub(crate) fn check_add(s: &Schematic, parts: &[NewPart]) -> Result<Vec<String>, String> {
     add_parts(&mut s.clone(), parts)
 }
 
 /// What each pin of a new part joins, for the card.
-pub fn connections(part: &NewPart) -> String {
+pub(crate) fn connections(part: &NewPart) -> String {
     if part.nets.iter().all(|n| n != UNJOINED) {
         return part.nets.join(", ");
     }
@@ -2312,7 +2312,7 @@ pub fn connections(part: &NewPart) -> String {
 }
 
 /// What a part is, for the card.
-pub fn describe(s: &Schematic, designator: &str) -> Option<String> {
+pub(crate) fn describe(s: &Schematic, designator: &str) -> Option<String> {
     let c = find(s, designator)?;
     let what = match &c.kind {
         K::Resistor { resistance } => format!("resistor {}", format_value(*resistance, "Ω")),
@@ -2344,7 +2344,7 @@ fn find<'a>(s: &'a Schematic, designator: &str) -> Option<&'a dunbrec_core::Comp
 /// Remove the part `designator` and the stubs (a short wire ending in a
 /// label or ground symbol that nothing else touches) that were drawn for it.
 /// Wires drawn by hand are left, for the user to tidy.
-pub fn remove_part(s: &mut Schematic, designator: &str) -> Result<String, String> {
+pub(crate) fn remove_part(s: &mut Schematic, designator: &str) -> Result<String, String> {
     let c = find(s, designator).ok_or_else(|| format!("There is no part called {designator}."))?;
     if matches!(c.kind, K::Ground | K::Junction) {
         return Err(format!("{designator} cannot be removed this way."));
@@ -2397,7 +2397,7 @@ pub fn remove_part(s: &mut Schematic, designator: &str) -> Result<String, String
 }
 
 /// Try removing `names` from a copy of `s`.
-pub fn check_remove(s: &Schematic, names: &[String]) -> Result<(), String> {
+pub(crate) fn check_remove(s: &Schematic, names: &[String]) -> Result<(), String> {
     let mut trial = s.clone();
     for n in names {
         remove_part(&mut trial, n)?;

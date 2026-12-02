@@ -21,14 +21,14 @@ use crate::symbols::{self, Prim};
 
 /// Something on the schematic that can be selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Item {
+pub(crate) enum Item {
     Component(ComponentId),
     Wire(WireId),
     Label(LabelId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Tool {
+pub(crate) enum Tool {
     Select,
     Place {
         kind: ComponentKind,
@@ -44,7 +44,7 @@ pub enum Tool {
 
 /// Maps schematic grid coordinates to screen pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Camera {
+pub(crate) struct Camera {
     /// Screen position of the grid origin, relative to the canvas corner.
     pub offset: Vec2,
     /// Pixels per grid unit.
@@ -61,19 +61,19 @@ impl Default for Camera {
 }
 
 impl Camera {
-    pub const MIN_SCALE: f32 = 3.0;
-    pub const MAX_SCALE: f32 = 80.0;
+    pub(crate) const MIN_SCALE: f32 = 3.0;
+    pub(crate) const MAX_SCALE: f32 = 80.0;
 
-    pub fn to_screen(self, origin: Pos2, p: Pos2) -> Pos2 {
+    pub(crate) fn to_screen(self, origin: Pos2, p: Pos2) -> Pos2 {
         origin + self.offset + p.to_vec2() * self.scale
     }
 
-    pub fn to_grid(self, origin: Pos2, screen: Pos2) -> Pos2 {
+    pub(crate) fn to_grid(self, origin: Pos2, screen: Pos2) -> Pos2 {
         ((screen - origin - self.offset) / self.scale).to_pos2()
     }
 
     /// Zoom by `factor`, keeping the grid point under `anchor` fixed.
-    pub fn zoom_at(&mut self, origin: Pos2, anchor: Pos2, factor: f32) {
+    pub(crate) fn zoom_at(&mut self, origin: Pos2, anchor: Pos2, factor: f32) {
         let before = self.to_grid(origin, anchor);
         self.scale = (self.scale * factor).clamp(Self::MIN_SCALE, Self::MAX_SCALE);
         let after = self.to_screen(origin, before);
@@ -81,7 +81,7 @@ impl Camera {
     }
 }
 
-pub fn snap(p: Pos2) -> Point {
+pub(crate) fn snap(p: Pos2) -> Point {
     Point::new(p.x.round() as i32, p.y.round() as i32)
 }
 
@@ -111,14 +111,14 @@ enum Drag {
 
 /// Text placed on the canvas by an analysis, e.g. node voltages.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Annotation {
+pub(crate) struct Annotation {
     pub place: TagPlace,
     pub text: String,
 }
 
 /// Where a node's value tag goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TagPlace {
+pub(crate) struct TagPlace {
     pub node: NodeId,
     /// Grid position (may fall between grid points, e.g. a wire midpoint).
     pub at: Pos2,
@@ -131,27 +131,27 @@ pub struct TagPlace {
 
 /// A coloured flag on the canvas showing where an instrument is connected.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Marker {
+pub(crate) struct Marker {
     pub at: Point,
     pub text: String,
     pub color: Color32,
 }
 
 /// The node at each pin and wire end, and the node of each wire.
-pub struct NodeMap {
+pub(crate) struct NodeMap {
     pub points: HashMap<Point, NodeId>,
     pub wires: Vec<Option<NodeId>>,
 }
 
 impl NodeMap {
-    pub fn new(s: &Schematic, netlist: &Netlist) -> Self {
+    pub(crate) fn new(s: &Schematic, netlist: &Netlist) -> Self {
         let (points, wires) = spread_nodes(s, netlist);
         Self { points, wires }
     }
 
     /// Node at grid point `p`: a pin, a wire end, a point along a wire, or
     /// a net label.
-    pub fn node_at(&self, s: &Schematic, netlist: &Netlist, p: Point) -> Option<NodeId> {
+    pub(crate) fn node_at(&self, s: &Schematic, netlist: &Netlist, p: Point) -> Option<NodeId> {
         if let Some(n) = self.points.get(&p) {
             return Some(*n);
         }
@@ -207,7 +207,7 @@ fn spread_nodes(s: &Schematic, netlist: &Netlist) -> (HashMap<Point, NodeId>, Ve
 
 /// Where to show each node's value: the midpoint of the node's longest
 /// wire, or failing that (a pin connected straight to a pin) a pin.
-pub fn node_tag_positions(s: &Schematic, netlist: &Netlist) -> Vec<TagPlace> {
+pub(crate) fn node_tag_positions(s: &Schematic, netlist: &Netlist) -> Vec<TagPlace> {
     let (node_at, wire_node) = spread_nodes(s, netlist);
 
     // Longest wire per node, remembering whether a label sits on it.
@@ -271,7 +271,7 @@ struct Borrowed {
     to: Tool,
 }
 
-pub struct Canvas {
+pub(crate) struct Canvas {
     pub camera: Camera,
     scrolling: Option<ScrollDrag>,
     pub tool: Tool,
@@ -370,7 +370,7 @@ impl Palette {
 // --------------------------------------------------------- geometry ---
 
 /// Distance from `p` to the segment `a`–`b`.
-pub fn segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+pub(crate) fn segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
     let ab = b - a;
     let len2 = ab.length_sq();
     if len2 == 0.0 {
@@ -387,7 +387,7 @@ const SCROLLBAR: f32 = 14.0;
 const MIN_THUMB: f32 = 28.0;
 
 /// The area the drawing takes up, in grid units; `None` if there is nothing.
-pub fn drawing_bounds(s: &Schematic) -> Option<Rect> {
+pub(crate) fn drawing_bounds(s: &Schematic) -> Option<Rect> {
     let parts = s.components.iter().map(symbols::bounds);
     let wires = s
         .wires
@@ -450,7 +450,7 @@ fn wires_of_labelled_nets(
 }
 
 /// Topmost item at grid position `p`.
-pub fn hit_test(s: &Schematic, p: Pos2) -> Option<Item> {
+pub(crate) fn hit_test(s: &Schematic, p: Pos2) -> Option<Item> {
     // Labels and wires are thin, so test them before component boxes.
     for l in s.labels.iter().rev() {
         if label_rect(l.position, &l.name).contains(p) {
@@ -477,7 +477,7 @@ pub fn hit_test(s: &Schematic, p: Pos2) -> Option<Item> {
 }
 
 /// Items lying entirely inside `rect` (grid units).
-pub fn items_in_rect(s: &Schematic, rect: Rect) -> Vec<Item> {
+pub(crate) fn items_in_rect(s: &Schematic, rect: Rect) -> Vec<Item> {
     let mut items = Vec::new();
     for c in &s.components {
         if rect.contains_rect(symbols::bounds(c)) {
@@ -498,7 +498,7 @@ pub fn items_in_rect(s: &Schematic, rect: Rect) -> Vec<Item> {
 }
 
 /// Points where three or more connections meet (drawn as dots).
-pub fn junctions(s: &Schematic) -> Vec<Point> {
+pub(crate) fn junctions(s: &Schematic) -> Vec<Point> {
     let mut count: HashMap<Point, usize> = HashMap::new();
     for w in &s.wires {
         *count.entry(w.a).or_default() += 1;
@@ -530,7 +530,7 @@ const HOP_RADIUS: f32 = 0.4;
 /// to it: the horizontal wire and the crossing point. The wire is drawn
 /// with a small hop there. A crossing is connected, and gets no hop, if a
 /// pin (a junction part, say), a wire end or a label sits on it.
-pub fn hops(s: &Schematic) -> Vec<(WireId, Point)> {
+pub(crate) fn hops(s: &Schematic) -> Vec<(WireId, Point)> {
     let touched = |p: Point| {
         s.wires.iter().any(|w| w.a == p || w.b == p)
             || s.components
@@ -563,7 +563,7 @@ fn is_connection_point(s: &Schematic, p: Point) -> bool {
 }
 
 /// Orthogonal route from `a` to `b`: horizontal first, then vertical.
-pub fn route(a: Point, b: Point) -> Vec<(Point, Point)> {
+pub(crate) fn route(a: Point, b: Point) -> Vec<(Point, Point)> {
     let corner = Point::new(b.x, a.y);
     [(a, corner), (corner, b)]
         .into_iter()
@@ -641,7 +641,7 @@ fn move_items(s: &mut Schematic, items: &BTreeSet<Item>, joined: &Joined, d: Poi
 
 /// Copied parts, wires and labels, with the models the parts use.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Clipboard {
+pub(crate) struct Clipboard {
     components: Vec<dunbrec_core::Component>,
     wires: Vec<dunbrec_core::Wire>,
     labels: Vec<dunbrec_core::NetLabel>,
@@ -649,7 +649,7 @@ pub struct Clipboard {
 }
 
 /// Copy the selected items, or `None` if nothing is selected.
-pub fn copy_items(s: &Schematic, items: &BTreeSet<Item>) -> Option<Clipboard> {
+pub(crate) fn copy_items(s: &Schematic, items: &BTreeSet<Item>) -> Option<Clipboard> {
     let components: Vec<_> = s
         .components
         .iter()
@@ -686,7 +686,7 @@ pub fn copy_items(s: &Schematic, items: &BTreeSet<Item>) -> Option<Clipboard> {
 
 /// Paste `clip` moved by `offset`; returns the new items. Clashing
 /// designators are renumbered; models missing here are added.
-pub fn paste(s: &mut Schematic, clip: &Clipboard, offset: Point) -> BTreeSet<Item> {
+pub(crate) fn paste(s: &mut Schematic, clip: &Clipboard, offset: Point) -> BTreeSet<Item> {
     let mut pasted = BTreeSet::new();
     for m in &clip.models {
         if s.models.get(&m.name).is_none() {
@@ -723,7 +723,7 @@ pub fn paste(s: &mut Schematic, clip: &Clipboard, offset: Point) -> BTreeSet<Ite
 
 /// Flip a switch between open and closed, or a logic switch between low
 /// and high.
-pub fn toggle_switch(s: &mut Schematic, id: ComponentId) {
+pub(crate) fn toggle_switch(s: &mut Schematic, id: ComponentId) {
     if let Some(c) = s.component_mut(id) {
         match &mut c.kind {
             ComponentKind::Switch { closed, .. } => *closed = !*closed,
@@ -734,7 +734,7 @@ pub fn toggle_switch(s: &mut Schematic, id: ComponentId) {
     }
 }
 
-pub fn delete_items(s: &mut Schematic, items: &BTreeSet<Item>) {
+pub(crate) fn delete_items(s: &mut Schematic, items: &BTreeSet<Item>) {
     s.components
         .retain(|c| !items.contains(&Item::Component(c.id)));
     s.wires.retain(|w| !items.contains(&Item::Wire(w.id)));
@@ -742,7 +742,7 @@ pub fn delete_items(s: &mut Schematic, items: &BTreeSet<Item>) {
 }
 
 /// Drag-and-drop payload: a part dragged from the palette onto the canvas.
-pub struct PartDrag {
+pub(crate) struct PartDrag {
     pub kind: ComponentKind,
 }
 
@@ -891,7 +891,7 @@ fn rotation_targets(selection: &BTreeSet<Item>, id: ComponentId) -> BTreeSet<Ite
 }
 
 /// Rotate (or mirror) selected components in place.
-pub fn transform_components(s: &mut Schematic, items: &BTreeSet<Item>, mirror: bool) {
+pub(crate) fn transform_components(s: &mut Schematic, items: &BTreeSet<Item>, mirror: bool) {
     for c in &mut s.components {
         if items.contains(&Item::Component(c.id)) {
             if mirror {
@@ -904,7 +904,7 @@ pub fn transform_components(s: &mut Schematic, items: &BTreeSet<Item>, mirror: b
 }
 
 /// Short description of a component's value for the canvas.
-pub fn value_text(kind: &ComponentKind) -> String {
+pub(crate) fn value_text(kind: &ComponentKind) -> String {
     let wave = |w: &Waveform, unit: &str| match w {
         Waveform::Dc(v) => format_value(*v, unit),
         Waveform::Sine {
@@ -1003,7 +1003,7 @@ pub fn value_text(kind: &ComponentKind) -> String {
 }
 
 /// Short name of a firmware reference: the built-in program or file name.
-pub fn firmware_label(firmware: &str) -> String {
+pub(crate) fn firmware_label(firmware: &str) -> String {
     let firmware = firmware.trim();
     if let Some(name) = firmware.strip_prefix(dunbrec_mcu::firmware::BUILTIN_PREFIX) {
         return name.to_string();
@@ -1255,7 +1255,7 @@ fn too_much_current(painter: &egui::Painter, at: Pos2, which: &str, current: f64
 // ------------------------------------------------------- interaction ---
 
 impl Canvas {
-    pub fn cancel(&mut self) {
+    pub(crate) fn cancel(&mut self) {
         self.wire_start = None;
         self.drag = None;
         self.borrowed = None;
@@ -1328,15 +1328,15 @@ impl Canvas {
         self.centring.is_some()
     }
 
-    pub fn take_label_request(&mut self) -> Option<Point> {
+    pub(crate) fn take_label_request(&mut self) -> Option<Point> {
         self.label_request.take()
     }
 
-    pub fn take_probe_request(&mut self) -> Option<(Point, Option<ComponentId>)> {
+    pub(crate) fn take_probe_request(&mut self) -> Option<(Point, Option<ComponentId>)> {
         self.probe_request.take()
     }
 
-    pub fn has_label_request(&self) -> bool {
+    pub(crate) fn has_label_request(&self) -> bool {
         self.label_request.is_some()
     }
 
@@ -1437,7 +1437,7 @@ impl Canvas {
     }
 
     /// Show the canvas, handle input, and edit `doc`.
-    pub fn show(
+    pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
         doc: &mut Document,

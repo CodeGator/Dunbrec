@@ -51,6 +51,11 @@ pub fn stop(child: &mut Child) {
 /// errors after the rest. One still going after `limit` is stopped, with the
 /// programs it started, and the error is `TimedOut`; once `cancel` says so it
 /// is stopped likewise, with `Interrupted`.
+///
+/// # Errors
+///
+/// If the program cannot be started or waited for, runs past `limit`
+/// (`TimedOut`) or is cancelled (`Interrupted`).
 pub fn run_limited(
     mut command: Command,
     limit: Duration,

@@ -25,7 +25,7 @@ const GPL: &str = include_str!("../../../LICENSE");
 const COMPONENTS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/licenses.json.z"));
 
 #[derive(Deserialize, Clone, Default)]
-pub struct Component {
+pub(crate) struct Component {
     pub name: String,
     pub version: String,
     pub description: String,
@@ -35,13 +35,13 @@ pub struct Component {
 }
 
 #[derive(Deserialize, Default)]
-pub struct Components {
+pub(crate) struct Components {
     pub components: Vec<Component>,
     pub texts: Vec<String>,
 }
 
 /// The open-source components, read from what build.rs stored.
-pub fn components() -> Components {
+pub(crate) fn components() -> Components {
     use std::io::Read;
     let mut json = String::new();
     let mut dec = flate2::read::DeflateDecoder::new(COMPONENTS);
@@ -52,7 +52,7 @@ pub fn components() -> Components {
 }
 
 #[derive(Default)]
-pub struct AboutState {
+pub(crate) struct AboutState {
     pub tab: usize,
     /// The component shown on the Open Source tab.
     pub sel: usize,

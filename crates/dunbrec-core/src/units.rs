@@ -31,15 +31,29 @@ pub enum UnitError {
 }
 
 /// Parse a value using SPICE semantics (see module docs).
+///
+/// # Errors
+///
+/// As [`parse`].
 pub fn parse_spice(input: &str) -> Result<f64, UnitError> {
     parse(input, Dialect::Spice)
 }
 
 /// Parse a value using case-sensitive SI semantics (see module docs).
+///
+/// # Errors
+///
+/// As [`parse`].
 pub fn parse_eng(input: &str) -> Result<f64, UnitError> {
     parse(input, Dialect::Engineering)
 }
 
+/// Parse a value, reading prefixes and units as `dialect` does.
+///
+/// # Errors
+///
+/// If `input` is empty, does not start with a number, is followed by something
+/// that is no unit, or comes to a value too large to hold.
 pub fn parse(input: &str, dialect: Dialect) -> Result<f64, UnitError> {
     let s = input.trim();
     if s.is_empty() {

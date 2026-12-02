@@ -16,7 +16,7 @@ use crate::instruments_ui::{Bench, ProbeSlot};
 use crate::plot::{Axis, SERIES_COLORS, Series, plot};
 
 /// Everything the analysis windows need from the app.
-pub struct Inputs<'a> {
+pub(crate) struct Inputs<'a> {
     pub doc: &'a mut Document,
     pub netlist: &'a Netlist,
     pub map: &'a NodeMap,
@@ -25,7 +25,7 @@ pub struct Inputs<'a> {
 }
 
 #[derive(Default)]
-pub struct Analyses {
+pub(crate) struct Analyses {
     pub show_bode: bool,
     pub show_tracer: bool,
     pub show_transfer: bool,
@@ -38,7 +38,7 @@ pub struct Analyses {
 
 impl Analyses {
     /// Show the open windows; returns true if a probe button was clicked.
-    pub fn show(&mut self, ctx: &egui::Context, mut inp: Inputs) -> bool {
+    pub(crate) fn show(&mut self, ctx: &egui::Context, mut inp: Inputs) -> bool {
         let mut probe_clicked = false;
         if self.show_bode {
             let mut open = true;

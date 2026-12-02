@@ -52,7 +52,7 @@ impl Category {
 }
 
 #[derive(Default)]
-pub struct SettingsDialog {
+pub(crate) struct SettingsDialog {
     pub open: bool,
     category: Category,
     key_input: String,
@@ -68,7 +68,7 @@ pub struct SettingsDialog {
 }
 
 impl SettingsDialog {
-    pub fn open(&mut self) {
+    pub(crate) fn open(&mut self) {
         self.open = true;
         self.key_saved = ai::key::look_again();
         self.status = None;
@@ -76,7 +76,7 @@ impl SettingsDialog {
         self.refresh = true;
     }
 
-    pub fn show(&mut self, ctx: &Context, settings: &mut Settings) {
+    pub(crate) fn show(&mut self, ctx: &Context, settings: &mut Settings) {
         self.poll(&mut settings.ai);
         if !self.open {
             return;

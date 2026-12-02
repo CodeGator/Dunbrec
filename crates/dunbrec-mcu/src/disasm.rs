@@ -68,7 +68,7 @@ fn data(addr: u16) -> String {
 /// Sign-extend the low `bits` bits of `v`.
 fn signed(v: u16, bits: u32) -> i32 {
     let shift = 32 - bits;
-    ((v as i32) << shift) >> shift
+    (i32::from(v) << shift) >> shift
 }
 
 fn relative(at: usize, offset: i32) -> usize {
@@ -225,7 +225,7 @@ mod tests {
         let image = a.finish().unwrap();
         let flash: Vec<u16> = image
             .chunks(2)
-            .map(|p| p[0] as u16 | (*p.get(1).unwrap_or(&0) as u16) << 8)
+            .map(|p| u16::from(p[0]) | u16::from(*p.get(1).unwrap_or(&0)) << 8)
             .collect();
         disassemble(&flash, 0, flash.len())
             .iter()
@@ -272,7 +272,7 @@ mod tests {
         let image = a.finish().unwrap();
         let flash: Vec<u16> = image
             .chunks(2)
-            .map(|p| p[0] as u16 | (*p.get(1).unwrap_or(&0) as u16) << 8)
+            .map(|p| u16::from(p[0]) | u16::from(*p.get(1).unwrap_or(&0)) << 8)
             .collect();
         let lines = disassemble(&flash, 0, 10);
         assert_eq!(lines.len(), 4, "the JMP is one line of two words");
@@ -334,7 +334,7 @@ mod tests {
             let image = crate::programs::builtin(name).unwrap();
             let flash: Vec<u16> = image
                 .chunks(2)
-                .map(|p| p[0] as u16 | (*p.get(1).unwrap_or(&0) as u16) << 8)
+                .map(|p| u16::from(p[0]) | u16::from(*p.get(1).unwrap_or(&0)) << 8)
                 .collect();
             let lines = disassemble(&flash, 0, flash.len());
             // Strings the programs keep in flash (for LPM) are data; the

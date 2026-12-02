@@ -29,7 +29,7 @@ use crate::live::LiveSim;
 
 /// What a new project's first source file contains: a program that blinks
 /// the LED on D13, about twice a second at 16 MHz.
-pub const STARTER: &str = "\
+pub(crate) const STARTER: &str = "\
 ; Blink the LED on D13 (PB5).
         .equ    LED = PB5
 
@@ -46,7 +46,7 @@ delay:  subi    r20, 1
 ";
 
 /// What a new C++ sketch contains.
-pub const STARTER_SKETCH: &str = "\
+pub(crate) const STARTER_SKETCH: &str = "\
 // Blink the LED on D13.
 void setup() {
   pinMode(LED_BUILTIN, OUTPUT);
@@ -62,7 +62,7 @@ void loop() {
 
 /// A name for a new source *file* that no source of the schematic has:
 /// `main.asm`, then `main2.asm`, and so on.
-pub fn unused_file_name(
+pub(crate) fn unused_file_name(
     sources: &BTreeMap<String, SourceFile>,
     base: &str,
     extension: &str,
@@ -89,7 +89,7 @@ fn build_name(name: &str) -> String {
 // Highlighting
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     Plain,
     Comment,
     Directive,
@@ -106,7 +106,7 @@ pub enum Kind {
 }
 
 /// The coloured pieces of one line of assembly. Gaps are plain.
-pub fn tokenize(line: &str) -> Vec<(Range<usize>, Kind)> {
+pub(crate) fn tokenize(line: &str) -> Vec<(Range<usize>, Kind)> {
     let b = line.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -399,7 +399,7 @@ struct CppBuild {
 /// What the editor remembers about a circuit's files. Several can be in view
 /// at once, so everything is kept by file name.
 #[derive(Default)]
-pub struct CodeEditor {
+pub(crate) struct CodeEditor {
     /// The file whose typing session has already recorded its undo step.
     typing: Option<String>,
     /// The last assembly of each file.
@@ -418,7 +418,7 @@ pub struct CodeEditor {
 impl CodeEditor {
     /// Collect a finished sketch build. Called every frame, whether or not
     /// the sketch is in view, so that it can be run as soon as it is built.
-    pub fn poll_build(&mut self, ctx: &egui::Context) {
+    pub(crate) fn poll_build(&mut self, ctx: &egui::Context) {
         let Some(b) = &self.building else { return };
         let finished = match b.rx.try_recv() {
             Ok(result) => result,
@@ -471,31 +471,31 @@ impl CodeEditor {
     }
 
     /// The sketch the user asked to build, once.
-    pub fn take_build_request(&mut self) -> Option<String> {
+    pub(crate) fn take_build_request(&mut self) -> Option<String> {
         self.wanted.take()
     }
 
     /// Whether a sketch is being compiled.
-    pub fn is_building(&self) -> bool {
+    pub(crate) fn is_building(&self) -> bool {
         self.building.is_some()
     }
 
     /// Why the last build of sketch `name` failed, if the text built was
     /// `text`.
-    pub fn build_failure(&self, name: &str, text: &str) -> Option<String> {
+    pub(crate) fn build_failure(&self, name: &str, text: &str) -> Option<String> {
         let build = self.cpp.get(name).filter(|c| c.hash == hash_of(text))?;
         build.result.as_ref().err().map(|e| e.to_string())
     }
 
     /// Forget that a build of `name` failed, so that it is tried again.
-    pub fn forget_failure(&mut self, name: &str) {
+    pub(crate) fn forget_failure(&mut self, name: &str) {
         if self.cpp.get(name).is_some_and(|c| c.result.is_err()) {
             self.cpp.remove(name);
         }
     }
 
     /// Compile sketch `name` now, unless a build is already running.
-    pub fn build_sketch(&mut self, ctx: &egui::Context, name: &str, text: &str) {
+    pub(crate) fn build_sketch(&mut self, ctx: &egui::Context, name: &str, text: &str) {
         if self.building.is_none() {
             self.start_build(ctx, name, text);
         }
@@ -512,7 +512,7 @@ impl CodeEditor {
     }
 
     /// Draw the tab of the source file `name`.
-    pub fn show_file(
+    pub(crate) fn show_file(
         &mut self,
         ui: &mut Ui,
         doc: &mut Document,
@@ -607,9 +607,12 @@ impl CodeEditor {
 
     /// What the file builds to: its size, or how many errors.
     fn header(&mut self, ui: &mut Ui, name: &str, file: &SourceFile) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if file.language == SourceLanguage::Cpp {
                 self.build_controls(ui, name, &file.text);
+                // A sketch has no gutter to click: say where to go instead.
+                ui.separator();
+                ui.label("Breakpoints: set them in the MCU debugger's listing (Instruments menu)");
                 return;
             }
             match self.built.get(name) {

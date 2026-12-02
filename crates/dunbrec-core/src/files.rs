@@ -14,6 +14,11 @@ pub const MOST_FIRMWARE: u64 = 20 << 20;
 pub const MOST_SOURCE: u64 = 4 << 20;
 
 /// The bytes of the file at `path`, unless it holds more than `limit`.
+///
+/// # Errors
+///
+/// If the file cannot be opened or read, or holds more than `limit` bytes
+/// ([`ErrorKind::FileTooLarge`]).
 pub fn read(path: impl AsRef<Path>, limit: u64) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     File::open(path)?
@@ -27,6 +32,10 @@ pub fn read(path: impl AsRef<Path>, limit: u64) -> std::io::Result<Vec<u8>> {
 }
 
 /// [`read`] as text, which it must be.
+///
+/// # Errors
+///
+/// As [`read`], and if the file is not UTF-8 text ([`ErrorKind::InvalidData`]).
 pub fn read_text(path: impl AsRef<Path>, limit: u64) -> std::io::Result<String> {
     String::from_utf8(read(path, limit)?)
         .map_err(|_| Error::new(ErrorKind::InvalidData, "the file is not text"))

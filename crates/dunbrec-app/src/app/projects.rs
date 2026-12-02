@@ -788,9 +788,6 @@ impl DunbrecApp {
 }
 
 /// Make the folder the new project file `file` goes in, if it is not there.
-fn make_folder(file: &std::path::Path) -> Result<(), String> {
-    let Some(folder) = file.parent() else {
-        return Ok(());
-    };
-    std::fs::create_dir_all(folder).map_err(|e| format!("cannot create {}: {e}", folder.display()))
+fn make_folder(file: &std::path::Path) -> Result<(), project::ProjectError> {
+    file.parent().map_or(Ok(()), project::make_folders)
 }

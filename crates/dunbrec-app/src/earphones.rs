@@ -16,11 +16,11 @@ const SPACING: f64 = 20e-6;
 /// an earphone is not part of the sound.
 const CUT_OFF: f64 = 8e3;
 /// Less than this is shown as nothing (V RMS).
-pub const LEAST_LEVEL: f64 = 1e-3;
+pub(crate) const LEAST_LEVEL: f64 = 1e-3;
 
 /// What one earphone is receiving.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Heard {
+pub(crate) struct Heard {
     /// Strength of the changing voltage across it (V RMS).
     pub level: f64,
     /// The pitch of it (Hz), if enough cycles are there to tell.
@@ -28,7 +28,7 @@ pub struct Heard {
 }
 
 /// What the canvas writes beside an earphone.
-pub fn describe(heard: &Heard) -> String {
+pub(crate) fn describe(heard: &Heard) -> String {
     if heard.level < LEAST_LEVEL {
         return "silent".into();
     }
@@ -116,13 +116,13 @@ impl Ear {
 }
 
 #[derive(Debug, Default)]
-pub struct EarMeter {
+pub(crate) struct EarMeter {
     ears: Vec<Ear>,
 }
 
 impl EarMeter {
     /// Start afresh for a circuit.
-    pub fn new(netlist: &Netlist) -> Self {
+    pub(crate) fn new(netlist: &Netlist) -> Self {
         let ears = netlist
             .elements
             .iter()
@@ -139,7 +139,7 @@ impl EarMeter {
     }
 
     /// Take in one time point.
-    pub fn add(&mut self, sample: &Sample) {
+    pub(crate) fn add(&mut self, sample: &Sample) {
         for ear in &mut self.ears {
             let at = |n: NodeId| sample.voltages.get(n.0).copied();
             if let (Some(a), Some(b)) = (at(ear.nodes.0), at(ear.nodes.1)) {
@@ -149,7 +149,7 @@ impl EarMeter {
     }
 
     /// What each earphone is receiving, by part.
-    pub fn heard(&self) -> HashMap<ComponentId, Heard> {
+    pub(crate) fn heard(&self) -> HashMap<ComponentId, Heard> {
         self.ears
             .iter()
             .filter_map(|e| Some((e.component, e.heard()?)))

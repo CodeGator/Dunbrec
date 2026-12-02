@@ -33,7 +33,7 @@ fn icon_image() -> egui::ColorImage {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Command {
+pub(crate) enum Command {
     NewProject,
     OpenProject,
     OpenRecent(PathBuf),
@@ -52,7 +52,7 @@ pub enum Command {
 }
 
 /// What the screen shows.
-pub struct View<'a> {
+pub(crate) struct View<'a> {
     pub recent: &'a [PathBuf],
     /// A circuit file the program was started with, which belongs to no
     /// project yet.
@@ -111,7 +111,7 @@ impl Filter {
 }
 
 #[derive(Default)]
-pub struct ProjectsScreen {
+pub(crate) struct ProjectsScreen {
     rename: Option<Rename>,
     query: String,
     sort: Sort,
@@ -176,7 +176,7 @@ fn stem_of(path: &Path) -> String {
 
 impl ProjectsScreen {
     /// Draw the screen; the command the user chose this frame, if any.
-    pub fn show(&mut self, ctx: &egui::Context, view: &View) -> Option<Command> {
+    pub(crate) fn show(&mut self, ctx: &egui::Context, view: &View) -> Option<Command> {
         let mut out = None;
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical()
@@ -495,7 +495,7 @@ impl ProjectsScreen {
 }
 
 /// Show `path`'s folder in the system's file browser.
-pub fn show_in_folder(path: &Path) -> Result<(), String> {
+pub(crate) fn show_in_folder(path: &Path) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let result = {
         use std::os::windows::process::CommandExt;

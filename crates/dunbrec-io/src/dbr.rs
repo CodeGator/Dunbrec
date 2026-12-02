@@ -59,6 +59,11 @@ struct DbrIn {
     schematic: Schematic,
 }
 
+/// The text of a circuit file holding `schematic`.
+///
+/// # Errors
+///
+/// If the circuit cannot be written as RON.
 pub fn to_string(schematic: &Schematic) -> Result<String, DbrError> {
     let doc = DbrOut {
         format: FORMAT_TAG,
@@ -69,6 +74,13 @@ pub fn to_string(schematic: &Schematic) -> Result<String, DbrError> {
     ron::ser::to_string_pretty(&doc, config).map_err(|e| DbrError::Serialise(e.to_string()))
 }
 
+/// The circuit that the text of a circuit file holds.
+///
+/// # Errors
+///
+/// If the text is not a Dunbrec circuit, is from a newer version, cannot be
+/// parsed, or holds something that cannot be trusted
+/// ([`Schematic::check`]).
 pub fn from_str(text: &str) -> Result<Schematic, DbrError> {
     let options = ron::Options::default();
     let header: HeaderOnly = options
@@ -136,12 +148,23 @@ fn unfile(s: &mut Schematic) {
     }
 }
 
+/// Write `schematic` to the circuit file at `path`.
+///
+/// # Errors
+///
+/// As [`to_string`], and if the file cannot be written.
 pub fn save(schematic: &Schematic, path: impl AsRef<Path>) -> Result<(), DbrError> {
     let text = to_string(schematic)?;
     crate::safe::write(path, text)?;
     Ok(())
 }
 
+/// The circuit in the file at `path`.
+///
+/// # Errors
+///
+/// If the file cannot be read, is too large or is not text, and as
+/// [`from_str`].
 pub fn load(path: impl AsRef<Path>) -> Result<Schematic, DbrError> {
     from_str(&read_text(path, MOST_CIRCUIT)?)
 }

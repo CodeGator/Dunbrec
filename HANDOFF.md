@@ -6,39 +6,22 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-01)
+## Status (2026-12-02)
 
-- **0.8.0** is released and published. **0.9.0** is on branch `0.9.0`.
+- **0.9.0** is released and published. **0.10.0** is on branch `0.10.0`.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes). Not yet tried with a request from an outside fork.
-- **In 0.8.0 (not yet reported as tried by the user):** TL072 and NE5532 op-amps, the
-  LM386 audio amplifier, a speaker (silent: it shows the power reaching it), an LM386 speaker
-  example, and a window for choosing examples by category. Then the 7805 and LM317 regulators
-  and an electret microphone, with examples "Microphone preamplifier" and "Regulated power
-  supply". Then Help > Check for updates, and the About box: a Contributors tab (from
-  `CONTRIBUTORS.md`, as in Adua) and shorter text. The app icon beside the title on the
-  Projects screen. A user guide (also on F1), and the Help menu reordered.
-- **In 0.9.0, not yet tried by the user:** SPDT and DPDT relays (5, 12 or 24 V coil) and the
-  example "Relay driver". The 12 and 24 V coil resistances, the inductances and the switching
-  times were not checked against a maker's data sheet.
-- **In 0.9.0, not yet tried by the user:** radio parts: an antenna with AM stations, a
-  variable capacitor, a crystal earphone, the 1N34A diode, wire resistance for inductors and the
-  example "Crystal radio" (new example category Radio).
-- **In 0.9.0, not yet reported as tried by the user:** the palette's groups rearranged, search
-  by other names and uses, the junction moved to Tools, and only the first two groups open at
-  first.
-- **In 0.9.0, not yet tried by the user:** File > Parts list…, with printing through the web
-  browser. Not tried on a real printer.
+- **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
+- On `0.10.0` the user has also tried, and found working (2 December): the project panel after a
+  change of program, breakpoints, a rename to a taken name, re-importing a SPICE export that
+  holds a chip, and running a program file from the project.
+- The relays' 12 and 24 V coil resistances, inductances and switching times were not checked
+  against a maker's data sheet.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
   this file and commit messages). The user asked for the fixes to be made for them: most are
-  done, the larger reorganisations are not, and nothing of it is released. The report records
-  the state of each item.
-- The new `Dependencies` job in the check workflow has not run on GitHub.
-- **Not reported as tried by the user (0.7.0):** the menu bar on the Projects screen, formatted
-  assistant answers, the new conversation on changing model, the bar display's bolder look, and
-  several chains on neighbouring chip pins. Of transformers, only the power supply example is known
-  to work for them: not the centre-tapped one, editing or importing.
-- 789 tests pass (2 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+  done and released in 0.9.0; the larger reorganisations are not done. The report records the
+  state of each item.
+- 811 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -152,15 +135,20 @@ cargo fmt --all
 
 ## Open items
 
-1. **ngspice cross-check:** reference results for fixture circuits (about 0.1 % DC, bounded RMS
-   error for transients), including the exported 741 and transformers (so far checked only
-   against hand calculation). Needs ngspice installed.
-2. **Real Arduino firmware tests** do not cover `attachInterrupt` and `Timer1` interrupts,
-   `tone()`, `pulseIn` or `shiftOut`.
+1. **ngspice cross-check:** done for DC operating points and for transients (`ngspice_tests.rs`:
+   every exportable example, a powered 7805 and three examples driven by a changing source;
+   0.1 % DC, 0.5 % RMS in time; the transient test is `#[ignore]`d, about 40 s). Not done:
+   branch currents and AC. The diode reads `NBV` as ngspice does; neither program uses `IBVL`
+   and `NBVL`, and Dunbrec ignores the recombination current `ISR` and `NR` (nanoamps).
+2. **Real Arduino firmware tests** (need `arduino-cli`; about a minute) now cover `millis`,
+   `analogWrite` and `analogRead`, `Serial`, `attachInterrupt` (both pins, all modes), Timer1
+   interrupts, `tone`, `pulseIn` and `shiftOut`. Not covered: pin-change interrupts, Timer1 input
+   capture, PWM on pins 9 and 10, `Wire` and `SPI` (unsupported).
 3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only;
-   no rewiring; it cannot create a program file, and replacing one can overwrite a file of that
-   name; no logic analyser data in its context. Local models are weak at explaining circuits
-   (untried idea: give them each net with everything on it).
+   no rewiring; it cannot create a program file (a new one must not overwrite an existing name);
+   a replaced file shows its changes line by line, with a warning when most of it is taken out;
+   no logic analyser data in its context. Local models are weak at explaining circuits (untried
+   idea: give them each net with everything on it).
 4. **More chips:** LM358, LM393, TLC555.
 5. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
@@ -179,8 +167,8 @@ cargo fmt --all
 11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
     as "singular", as transformers did before they were guarded (see the development notes).
     A relay's coil with its diode is guarded and tested.
-12. **Our own SPICE export with a chip model can't be imported back:** the importer wants a
-    `.subckt` before its use, and the export writes it after.
+12. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
+    holds them will not work. Supporting them is not planned or agreed.
 13. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
     one end of the jump may end the run as "timestep too small" (see Relays in the
     development notes).

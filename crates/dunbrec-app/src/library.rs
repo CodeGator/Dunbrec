@@ -18,24 +18,24 @@ use dunbrec_core::{
     Polarity, RelayForm, Schematic, SwitchForm, Waveform,
 };
 
-pub struct PaletteEntry {
+pub(crate) struct PaletteEntry {
     pub name: &'static str,
     pub group: &'static str,
     pub make: fn() -> ComponentKind,
 }
 
 /// Contact resistance of a closed and of an open switch (Ω).
-pub const SWITCH_R_ON: f64 = 0.01;
-pub const SWITCH_R_OFF: f64 = 1e9;
+pub(crate) const SWITCH_R_ON: f64 = 0.01;
+pub(crate) const SWITCH_R_OFF: f64 = 1e9;
 
-pub const GENERIC_DIODE: &str = "DGEN";
-pub const GENERIC_ZENER: &str = "ZGEN5V1";
-pub const GENERIC_NPN: &str = "QNGEN";
-pub const GENERIC_PNP: &str = "QPGEN";
-pub const GENERIC_NMOS: &str = "MNGEN";
-pub const GENERIC_PMOS: &str = "MPGEN";
+pub(crate) const GENERIC_DIODE: &str = "DGEN";
+pub(crate) const GENERIC_ZENER: &str = "ZGEN5V1";
+pub(crate) const GENERIC_NPN: &str = "QNGEN";
+pub(crate) const GENERIC_PNP: &str = "QPGEN";
+pub(crate) const GENERIC_NMOS: &str = "MNGEN";
+pub(crate) const GENERIC_PMOS: &str = "MPGEN";
 
-pub fn palette() -> &'static [PaletteEntry] {
+pub(crate) fn palette() -> &'static [PaletteEntry] {
     const P: &[PaletteEntry] = &[
         PaletteEntry {
             name: "Ground",
@@ -601,7 +601,7 @@ fn starts_a_word(text: &str, query: &str) -> bool {
 /// so typing "diode" lists every diode and "3904" finds one part. If no part
 /// matches by itself, a group's name finds all its parts ("sound"). Groups
 /// with no matching entry are left out.
-pub fn palette_groups(query: &str) -> Vec<(&'static str, Vec<&'static PaletteEntry>)> {
+pub(crate) fn palette_groups(query: &str) -> Vec<(&'static str, Vec<&'static PaletteEntry>)> {
     let matches = |entry: &PaletteEntry| {
         let kind = (entry.make)();
         query.is_empty()
@@ -678,7 +678,7 @@ fn generic_model(name: &str) -> Option<DeviceModel> {
 /// model if it is one of ours and missing.
 /// Make sure the model a component refers to exists, adding it from the
 /// generic models or the library of real parts if it is missing.
-pub fn ensure_model(schematic: &mut Schematic, kind: &ComponentKind) {
+pub(crate) fn ensure_model(schematic: &mut Schematic, kind: &ComponentKind) {
     if let Some(name) = kind.model_name()
         && schematic.models.get(name).is_none()
         && let Some(model) =

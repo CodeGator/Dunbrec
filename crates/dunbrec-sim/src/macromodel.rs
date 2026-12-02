@@ -33,14 +33,14 @@ use crate::stamp::{BranchId, SolutionView, Stamper};
 /// One element of a macromodel. Node names are ports, `"0"` (ground) or
 /// internal nets.
 #[derive(Debug, Clone)]
-pub struct MacroElement {
+pub(crate) struct MacroElement {
     pub name: &'static str,
     pub kind: ComponentKind,
     pub nodes: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone)]
-pub struct MacroModel {
+pub(crate) struct MacroModel {
     /// Pin names in [`ComponentKind::pins`] order.
     pub ports: &'static [&'static str],
     pub elements: Vec<MacroElement>,
@@ -55,7 +55,7 @@ pub struct MacroModel {
 
 impl MacroModel {
     /// Internal nets, in order of first use.
-    pub fn nets(&self) -> Vec<&'static str> {
+    pub(crate) fn nets(&self) -> Vec<&'static str> {
         let mut nets = Vec::new();
         for e in &self.elements {
             for &n in &e.nodes {
@@ -121,7 +121,7 @@ impl Elements {
 }
 
 /// Op-amp macromodel for a part name in [`dunbrec_core::OPAMP_PARTS`].
-pub fn opamp(part: &str) -> Option<MacroModel> {
+pub(crate) fn opamp(part: &str) -> Option<MacroModel> {
     match part.to_ascii_lowercase().as_str() {
         "ua741" | "741" | "lm741" => Some(ua741()),
         _ => dunbrec_core::opamp_circuit(part).map(MacroModel::from),
@@ -129,17 +129,17 @@ pub fn opamp(part: &str) -> Option<MacroModel> {
 }
 
 /// The LM386 audio power amplifier.
-pub fn lm386() -> MacroModel {
+pub(crate) fn lm386() -> MacroModel {
     dunbrec_core::lm386_circuit().into()
 }
 
 /// The 7805 5 V regulator.
-pub fn lm7805() -> MacroModel {
+pub(crate) fn lm7805() -> MacroModel {
     dunbrec_core::lm7805_circuit().into()
 }
 
 /// The LM317 adjustable regulator.
-pub fn lm317() -> MacroModel {
+pub(crate) fn lm317() -> MacroModel {
     dunbrec_core::lm317_circuit().into()
 }
 
@@ -171,7 +171,7 @@ pub fn lm317() -> MacroModel {
 /// controlled current sources in parallel, each sensing its source's current
 /// with a 0 V sensor in series with it. `hlim` senses `vlim` directly (its
 /// sensor *is* the 0 V source `vlim`).
-pub fn ua741() -> MacroModel {
+pub(crate) fn ua741() -> MacroModel {
     use ComponentKind as K;
     let mut e = Elements(Vec::new());
     // Input stage.
@@ -278,23 +278,24 @@ pub fn ua741() -> MacroModel {
 }
 
 /// Pin names of the 555, in package order.
-pub const TIMER555_PORTS: &[&str] = &["GND", "TRIG", "OUT", "RESET", "CTRL", "THR", "DIS", "VCC"];
+pub(crate) const TIMER555_PORTS: &[&str] =
+    &["GND", "TRIG", "OUT", "RESET", "CTRL", "THR", "DIS", "VCC"];
 
 /// Output high sits this far below VCC with no load (V)...
-pub const TIMER555_HIGH_DROP: f64 = 1.4;
+pub(crate) const TIMER555_HIGH_DROP: f64 = 1.4;
 /// ...behind these on-resistances (Ω): output high side, output low side,
 /// discharge. Fitted to NE555 data sheet output levels.
-pub const TIMER555_R_ON: [f64; 3] = [5.0, 10.0, 15.0];
+pub(crate) const TIMER555_R_ON: [f64; 3] = [5.0, 10.0, 15.0];
 /// Off-state resistance of the output and discharge switches (Ω).
-pub const TIMER555_R_OFF: f64 = 1e9;
+pub(crate) const TIMER555_R_OFF: f64 = 1e9;
 /// Output rise and fall time (s).
-pub const TIMER555_EDGE: f64 = 100e-9;
+pub(crate) const TIMER555_EDGE: f64 = 100e-9;
 
 /// Analog half of the NE555: the three 5 kΩ divider resistors that set the
 /// comparator references (CTRL at 2/3 VCC, net `mid` at 1/3 VCC), the
 /// output-high supply drop (net `high`), and the chip's own supply current
 /// (about 3 mA at 5 V, 9 mA at 15 V).
-pub fn timer555() -> MacroModel {
+pub(crate) fn timer555() -> MacroModel {
     let mut e = Elements(Vec::new());
     e.r("R1", "VCC", "CTRL", 5e3);
     e.r("R2", "CTRL", "mid", 5e3);
@@ -312,10 +313,10 @@ pub fn timer555() -> MacroModel {
 
 /// Output rise and fall time of a CD4066B switch (s): its on/off change
 /// follows the control pin within the data sheet's tens of nanoseconds.
-pub const CD4066_EDGE: f64 = 10e-9;
+pub(crate) const CD4066_EDGE: f64 = 10e-9;
 /// Off-state resistance of a CD4066B switch (Ω): the data sheet's 10 pA
 /// leakage at 10 V is about 1 TΩ; 1 GΩ keeps the matrices well conditioned.
-pub const CD4066_R_OFF: f64 = 1e9;
+pub(crate) const CD4066_R_OFF: f64 = 1e9;
 /// Resistance of each half of the divider that sets the control threshold
 /// at half the supply (Ω): the chip's own supply current stays below 1 µA.
 const CD4066_DIVIDER: f64 = 10e6;
@@ -323,7 +324,7 @@ const CD4066_DIVIDER: f64 = 10e6;
 /// Analog half of the CD4066B: a divider that puts net `mid` halfway
 /// between VDD and VSS, which the four control pins are compared with.
 /// The switches themselves are added by the circuit builder.
-pub fn cd4066() -> MacroModel {
+pub(crate) fn cd4066() -> MacroModel {
     let mut e = Elements(Vec::new());
     e.r("RH", "VDD", "mid", CD4066_DIVIDER);
     e.r("RL", "mid", "VSS", CD4066_DIVIDER);
@@ -338,7 +339,7 @@ pub fn cd4066() -> MacroModel {
 
 /// A display of several LEDs: one for each of the part's segments, between
 /// its two pins.
-pub fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
+pub(crate) fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
     let (colour, segments) = kind.led_segments()?;
     let pins = kind.pins();
     let ports = match kind {
@@ -364,7 +365,7 @@ pub fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
 }
 
 /// A loudspeaker: its voice coil's resistance, then its inductance.
-pub fn speaker(impedance: f64) -> MacroModel {
+pub(crate) fn speaker(impedance: f64) -> MacroModel {
     let mut e = Elements(Vec::new());
     e.r("R", "+", "coil", impedance);
     let inductance = ComponentKind::Inductor {
@@ -383,7 +384,7 @@ pub fn speaker(impedance: f64) -> MacroModel {
 }
 
 /// A crystal earphone: its capacitance, with a very high resistance across it.
-pub fn earphone(capacitance: f64) -> MacroModel {
+pub(crate) fn earphone(capacitance: f64) -> MacroModel {
     let mut e = Elements(Vec::new());
     e.c("C", "1", "2", capacitance);
     e.r("R", "1", "2", EARPHONE_LEAK);
@@ -411,13 +412,13 @@ const LED_BAR_PORTS: &[&str] = &[
 ];
 
 /// Pin names of the CD4066B, in package order.
-pub const CD4066_PORTS: &[&str] = &[
+pub(crate) const CD4066_PORTS: &[&str] = &[
     "A1", "A2", "B2", "B1", "CB", "CC", "VSS", "C1", "C2", "D2", "D1", "CD", "CA", "VDD",
 ];
 
 /// One placed chip, simulated as the devices of its macromodel.
 #[derive(Debug)]
-pub struct Composite {
+pub(crate) struct Composite {
     name: String,
     model: MacroModel,
     pins: Vec<NodeId>,
@@ -428,7 +429,16 @@ pub struct Composite {
 }
 
 impl Composite {
-    pub fn new(name: String, model: MacroModel, pins: &[NodeId]) -> Result<Self, SimError> {
+    /// The op-amp `name`, built from `model`, with its ports on `pins`.
+    ///
+    /// # Errors
+    ///
+    /// If an element of the model has a value that cannot be used.
+    ///
+    /// # Panics
+    ///
+    /// If `pins` does not give one node for each port of the model.
+    pub(crate) fn new(name: String, model: MacroModel, pins: &[NodeId]) -> Result<Self, SimError> {
         assert_eq!(pins.len(), model.ports.len(), "{name}: wrong pin count");
         let nets = model.nets();
         let mut c = Self {
@@ -448,7 +458,7 @@ impl Composite {
 
     /// Node of a port, ground or internal net (ground until internal nodes
     /// are assigned).
-    pub fn node(&self, net: &str) -> NodeId {
+    pub(crate) fn node(&self, net: &str) -> NodeId {
         if net == "0" {
             return NodeId::GROUND;
         }

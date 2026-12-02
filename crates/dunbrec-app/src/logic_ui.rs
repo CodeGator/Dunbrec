@@ -10,16 +10,16 @@ use dunbrec_core::units::format_value;
 use dunbrec_sim::digital::CMOS_5V;
 use egui::{Align2, Color32, FontId, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-pub const LOGIC_CHANNELS: usize = 8;
+pub(crate) const LOGIC_CHANNELS: usize = 8;
 /// Screen width in divisions.
 const DIVISIONS: f64 = 10.0;
 /// Transitions older than this many screen widths are discarded.
 const HISTORY: f64 = 4.0;
 
-pub const LOGIC_COLOR: Color32 = Color32::from_rgb(120, 230, 160);
+pub(crate) const LOGIC_COLOR: Color32 = Color32::from_rgb(120, 230, 160);
 
 #[derive(Debug, Clone)]
-pub struct LogicAnalyzer {
+pub(crate) struct LogicAnalyzer {
     pub time_per_div: f64,
     /// Present level of each channel (`None`: no signal yet).
     level: [Option<bool>; LOGIC_CHANNELS],
@@ -40,18 +40,18 @@ impl Default for LogicAnalyzer {
 }
 
 impl LogicAnalyzer {
-    pub fn window(&self) -> f64 {
+    pub(crate) fn window(&self) -> f64 {
         self.time_per_div * DIVISIONS
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         let tpd = self.time_per_div;
         *self = Self::default();
         self.time_per_div = tpd;
     }
 
     /// Record one sample (NaN for channels without a probe).
-    pub fn push(&mut self, t: f64, volts: [f64; LOGIC_CHANNELS]) {
+    pub(crate) fn push(&mut self, t: f64, volts: [f64; LOGIC_CHANNELS]) {
         if t < self.last_time {
             self.clear();
         }
@@ -80,7 +80,7 @@ impl LogicAnalyzer {
     }
 
     /// Level of channel `ch` at time `t`, if known.
-    pub fn level_at(&self, ch: usize, t: f64) -> Option<bool> {
+    pub(crate) fn level_at(&self, ch: usize, t: f64) -> Option<bool> {
         let e = &self.edges[ch];
         let i = e.partition_point(|(et, _)| *et <= t);
         (i > 0).then(|| e[i - 1].1)
@@ -95,7 +95,7 @@ impl LogicAnalyzer {
     }
 
     /// Draw the traces; `names[ch]` labels each row.
-    pub fn draw(&self, ui: &mut Ui, names: &[String; LOGIC_CHANNELS]) {
+    pub(crate) fn draw(&self, ui: &mut Ui, names: &[String; LOGIC_CHANNELS]) {
         let row_h = 26.0;
         let label_w = 90.0;
         let width = ui.available_width().max(300.0);
@@ -188,12 +188,12 @@ mod tests {
         let mut v = [f64::NAN; LOGIC_CHANNELS];
         // A slow ramp 0 → 5 → 0: switches high at 3.5 V and low at 1.5 V.
         for k in 0..=100 {
-            let t = k as f64 * 1e-4;
+            let t = f64::from(k) * 1e-4;
             // Offset by 0.05 V so no sample sits exactly on a threshold.
             let volts = if k <= 50 {
-                k as f64 * 0.1
+                f64::from(k) * 0.1
             } else {
-                (100 - k) as f64 * 0.1
+                f64::from(100 - k) * 0.1
             } + 0.05;
             v[0] = volts;
             la.push(t, v);

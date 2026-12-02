@@ -2,7 +2,9 @@
 //!
 //! Supported: R, C, L (with `IC=`), V and I sources (DC, SIN, PULSE, PWL),
 //! D, Q, M (level 1), E, F, G, H, `.model`, `.subckt`/`X` (flattened),
-//! continuation lines and comments. Inductors coupled by `K` lines become a
+//! continuation lines and comments. A subcircuit may be defined after its
+//! use. One that is, unchanged, the model Dunbrec exports for one of its chips
+//! becomes that chip again, not the parts inside it. Inductors coupled by `K` lines become a
 //! transformer, where they make one Dunbrec has: two windings, or a primary
 //! and a centre-tapped secondary. Analysis commands are kept as text.
 //! Anything else is skipped with a warning rather than failing the import.
@@ -11,10 +13,13 @@
 //! schematic.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::LazyLock;
 
 use dunbrec_core::{
     ComponentKind as K, DeviceModel, ModelKind, ModelLibrary, Polarity, Rotation, Schematic,
-    Waveform, units::parse_spice,
+    Waveform,
+    schematic::{chip_subckt, opamp_subckt},
+    units::parse_spice,
 };
 use thiserror::Error;
 
@@ -134,6 +139,112 @@ fn tokens(text: &str) -> Vec<String> {
 struct Subckt {
     ports: Vec<String>,
     body: Vec<Line>,
+    /// The chip this is Dunbrec's own model of.
+    chip: Option<K>,
+}
+
+/// Where the subcircuit that starts at `lines[start]` ends: the number of its
+/// `.ends` line, or of lines if it has none.
+fn block_end(lines: &[Line], start: usize) -> usize {
+    let mut level = 0;
+    for (i, line) in lines.iter().enumerate().skip(start) {
+        let u = line.text.to_ascii_uppercase();
+        if u.starts_with(".SUBCKT") {
+            level += 1;
+        } else if u.starts_with(".ENDS") {
+            level -= 1;
+            if level == 0 {
+                return i;
+            }
+        }
+    }
+    lines.len()
+}
+
+/// The ports a `.subckt` line (as tokens) names.
+fn ports(t: &[String]) -> Vec<String> {
+    t.iter()
+        .skip(2)
+        .take_while(|p| !p.contains('=') && !p.eq_ignore_ascii_case("params:"))
+        .map(|p| p.to_ascii_lowercase())
+        .collect()
+}
+
+/// The words of a subcircuit, by which two are compared: layout, comments and
+/// case make no difference.
+fn words(ports: &[String], body: &[Line]) -> Vec<Vec<String>> {
+    std::iter::once(ports.to_vec())
+        .chain(body.iter().map(|l| {
+            tokens(&l.text)
+                .iter()
+                .map(|t| t.to_ascii_lowercase())
+                .collect()
+        }))
+        .collect()
+}
+
+/// A model's name, its words and the part it is.
+type Chip = (&'static str, Vec<Vec<String>>, K);
+
+/// The chips with a model of Dunbrec's own.
+static CHIPS: LazyLock<Vec<Chip>> = LazyLock::new(|| {
+    let opamps = dunbrec_core::schematic::OPAMP_PARTS.iter().map(|&part| {
+        let model = opamp_subckt(part).expect("a built-in op-amp");
+        (model, K::OpAmp { part: part.into() })
+    });
+    let others = [K::Lm386, K::Lm7805, K::Lm317].into_iter().map(|kind| {
+        let model = chip_subckt(&kind).expect("a chip with a model");
+        (model, kind)
+    });
+    opamps
+        .chain(others)
+        .map(|((name, text), kind)| {
+            // The first line of a netlist is its title.
+            let (_, lines) = logical_lines(&format!("\n{text}"));
+            let end = block_end(&lines, 0);
+            let words = words(&ports(&tokens(&lines[0].text)), &lines[1..end]);
+            (name, words, kind)
+        })
+        .collect()
+});
+
+/// The chip that the subcircuit of this name is Dunbrec's own model of, if it
+/// is one, unchanged.
+fn built_in(name: &str, ports: &[String], body: &[Line]) -> Option<K> {
+    CHIPS
+        .iter()
+        .find(|(chip, ..)| chip.eq_ignore_ascii_case(name))
+        .filter(|(_, ours, _)| *ours == words(ports, body))
+        .map(|(.., kind)| kind.clone())
+}
+
+/// The lines whose `.model` commands are the circuit's: all but those inside
+/// one of Dunbrec's own chip models, which the chip brings with it.
+fn outside_chips(lines: &[Line]) -> Vec<&Line> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let t = tokens(&lines[i].text);
+        if t.len() >= 2 && t[0].eq_ignore_ascii_case(".subckt") {
+            let end = block_end(lines, i);
+            if built_in(&t[1], &ports(&t), &lines[i + 1..end]).is_some() {
+                i = end + 1;
+                continue;
+            }
+        }
+        out.push(&lines[i]);
+        i += 1;
+    }
+    out
+}
+
+/// The name of a chip part read from the instance `instance`: "U1" for the
+/// `XU1` that the export writes for it.
+fn chip_designator(instance: &str) -> &str {
+    instance
+        .strip_prefix(['X', 'x'])
+        .filter(|rest| rest.starts_with(['U', 'u']))
+        .unwrap_or(instance)
 }
 
 /// The most inductors one `K` line is read as coupling.
@@ -350,6 +461,37 @@ impl Importer {
         self.models.insert(m);
     }
 
+    /// Note the subcircuits defined in `lines`, so that they may be used
+    /// before their definitions.
+    fn define(&mut self, lines: &[Line]) {
+        let mut i = 0;
+        while i < lines.len() {
+            let t = tokens(&lines[i].text);
+            if !t.first().is_some_and(|f| f.eq_ignore_ascii_case(".subckt")) {
+                i += 1;
+                continue;
+            }
+            let (number, end) = (lines[i].number, block_end(lines, i));
+            let body = &lines[i + 1..end];
+            i = end + 1;
+            if t.len() < 2 {
+                self.warn(number, ".subckt without a name");
+                continue;
+            }
+            if t[2..].iter().any(|p| p.contains('=')) {
+                self.warn(
+                    number,
+                    format!("subcircuit {} parameters are not supported", t[1]),
+                );
+            }
+            let ports = ports(&t);
+            let chip = built_in(&t[1], &ports, body);
+            let body = body.to_vec();
+            self.subckts
+                .insert(t[1].to_ascii_lowercase(), Subckt { ports, body, chip });
+        }
+    }
+
     /// Process element and command lines, expanding subcircuit instances.
     /// `prefix` and `ports` map names inside a subcircuit instance.
     fn lines(
@@ -378,6 +520,7 @@ impl Importer {
             }
         };
 
+        self.define(lines);
         let mut i = 0;
         while i < lines.len() {
             let Line { number, text } = &lines[i];
@@ -389,43 +532,10 @@ impl Importer {
 
             if upper.starts_with('.') {
                 match upper.as_str() {
-                    ".MODEL" => self.model(&t, number),
-                    ".SUBCKT" => {
-                        // Collect the body (nested definitions are global).
-                        let mut level = 1;
-                        let start = i;
-                        while i < lines.len() {
-                            let u = lines[i].text.to_ascii_uppercase();
-                            if u.starts_with(".SUBCKT") {
-                                level += 1;
-                            } else if u.starts_with(".ENDS") {
-                                level -= 1;
-                                if level == 0 {
-                                    break;
-                                }
-                            }
-                            i += 1;
-                        }
-                        let body = lines[start..i.min(lines.len())].to_vec();
-                        i += 1; // skip .ends
-                        if t.len() < 2 {
-                            self.warn(number, ".subckt without a name");
-                            continue;
-                        }
-                        let ports: Vec<String> = t[2..]
-                            .iter()
-                            .take_while(|p| !p.contains('=') && !p.eq_ignore_ascii_case("params:"))
-                            .map(|p| p.to_ascii_lowercase())
-                            .collect();
-                        if t[2..].iter().any(|p| p.contains('=')) {
-                            self.warn(
-                                number,
-                                format!("subcircuit {} parameters are not supported", t[1]),
-                            );
-                        }
-                        self.subckts
-                            .insert(t[1].to_ascii_lowercase(), Subckt { ports, body });
-                    }
+                    // Read before everything else, by `import`.
+                    ".MODEL" => {}
+                    // Noted already, by `define`.
+                    ".SUBCKT" => i = block_end(lines, i - 1) + 1,
                     ".CONTROL" => {
                         while i < lines.len()
                             && !lines[i].text.to_ascii_uppercase().starts_with(".ENDC")
@@ -474,6 +584,17 @@ impl Importer {
                         .map(|(_, v)| v)
                 })
             };
+
+            // `E1 a b POLY(2) …`: read as a plain source it would be wrong.
+            if matches!(letter, 'E' | 'F' | 'G' | 'H')
+                && t.get(3).is_some_and(|w| w.eq_ignore_ascii_case("poly"))
+            {
+                self.warn(
+                    number,
+                    format!("{first}: POLY sources are not supported; skipped"),
+                );
+                continue;
+            }
 
             let (kind, nets): (K, Vec<String>) = match letter {
                 'R' => {
@@ -649,9 +770,7 @@ impl Importer {
                     let Some(sub) = self.subckts.get(&sub_name) else {
                         return Err(SpiceError {
                             line: number,
-                            message: format!(
-                                "subcircuit '{sub_name}' is not defined (before its use)"
-                            ),
+                            message: format!("subcircuit '{sub_name}' is not defined"),
                         });
                     };
                     let actual: Vec<String> = nodes.iter().map(|a| net(a)).collect();
@@ -665,21 +784,25 @@ impl Importer {
                             ),
                         });
                     }
-                    let map: HashMap<String, String> =
-                        sub.ports.iter().cloned().zip(actual).collect();
-                    // Counted before the body is copied, and as at least one
-                    // line, so that empty subcircuits count too.
-                    self.expanded += sub.body.len().max(1);
-                    if self.expanded > MAX_EXPANDED_LINES {
-                        return Err(SpiceError {
-                            line: number,
-                            message: "the subcircuits expand to more than Dunbrec can import"
-                                .into(),
-                        });
+                    if let Some(chip) = &sub.chip {
+                        (chip.clone(), actual)
+                    } else {
+                        let map: HashMap<String, String> =
+                            sub.ports.iter().cloned().zip(actual).collect();
+                        // Counted before the body is copied, and as at least
+                        // one line, so that empty subcircuits count too.
+                        self.expanded += sub.body.len().max(1);
+                        if self.expanded > MAX_EXPANDED_LINES {
+                            return Err(SpiceError {
+                                line: number,
+                                message: "the subcircuits expand to more than Dunbrec can import"
+                                    .into(),
+                            });
+                        }
+                        let body = sub.body.clone();
+                        self.lines(&body, &designator, &map, depth + 1)?;
+                        continue;
                     }
-                    let body = sub.body.clone();
-                    self.lines(&body, &designator, &map, depth + 1)?;
-                    continue;
                 }
                 _ => {
                     self.warn(
@@ -697,6 +820,12 @@ impl Importer {
                     ),
                 });
             }
+            // Only a chip of ours comes this far from an `X` line.
+            let designator = if letter == 'X' {
+                name(chip_designator(first))
+            } else {
+                designator
+            };
             self.parts.push(Pending {
                 designator,
                 kind,
@@ -976,6 +1105,14 @@ fn transformer_name(c: &Coupling, taken: &mut HashSet<String>) -> String {
     name
 }
 
+/// Read a SPICE netlist.
+///
+/// # Errors
+///
+/// If an element is short of fields or has a value that cannot be read, a
+/// subcircuit is not defined or is used with the wrong number of nodes, or the
+/// netlist is larger than Dunbrec imports. Lines that are only unsupported are
+/// warnings instead.
 pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
     let (title, lines) = logical_lines(text);
     let mut imp = Importer {
@@ -990,18 +1127,13 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
         expanded: 0,
     };
     // Models may follow the elements that use them: read them first.
-    for line in &lines {
+    for line in outside_chips(&lines) {
         let t = tokens(&line.text);
         if t.first().is_some_and(|f| f.eq_ignore_ascii_case(".model")) {
             imp.model(&t, line.number);
         }
     }
-    let model_lines: Vec<Line> = lines
-        .iter()
-        .filter(|l| !l.text.to_ascii_lowercase().starts_with(".model"))
-        .cloned()
-        .collect();
-    imp.lines(&model_lines, "", &HashMap::new(), 0)?;
+    imp.lines(&lines, "", &HashMap::new(), 0)?;
     imp.resolve_current_controlled()?;
     imp.apply_mos_geometry();
     // Last, as it takes parts out, and the steps above count them.
@@ -1057,6 +1189,59 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
 mod tests {
     use super::*;
     use dunbrec_core::build_netlist;
+
+    #[test]
+    fn poly_sources_are_skipped_with_a_warning() {
+        let back = import(
+            "poly
+             R1 a 0 1k
+             E1 b 0 POLY(2) (a,0) (c,0) 0 .5 .5
+             G1 b 0 poly(1) a 0 0 1m
+             F1 b 0 POLY(2) v1 v2 0 1 1
+             H1 b 0 POLY(1) v1 0 1k
+",
+        )
+        .unwrap();
+        assert_eq!(back.parts.len(), 1);
+        assert_eq!(back.warnings.len(), 4, "{:?}", back.warnings);
+        assert!(back.warnings[0].starts_with("line 3: E1: POLY"));
+    }
+
+    #[test]
+    fn subcircuits_may_follow_their_use() {
+        let back = import(
+            "later\n\
+             X1 a 0 outer\n\
+             .subckt outer p n\n\
+             X2 p n inner\n\
+             .subckt inner p n\n\
+             R1 p n 1k\n\
+             .ends\n\
+             .ends\n",
+        )
+        .unwrap();
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert_eq!(back.parts.len(), 1);
+        assert_eq!(back.parts[0].designator, "X1.X2.R1");
+        assert_eq!(back.parts[0].nets, vec!["a", "0"]);
+    }
+
+    #[test]
+    fn only_an_unchanged_chip_model_becomes_the_chip() {
+        let model = chip_subckt(&K::Lm7805).unwrap().1;
+        let deck = |model: &str| format!("chip\nXU1 in 0 out LM7805\n{model}");
+        // Case and spacing make no difference.
+        let shouted = import(&deck(&model.to_uppercase().replace(' ', "  "))).unwrap();
+        assert_eq!(shouted.parts.len(), 1);
+        assert_eq!(shouted.parts[0].kind, K::Lm7805);
+        assert_eq!(shouted.parts[0].designator, "U1");
+        // With a resistor of its own added, it is read as it is written.
+        let edited = model.replace(".ends", "RMINE out 0 1k\n.ends");
+        let back = import(&deck(&edited)).unwrap();
+        assert!(back.parts.len() > 1);
+        assert!(back.parts.iter().any(|p| p.designator == "XU1.RMINE"));
+        assert!(!back.models.is_empty());
+    }
 
     fn part<'a>(imp: &'a SpiceImport, des: &str) -> &'a Part {
         imp.parts

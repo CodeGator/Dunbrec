@@ -14,7 +14,7 @@ const STAND_INS: [(char, &str); 5] = [
 /// egui's own fonts, with its fixed-width one also standing in for ordinary
 /// text: it has the arrows and other signs that the ordinary one lacks, which
 /// otherwise show as empty boxes.
-pub fn definitions() -> FontDefinitions {
+pub(crate) fn definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional) {
         family.push("Hack".to_owned());
@@ -23,7 +23,7 @@ pub fn definitions() -> FontDefinitions {
 }
 
 /// `text` with every sign that cannot be drawn replaced by one that can.
-pub fn showable(text: &str) -> String {
+pub(crate) fn showable(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match STAND_INS.iter().find(|(sign, _)| *sign == c) {

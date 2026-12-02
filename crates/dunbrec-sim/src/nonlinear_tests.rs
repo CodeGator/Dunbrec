@@ -348,7 +348,7 @@ fn cmos_inverter_transfer() {
     // Symmetric devices switch at exactly half the supply.
     assert_relative_eq!(inverter(2.5), 2.5, epsilon = 1e-6);
     // Monotonic falling transfer curve.
-    let curve: Vec<f64> = (0..=10).map(|k| inverter(k as f64 * 0.5)).collect();
+    let curve: Vec<f64> = (0..=10).map(|k| inverter(f64::from(k) * 0.5)).collect();
     // (Leakage conductances move the rails by nanovolts, hence the slack.)
     assert!(curve.windows(2).all(|w| w[1] <= w[0] + 1e-6), "{curve:?}");
 }

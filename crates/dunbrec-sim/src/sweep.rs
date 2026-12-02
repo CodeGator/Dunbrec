@@ -20,6 +20,11 @@ pub struct DcSweeper {
 }
 
 impl DcSweeper {
+    /// Prepare to solve `netlist` again and again.
+    ///
+    /// # Errors
+    ///
+    /// As [`Circuit::from_netlist`].
     pub fn new(netlist: &Netlist, models: &ModelLibrary) -> Result<Self, SimError> {
         let circuit = Circuit::from_netlist(netlist, models)?;
         let workspace = Workspace::new(circuit.unknown_count());
@@ -33,6 +38,11 @@ impl DcSweeper {
     }
 
     /// Set the DC value of an independent source (by designator).
+    ///
+    /// # Errors
+    ///
+    /// If `designator` is not a voltage or current source, or the value cannot be
+    /// used.
     pub fn set_source(&mut self, designator: &str, value: f64) -> Result<(), SimError> {
         let index = self
             .elements
@@ -63,6 +73,10 @@ impl DcSweeper {
     }
 
     /// Solve the operating point for the present source values.
+    ///
+    /// # Errors
+    ///
+    /// If the circuit is singular or the solution does not converge.
     pub fn solve(&mut self) -> Result<OperatingPoint, SimError> {
         let tol = Tolerances::default();
         if !self.circuit.digital.is_empty() {
@@ -104,6 +118,10 @@ pub fn linear_steps(start: f64, stop: f64, count: usize) -> Vec<f64> {
 }
 
 /// Operating points as `source` steps through `values`.
+///
+/// # Errors
+///
+/// As [`DcSweeper::new`], [`DcSweeper::set_source`] and [`DcSweeper::solve`].
 pub fn dc_sweep(
     netlist: &Netlist,
     models: &ModelLibrary,

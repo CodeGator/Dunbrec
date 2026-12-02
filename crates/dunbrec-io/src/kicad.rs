@@ -75,8 +75,8 @@ fn on_interior(p: Key, a: Key, b: Key) -> bool {
     if p == a || p == b || a == b {
         return false;
     }
-    let (dx, dy) = ((b.0 - a.0) as i128, (b.1 - a.1) as i128);
-    let (ex, ey) = ((p.0 - a.0) as i128, (p.1 - a.1) as i128);
+    let (dx, dy) = (i128::from(b.0 - a.0), i128::from(b.1 - a.1));
+    let (ex, ey) = (i128::from(p.0 - a.0), i128::from(p.1 - a.1));
     if dx * ey - dy * ex != 0 {
         return false;
     }
@@ -635,13 +635,19 @@ fn best_rotation(kind: &K, target: (f64, f64)) -> Rotation {
         .max_by(|a, b| {
             let dot = |rot: Rotation| {
                 let v = rot.apply(r);
-                v.x as f64 * target.0 + v.y as f64 * target.1
+                f64::from(v.x) * target.0 + f64::from(v.y) * target.1
             };
             dot(*a).total_cmp(&dot(*b))
         })
         .unwrap_or(Rotation::R0)
 }
 
+/// Read a KiCad schematic.
+///
+/// # Errors
+///
+/// If the text is not a KiCad schematic, or has more symbols or wires than are
+/// imported.
 pub fn import(text: &str) -> Result<KicadImport, KicadError> {
     let root = sexpr::parse(text).map_err(|e| KicadError(e.to_string()))?;
     if root.head() != Some("kicad_sch") {

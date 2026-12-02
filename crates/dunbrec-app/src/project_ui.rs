@@ -18,7 +18,7 @@ use crate::project::{
 
 /// What a new item is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Create {
+pub(crate) enum Create {
     /// A circuit, in a folder of the project.
     Schematic,
     /// A source file for a microcontroller: assembly or an Arduino sketch.
@@ -63,7 +63,7 @@ impl Create {
 
 /// Something the panel asks the app to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Command {
+pub(crate) enum Command {
     NewProject,
     OpenProject,
     OpenProjectPath(PathBuf),
@@ -123,7 +123,7 @@ pub enum Command {
 }
 
 /// What the panel shows, borrowed for one frame.
-pub struct View<'a> {
+pub(crate) struct View<'a> {
     pub project: Option<&'a Project>,
     /// What each of the project's circuits runs, the open ones as they are
     /// now, saved or not.
@@ -139,7 +139,7 @@ pub struct View<'a> {
 }
 
 #[derive(Default)]
-pub struct ProjectPanel;
+pub(crate) struct ProjectPanel;
 
 fn same(a: &Path, b: &Path) -> bool {
     path_eq(a, b)
@@ -166,7 +166,7 @@ fn icon(kind: EntryKind) -> &'static str {
 }
 
 impl ProjectPanel {
-    pub fn show(&mut self, ui: &mut Ui, view: &View) -> Option<Command> {
+    pub(crate) fn show(&mut self, ui: &mut Ui, view: &View) -> Option<Command> {
         let Some(project) = view.project else {
             return no_project(ui, view.recent);
         };
@@ -610,7 +610,7 @@ fn sources(entries: &[Entry]) -> Vec<&Entry> {
 
 /// A message box asking for the name of something new, or the new name of
 /// something that exists.
-pub struct NamePrompt {
+pub(crate) struct NamePrompt {
     kind: PromptKind,
     name: String,
     /// The first frame: focus the box and select the suggested name.
@@ -642,7 +642,7 @@ enum PromptKind {
 
 impl NamePrompt {
     /// A new circuit in the folder `dir`.
-    pub fn circuit(dir: &Path) -> Self {
+    pub(crate) fn circuit(dir: &Path) -> Self {
         NamePrompt {
             name: Create::Schematic.suggest(dir),
             kind: PromptKind::Circuit {
@@ -653,7 +653,7 @@ impl NamePrompt {
     }
 
     /// A new source file beside `circuit` for the microcontroller `chip`.
-    pub fn source(circuit: &Path, chip: ComponentId, who: &str, what: Create) -> Self {
+    pub(crate) fn source(circuit: &Path, chip: ComponentId, who: &str, what: Create) -> Self {
         let dir = circuit.parent().unwrap_or(Path::new(""));
         NamePrompt {
             name: what.suggest(dir),
@@ -668,7 +668,7 @@ impl NamePrompt {
     }
 
     /// A circuit with no file, to be saved in the project's folder `dir`.
-    pub fn save_new(dir: &Path, circuit: u32, title: &str, new: Unasked) -> Self {
+    pub(crate) fn save_new(dir: &Path, circuit: u32, title: &str, new: Unasked) -> Self {
         // Its own name if a file can have it and none does.
         let base = match valid_name(title) {
             true => title.to_string(),
@@ -700,7 +700,7 @@ impl NamePrompt {
         }
     }
 
-    pub fn rename(path: &Path) -> Self {
+    pub(crate) fn rename(path: &Path) -> Self {
         NamePrompt {
             name: file_name_of(path),
             kind: PromptKind::Rename {
@@ -746,7 +746,11 @@ impl NamePrompt {
 
     /// Draw the box. `None` while it is open; `Some(None)` when the user
     /// cancelled; `Some(Some(command))` when they accepted a good name.
-    pub fn show(&mut self, ctx: &egui::Context, project: &Project) -> Option<Option<Command>> {
+    pub(crate) fn show(
+        &mut self,
+        ctx: &egui::Context,
+        project: &Project,
+    ) -> Option<Option<Command>> {
         let (title, ok_label, cancel_label) = match &self.kind {
             PromptKind::Circuit { .. } => (Create::Schematic.title(), "Create", "Cancel"),
             PromptKind::Source { what, .. } => (what.title(), "Create", "Cancel"),
@@ -860,7 +864,7 @@ fn file_name_of(path: &Path) -> String {
 }
 
 /// Focus a text box and select what is in it, so typing replaces it.
-pub fn select_all(ui: &Ui, response: &egui::Response, text: &str) {
+pub(crate) fn select_all(ui: &Ui, response: &egui::Response, text: &str) {
     response.request_focus();
     if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), response.id) {
         let end = egui::text::CCursor::new(text.chars().count());

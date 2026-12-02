@@ -8,20 +8,19 @@
 
 use crate::float::{self, Spec};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use dunbrec_core::{ComponentKind, Netlist, SOURCE_PREFIX, SourceLanguage, units::format_value};
 use dunbrec_mcu::CpuSnapshot;
 use dunbrec_mcu::asm_text::{Assembled, assemble};
 use dunbrec_mcu::disasm::{Line, disassemble};
-use dunbrec_sim::{HaltReason, McuHalt, McuInfo};
+use dunbrec_sim::{FirmwareFiles, HaltReason, McuHalt, McuIndex, McuInfo};
 use egui::{Color32, RichText, ScrollArea, Sense, Ui, vec2};
 
 use crate::live::{Command, DebugSetup, LiveSim};
 
 /// What the window asks the app to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
+pub(crate) enum Action {
     None,
     /// Start (or restart) the simulation paused at time zero, so the first
     /// instruction can be stepped.
@@ -89,14 +88,14 @@ struct Stopped {
 
 /// What the debugger knows about a source file, by line.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct SourceMarks {
+pub(crate) struct SourceMarks {
     pub breakpoints: BTreeSet<usize>,
     /// The line the program counter is on, while the circuit is paused.
     pub pc_line: Option<usize>,
 }
 
 #[derive(Default)]
-pub struct Debugger {
+pub(crate) struct Debugger {
     pub show: bool,
     mcus: Vec<Mcu>,
     selected: usize,
@@ -131,7 +130,7 @@ fn mcu_parts(netlist: &Netlist) -> Vec<(String, String, f64)> {
 fn words(image: &[u8]) -> Vec<u16> {
     image
         .chunks(2)
-        .map(|p| p[0] as u16 | (*p.get(1).unwrap_or(&0xFF) as u16) << 8)
+        .map(|p| u16::from(p[0]) | u16::from(*p.get(1).unwrap_or(&0xFF)) << 8)
         .collect()
 }
 
@@ -182,15 +181,15 @@ const CHANGED: Color32 = Color32::from_rgb(255, 190, 60);
 const BREAKPOINT: Color32 = Color32::from_rgb(220, 50, 50);
 
 impl Debugger {
-    /// Read each microcontroller's firmware (relative paths against
-    /// `firmware_dir`) and disassemble it. Call when the circuit changes
+    /// Read each microcontroller's firmware (files through `files`) and
+    /// disassemble it. Call when the circuit changes
     /// and when a simulation starts, since the file is reloaded then.
-    pub fn load(&mut self, netlist: &Netlist, firmware_dir: Option<&Path>) {
+    pub(crate) fn load(&mut self, netlist: &Netlist, files: &dyn FirmwareFiles) {
         let parts = mcu_parts(netlist);
         self.mcus = parts
             .into_iter()
             .map(|(designator, firmware, clock)| {
-                match dunbrec_sim::load_firmware(&firmware, firmware_dir, &netlist.sources) {
+                match dunbrec_sim::load_firmware(&firmware, files, &netlist.sources) {
                     Ok(image) => Mcu {
                         source: source_map(&firmware, netlist),
                         designator,
@@ -213,13 +212,13 @@ impl Debugger {
 
     /// Breakpoints (and whether to start paused) for a new simulation of
     /// `netlist`.
-    pub fn setup(&self, netlist: &Netlist, start_paused: bool) -> DebugSetup {
+    pub(crate) fn setup(&self, netlist: &Netlist, start_paused: bool) -> DebugSetup {
         let breakpoints = mcu_parts(netlist)
             .iter()
             .enumerate()
             .filter_map(|(part, (designator, _, _))| {
                 let set = self.breakpoints.get(designator)?;
-                (!set.is_empty()).then(|| (part, set.iter().copied().collect()))
+                (!set.is_empty()).then(|| (McuIndex(part), set.iter().copied().collect()))
             })
             .collect();
         DebugSetup {
@@ -228,13 +227,13 @@ impl Debugger {
         }
     }
 
-    pub fn sim_started(&mut self) {
+    pub(crate) fn sim_started(&mut self) {
         self.stopped = None;
         self.stale = true;
         self.scroll_to_pc = true;
     }
 
-    pub fn sim_stopped(&mut self) {
+    pub(crate) fn sim_stopped(&mut self) {
         self.stopped = None;
     }
 
@@ -243,7 +242,7 @@ impl Debugger {
     ///
     /// `sim_mcus` is the running simulation's list: its part numbers are
     /// only meaningful against it.
-    pub fn on_halt(&mut self, halt: McuHalt, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
+    pub(crate) fn on_halt(&mut self, halt: McuHalt, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
         if halt.reason == HaltReason::Breakpoint {
             self.show = true;
         }
@@ -254,22 +253,22 @@ impl Debugger {
     }
 
     /// The state asked for with a snapshot request.
-    pub fn on_state(&mut self, part: usize, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
+    pub(crate) fn on_state(&mut self, part: McuIndex, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
         if self.index_of(part, sim_mcus) == Some(self.selected) {
             self.store(snapshot, None);
         }
     }
 
     /// Our index of the microcontroller the simulation calls `part`.
-    fn index_of(&self, part: usize, sim_mcus: &[McuInfo]) -> Option<usize> {
-        let designator = &sim_mcus.get(part)?.designator;
+    fn index_of(&self, part: McuIndex, sim_mcus: &[McuInfo]) -> Option<usize> {
+        let designator = &sim_mcus.get(part.0)?.designator;
         self.mcus.iter().position(|m| &m.designator == designator)
     }
 
     /// The selected microcontroller's number in the running simulation, or
     /// in the one that would start now if none runs. `None` if the running
     /// simulation does not have it (the circuit changed since it started).
-    fn part(&self, live: &Option<LiveSim>) -> Option<usize> {
+    fn part(&self, live: &Option<LiveSim>) -> Option<McuIndex> {
         let designator = &self.mcus.get(self.selected)?.designator;
         match live {
             Some(l) => l
@@ -277,7 +276,7 @@ impl Debugger {
                 .iter()
                 .find(|m| &m.designator == designator)
                 .map(|m| m.part),
-            None => Some(self.selected),
+            None => Some(McuIndex(self.selected)),
         }
     }
 
@@ -353,7 +352,12 @@ impl Debugger {
 
     /// Breakpoints and the current instruction of source file `name`, as
     /// line numbers, for the code panel's gutter.
-    pub fn source_marks(&self, name: &str, text: &str, live: &Option<LiveSim>) -> SourceMarks {
+    pub(crate) fn source_marks(
+        &self,
+        name: &str,
+        text: &str,
+        live: &Option<LiveSim>,
+    ) -> SourceMarks {
         let mut marks = SourceMarks::default();
         let Some(index) = self.source_mcu(name, text) else {
             return marks;
@@ -377,7 +381,7 @@ impl Debugger {
 
     /// Set or clear the breakpoint on `line` of source file `name`. False
     /// if the line has no instruction (or the listing is out of date).
-    pub fn toggle_source_line(
+    pub(crate) fn toggle_source_line(
         &mut self,
         live: &mut Option<LiveSim>,
         name: &str,
@@ -402,7 +406,7 @@ impl Debugger {
     /// What the assistant is told about the microcontroller the debugger is
     /// showing: only while the simulation is paused and the window has
     /// fetched its state since (otherwise the registers would be old).
-    pub fn summary(&self, paused: bool) -> Option<Vec<String>> {
+    pub(crate) fn summary(&self, paused: bool) -> Option<Vec<String>> {
         if !paused || !self.show || self.stale {
             return None;
         }
@@ -443,7 +447,7 @@ impl Debugger {
     // ------------------------------------------------------------ window ---
 
     /// Draw the window if it is open.
-    pub fn window(&mut self, ctx: &egui::Context, live: &mut Option<LiveSim>) -> Action {
+    pub(crate) fn window(&mut self, ctx: &egui::Context, live: &mut Option<LiveSim>) -> Action {
         if !self.show {
             return Action::None;
         }
@@ -804,7 +808,7 @@ loop: rjmp loop
 
         // The debugger lists the program and remembers where it came from.
         let mut dbg = Debugger::default();
-        dbg.load(&nl, None);
+        dbg.load(&nl, &dunbrec_sim::NoFiles);
         assert_eq!(dbg.mcus[0].lines.len(), 2);
         assert!(dbg.mcus[0].source.is_some());
         assert!(dbg.mcus[1].source.is_none());
@@ -823,7 +827,7 @@ loop: rjmp loop
             },
         );
         let mut dbg = Debugger::default();
-        dbg.load(&nl, None);
+        dbg.load(&nl, &dunbrec_sim::NoFiles);
         let mut live = None;
         assert_eq!(
             dbg.source_marks("main", text, &live),
@@ -917,7 +921,7 @@ loop: rjmp loop
     fn breakpoints_are_kept_by_designator_and_handed_to_new_simulations() {
         let n = netlist(&["builtin:blink", "builtin:fade"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         assert_eq!(d.mcus.len(), 2);
         // Set a breakpoint on the second microcontroller, with no
         // simulation running.
@@ -927,13 +931,13 @@ loop: rjmp loop
         d.toggle_breakpoint(&mut None, 5); // cleared again
         let setup = d.setup(&n, true);
         assert!(setup.start_paused);
-        assert_eq!(setup.breakpoints, vec![(1, vec![9])]);
+        assert_eq!(setup.breakpoints, vec![(McuIndex(1), vec![9])]);
         // The first has none.
         assert!(
             d.setup(&n, false)
                 .breakpoints
                 .iter()
-                .all(|(part, _)| *part == 1)
+                .all(|(part, _)| *part == McuIndex(1))
         );
     }
 
@@ -941,7 +945,7 @@ loop: rjmp loop
     fn clearing_removes_every_breakpoint_on_every_microcontroller() {
         let n = netlist(&["builtin:blink", "builtin:fade"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         d.toggle_breakpoint(&mut None, 3);
         d.selected = 1;
         d.toggle_breakpoint(&mut None, 8);
@@ -959,21 +963,21 @@ loop: rjmp loop
     fn a_breakpoint_halt_opens_the_window_and_keeps_the_previous_state() {
         let n = netlist(&["builtin:blink"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         assert!(!d.show);
         let stepped = McuHalt {
-            part: 0,
+            part: McuIndex(0),
             reason: HaltReason::Stepped,
         };
         let sim = [McuInfo {
-            part: 0,
+            part: McuIndex(0),
             element: 0,
             designator: "U1".into(),
         }];
         d.on_halt(stepped, snapshot(1, [0; 32]), &sim);
         assert!(!d.show, "a step does not open the window");
         let hit = McuHalt {
-            part: 0,
+            part: McuIndex(0),
             reason: HaltReason::Breakpoint,
         };
         d.on_halt(hit, snapshot(5, [0; 32]), &sim);
@@ -990,7 +994,7 @@ loop: rjmp loop
     fn firmware_that_cannot_be_read_is_reported_not_fatal() {
         let n = netlist(&["no-such-file.hex"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         assert!(d.mcus[0].error.is_some());
         assert!(d.mcus[0].lines.is_empty());
     }
@@ -999,7 +1003,7 @@ loop: rjmp loop
     fn the_window_draws_in_every_state_without_panicking() {
         let n = netlist(&["builtin:blink"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         d.show = true;
         let ctx = egui::Context::default();
         let frame = |d: &mut Debugger| {
@@ -1012,19 +1016,19 @@ loop: rjmp loop
         frame(&mut d);
         d.on_halt(
             McuHalt {
-                part: 0,
+                part: McuIndex(0),
                 reason: HaltReason::Breakpoint,
             },
             snapshot(0, [1; 32]),
             &[McuInfo {
-                part: 0,
+                part: McuIndex(0),
                 element: 0,
                 designator: "U1".into(),
             }],
         );
         frame(&mut d);
         // No microcontroller at all.
-        d.load(&netlist(&[]), None);
+        d.load(&netlist(&[]), &dunbrec_sim::NoFiles);
         frame(&mut d);
     }
 }

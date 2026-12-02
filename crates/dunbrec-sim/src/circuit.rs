@@ -48,8 +48,6 @@ pub struct Circuit {
     /// Microcontrollers and how they are wired (their pin devices follow
     /// the netlist elements in `devices`).
     pub(crate) mcus: Vec<McuSpec>,
-    /// Folder relative firmware paths are resolved against.
-    pub(crate) firmware_dir: Option<std::path::PathBuf>,
     /// Firmware source files of the schematic (for `source:` firmware).
     pub(crate) sources: std::collections::BTreeMap<String, dunbrec_core::SourceFile>,
     pub(crate) warnings: Vec<SimWarning>,
@@ -59,6 +57,10 @@ impl Circuit {
     /// Prepare a netlist for simulation. Fails if the netlist has errors,
     /// uses unsupported devices, has invalid values, or is topologically
     /// unsolvable (voltage-source loops, current sources with no return path).
+    ///
+    /// # Errors
+    ///
+    /// As above.
     pub fn from_netlist(netlist: &Netlist, models: &ModelLibrary) -> Result<Self, SimError> {
         let errors: Vec<_> = netlist
             .diagnostics
@@ -230,7 +232,6 @@ impl Circuit {
             slots,
             digital,
             mcus,
-            firmware_dir: None,
             sources: netlist.sources.clone(),
         };
         circuit.check_topology(&netlist.unused_nets())?;
@@ -243,12 +244,6 @@ impl Circuit {
 
     pub fn node_name(&self, n: NodeId) -> &str {
         &self.node_names[n.0]
-    }
-
-    /// Folder against which relative microcontroller firmware paths are
-    /// resolved (normally the schematic's folder).
-    pub fn set_firmware_dir(&mut self, dir: impl Into<std::path::PathBuf>) {
-        self.firmware_dir = Some(dir.into());
     }
 
     /// True if the circuit contains microcontrollers.

@@ -113,7 +113,7 @@ mod tests {
     use std::f64::consts::{SQRT_2, TAU};
 
     /// Unevenly sampled sine (as a simulator would produce).
-    pub fn sine(offset: f64, amplitude: f64, freq: f64, cycles: f64) -> Vec<(f64, f64)> {
+    pub(super) fn sine(offset: f64, amplitude: f64, freq: f64, cycles: f64) -> Vec<(f64, f64)> {
         let mut t = 0.0;
         let mut out = Vec::new();
         let end = cycles / freq;

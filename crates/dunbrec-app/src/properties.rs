@@ -17,7 +17,7 @@ use crate::document::Document;
 /// Text being typed into value fields, keyed by field id. Values are only
 /// applied when the user presses Enter or leaves the field.
 #[derive(Default)]
-pub struct Properties {
+pub(crate) struct Properties {
     buffers: HashMap<String, String>,
     errors: HashMap<String, String>,
     new_param: (String, String),
@@ -37,7 +37,7 @@ pub struct Properties {
 
 /// A microcontroller asking for its own copy of a demo program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DemoRequest {
+pub(crate) struct DemoRequest {
     pub chip: ComponentId,
     /// The demo's name, as in [`dunbrec_mcu::demos`].
     pub demo: &'static str,
@@ -48,7 +48,7 @@ pub struct DemoRequest {
 type Edit = Box<dyn FnOnce(&mut Schematic)>;
 
 impl Properties {
-    pub fn show(&mut self, ui: &mut Ui, doc: &mut Document, selection: &[Item]) {
+    pub(crate) fn show(&mut self, ui: &mut Ui, doc: &mut Document, selection: &[Item]) {
         let mut edit: Option<Edit> = None;
         self.continuous = false;
         match selection {
@@ -155,9 +155,10 @@ impl Properties {
                             self.optional_value(ui, id, "Initial current", "A", initial_current);
                         help_row(
                             ui,
-                            "Resistance is that of the wire. In a tuned circuit it sets how \
-                             sharply it tunes: Q is 6.28 × frequency × inductance ÷ \
-                             resistance. A medium wave coil has a few ohms.",
+                            "Resistance is that of the coil's wire. In a tuned circuit, \
+                             more resistance makes the tuning less sharp: Q = 6.28 × \
+                             frequency × inductance ÷ resistance. A medium wave coil has a \
+                             few ohms.",
                         );
                         changed
                     }
@@ -169,10 +170,11 @@ impl Properties {
                         let changed = self.value(ui, id, "Capacitance", "F", capacitance);
                         help_row(
                             ui,
-                            "A crystal earphone draws next to no current, so it suits a \
-                             crystal radio. Put about 47 kΩ across it for the detector to \
-                             discharge through. It makes no sound: while the circuit runs, \
-                             the pitch and strength of what reaches it are shown beside it.",
+                            "A crystal earphone draws almost no current, which suits a \
+                             crystal radio. Connect about 47 kΩ across it to give the \
+                             detector a discharge path.\n\n\
+                             It makes no sound. While the circuit runs, the frequency and \
+                             voltage of the signal are shown beside it.",
                         );
                         changed
                     }
@@ -325,24 +327,26 @@ impl Properties {
                         ui.label(
                             egui::RichText::new(match (digits, *common) {
                                 (1, CommonPin::Cathode) => {
-                                    "Join COM to ground. A segment lights when its pin is \
-                                     driven high through its resistor."
+                                    "Connect COM to ground. To light a segment, drive its \
+                                     pin high through a resistor."
                                 }
                                 (1, CommonPin::Anode) => {
-                                    "Join COM to the supply. A segment lights when its pin is \
-                                     pulled low through its resistor."
+                                    "Connect COM to the supply. To light a segment, pull \
+                                     its pin low through a resistor."
                                 }
                                 (_, CommonPin::Cathode) => {
-                                    "A digit lights while its pin, D1 to D4, is pulled to \
-                                     ground. Drive segments high through resistors and take \
-                                     the digits in turn. A digit's pin carries the current of \
-                                     all its segments, so switch it with a transistor."
+                                    "To light a digit, pull its pin (D1 to D4) to ground. \
+                                     Drive the segments high through resistors, and light \
+                                     one digit at a time in turn. A digit pin carries the \
+                                     current of all its segments, so switch it with a \
+                                     transistor."
                                 }
                                 (_, CommonPin::Anode) => {
-                                    "A digit lights while its pin, D1 to D4, is joined to the \
-                                     supply. Pull segments low through resistors and take the \
-                                     digits in turn. A digit's pin carries the current of all \
-                                     its segments, so switch it with a transistor."
+                                    "To light a digit, connect its pin (D1 to D4) to the \
+                                     supply. Pull the segments low through resistors, and \
+                                     light one digit at a time in turn. A digit pin carries \
+                                     the current of all its segments, so switch it with a \
+                                     transistor."
                                 }
                             })
                             .weak(),
@@ -369,12 +373,14 @@ impl Properties {
                         ui.label("");
                         ui.label(
                             egui::RichText::new(
-                                "CD4066B quad bilateral switch, 3–18 V. Each switch passes a \
-                                 signal either way between its two pins while its control pin \
-                                 is above half of VDD, and blocks it below. Signals must stay \
-                                 between VSS and VDD. The on resistance depends on the supply: \
-                                 typically 470 Ω at 5 V, 180 Ω at 10 V, 125 Ω at 15 V. Tie \
-                                 unused controls to VSS.",
+                                "CD4066B: four analog switches, 3 to 18 V supply.\n\n\
+                                 A switch is on when its control pin is above half of VDD, \
+                                 and off when it is below. When on, it passes signals \
+                                 either way between its two pins. Signals must stay between \
+                                 VSS and VDD.\n\n\
+                                 The on resistance depends on the supply: typically 470 Ω \
+                                 at 5 V, 180 Ω at 10 V and 125 Ω at 15 V. Connect unused \
+                                 control pins to VSS.",
                             )
                             .small()
                             .weak(),
@@ -390,11 +396,12 @@ impl Properties {
                         changed |= self.value(ui, id, "Signal", "A", amplitude);
                         help_row(
                             ui,
-                            "Power it through a resistor, usually 2.2 kΩ from 3 to 10 V from \
-                             + to the supply, with − to ground, and take the sound from + \
-                             through a capacitor. It draws about 0.4 mA. The sound it hears is \
-                             a sine wave: Signal is the peak change in its current, and 10 µA \
-                             gives 22 mV peak across 2.2 kΩ. Set it to 0 for silence.",
+                            "Connect a resistor, usually 2.2 kΩ, from + to a 3 to 10 V \
+                             supply, and connect − to ground. Take the audio from + through \
+                             a capacitor. The microphone draws about 0.4 mA.\n\n\
+                             It produces a sine wave at the set Frequency. Signal is the \
+                             peak change in its current: 10 µA gives 22 mV peak across 2.2 \
+                             kΩ. Set Signal to 0 for silence.",
                         );
                         changed
                     }
@@ -411,43 +418,49 @@ impl Properties {
                         ui.end_row();
                         help_row(
                             ui,
-                            "A loudspeaker: its resistance and its coil's small \
-                                 inductance. While the circuit runs, the power reaching it is \
-                                 shown beside it. A real one should not carry a steady \
-                                 voltage: couple it through a capacitor where there is one.",
+                            "A loudspeaker, simulated as a resistance and a small coil \
+                             inductance. While the circuit runs, the power it receives is \
+                             shown beside it.\n\n\
+                             A real speaker should not have DC across it. If there is a DC \
+                             voltage, connect the speaker through a capacitor.",
                         );
                         *impedance != before
                     }
                     ComponentKind::Lm7805 => {
                         help_row(
                             ui,
-                            "7805: holds OUT at 5 V above GND, up to about 1.5 A. IN must \
-                             be about 2 V higher than that, 7 to 35 V. The current is \
-                             limited, to less when much voltage stands across the chip. Heat \
-                             is not simulated. Add 330 nF at IN and 100 nF at OUT.",
+                            "7805: holds OUT at 5 V above GND and supplies up to about 1.5 \
+                             A. IN must be 7 to 35 V.\n\n\
+                             The output current is limited, and the limit is lower when \
+                             there is a large voltage across the chip. Heating is not \
+                             simulated.\n\n\
+                             Add 330 nF at IN and 100 nF at OUT.",
                         );
                         false
                     }
                     ComponentKind::Lm317 => {
                         help_row(
                             ui,
-                            "LM317: holds OUT at 1.25 V above ADJ. With R1 from OUT to ADJ \
-                             and R2 from ADJ to ground, the output is 1.25 V × (1 + R2 / R1) \
-                             plus 50 µA × R2; R1 is usually 240 Ω, which also draws the 4 mA \
-                             the chip needs to regulate. IN must be about 2 V above OUT. \
-                             Heat is not simulated.",
+                            "LM317: holds OUT at 1.25 V above ADJ. Connect R1 from OUT to \
+                             ADJ, and R2 from ADJ to ground. The output is then 1.25 V × (1 \
+                             + R2 / R1) + 50 µA × R2.\n\n\
+                             R1 is usually 240 Ω, which also draws the 4 mA the chip needs \
+                             in order to regulate. IN must be about 2 V above OUT. Heating \
+                             is not simulated.",
                         );
                         false
                     }
                     ComponentKind::Lm386 => {
                         help_row(
                             ui,
-                            "LM386 audio power amplifier, 4–12 V, one supply. The gain is \
-                                 20; 10 µF between pins G1 and G8 raises it to 200, and a \
-                                 resistor in series with it sets a gain between. The output \
-                                 rests at half the supply, so couple the speaker through a \
-                                 capacitor (e.g. 220 µF). Inputs are taken from ground. A \
-                                 capacitor from BYP to ground keeps supply noise out.",
+                            "LM386 audio power amplifier, with a single 4 to 12 V supply.\n\n\
+                             The gain is 20. Connect 10 µF between pins G1 and G8 to raise \
+                             it to 200. For a gain in between, add a resistor in series \
+                             with that capacitor.\n\n\
+                             The output rests at half the supply voltage, so connect the \
+                             speaker through a capacitor (e.g. 220 µF). Input signals are \
+                             measured from ground. A capacitor from BYP to ground keeps out \
+                             supply noise.",
                         );
                         false
                     }
@@ -455,11 +468,13 @@ impl Properties {
                         ui.label("");
                         ui.label(
                             egui::RichText::new(
-                                "Bipolar NE555, 4.5–16 V. Output goes high (VCC − 1.4 V) \
-                                 when TRIG falls below 1/3 VCC, and low when THR rises \
-                                 above CTRL (2/3 VCC); DIS is shorted to GND while the \
-                                 output is low. RESET below 0.7 V forces the output low. \
-                                 Tie RESET to VCC if unused.",
+                                "Bipolar NE555, 4.5 to 16 V supply.\n\n\
+                                 The output goes high (VCC − 1.4 V) when TRIG falls below \
+                                 1/3 VCC. It goes low when THR rises above CTRL, which sits \
+                                 at 2/3 VCC. While the output is low, DIS is shorted to \
+                                 GND.\n\n\
+                                 RESET below 0.7 V forces the output low. If you do not use \
+                                 RESET, connect it to VCC.",
                             )
                             .small()
                             .weak(),
@@ -501,8 +516,8 @@ impl Properties {
                                 for (name, about) in dunbrec_mcu::programs::BUILTIN {
                                     for &(language, label) in DEMO_LANGUAGES {
                                         let hint = format!(
-                                            "{about}.\nMakes your own copy, as a file you \
-                                             can change."
+                                            "{about}.\nMakes a copy of the program in \
+                                             a file that you can edit."
                                         );
                                         if ui
                                             .selectable_label(false, format!("{name} ({label})"))
@@ -577,12 +592,14 @@ impl Properties {
                         ui.label("");
                         ui.vertical(|ui| {
                             ui.set_max_width(CONTROL_WIDTH);
-                            let help = "A source file is a file beside this circuit. Assembly \
-                                        (.asm) and sketches (.ino) are built when you press \
-                                        Run, sketches only if changed. For a program \
-                                        compiled elsewhere: Arduino IDE, Sketch > Export \
-                                        Compiled Binary, then pick the .hex without \
-                                        \"with_bootloader\".";
+                            let help = "A source file is a separate file, normally in the \
+                                        same folder as this circuit. Pressing Run builds \
+                                        assembly (.asm) files, and also sketches (.ino) \
+                                        that have changed.\n\n\
+                                        To use a program compiled elsewhere, choose Sketch \
+                                        > Export Compiled Binary in the Arduino IDE. Then \
+                                        pick the .hex file without \"with_bootloader\" in \
+                                        its name.";
                             ui.add(egui::Label::new(RichText::new(help).small().weak()).wrap());
                         });
                         ui.end_row();
@@ -737,13 +754,13 @@ impl Properties {
         changed |= self.value(ui, id, "Release time", "s", release_time);
         help_row(
             ui,
-            "A1 and A2 are the coil, either way round. Each common contact, C, \
-             rests on NC and moves to NO when the coil's current reaches what \
-             the pull-in voltage drives; it stays until the current falls to \
-             that of the drop-out voltage. Put a diode across the coil, its \
-             cathode to the positive end: switching the coil off otherwise \
-             makes a spike of hundreds of volts. Changing a value while the \
-             circuit runs restarts it.",
+            "A1 and A2 are the coil, and can be connected either way round. With the coil \
+             off, each common contact (C) is connected to NC.\n\n\
+             When the coil voltage reaches the Pull-in value, C switches to NO. It stays \
+             there until the voltage falls to the Drop-out value.\n\n\
+             Connect a diode across the coil, with its cathode to the positive end. Without \
+             it, switching the coil off causes a voltage spike of hundreds of volts.\n\n\
+             Changing a value while the circuit is running restarts it.",
         );
         changed
     }
@@ -778,8 +795,8 @@ impl Properties {
         changed |= self.value(ui, id, "Maximum", "F", maximum);
         help_row(
             ui,
-            "Drag the slider, or click it and use the arrow keys, to tune; also while \
-             the circuit runs.",
+            "To tune, drag the slider, or click it and use the arrow keys. This also works \
+             while the circuit is running.",
         );
         changed
     }
@@ -820,11 +837,12 @@ impl Properties {
         }
         help_row(
             ui,
-            "A long wire aerial, with ground as its other end. Each station is a \
-             carrier whose strength follows a tone: Strength is its peak voltage, \
-             Depth from 0 to 1 how far the tone swings it. To a circuit the antenna \
-             looks like 200 pF in series with 25 Ω, so couple it to a tuned circuit \
-             through a small capacitor.",
+            "A long wire aerial, with ground as its other end.\n\n\
+             Each station is an AM carrier at the given Frequency, modulated by a Tone. \
+             Strength is the carrier's peak voltage, and Depth, from 0 to 1, is the \
+             modulation depth.\n\n\
+             The antenna behaves like 200 pF in series with 25 Ω, so couple it to a tuned \
+             circuit through a small capacitor.",
         );
         changed
     }
@@ -1180,7 +1198,7 @@ fn source_name(firmware: &str) -> Option<String> {
     }
 }
 
-pub fn kind_name(kind: &ComponentKind) -> &'static str {
+pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
     match kind {
         ComponentKind::Ground => "Ground",
         ComponentKind::Junction => "Junction",
@@ -1267,19 +1285,21 @@ fn help_row(ui: &mut Ui, text: &str) {
 fn opamp_help(part: &str) -> String {
     let about = match part {
         "TL072" => {
-            "One amplifier of a TL072: FET inputs that draw next to no current, \
-             3 MHz gain-bandwidth and 13 V/µs slew rate. Good for audio preamplifiers \
-             and tone controls. The output stops about 1.5 V short of the supplies."
+            "One of the two amplifiers in a TL072. Its FET inputs draw almost no current. \
+             Gain-bandwidth is 3 MHz and slew rate 13 V/µs. Good for audio preamplifiers \
+             and tone controls. The output reaches to within about 1.5 V of the supplies."
         }
         "NE5532" => {
-            "One amplifier of an NE5532: a low-noise audio part, 10 MHz gain-bandwidth \
-             and 9 V/µs slew rate, able to drive 600 Ω. It draws about 200 nA at each \
-             input, which diodes hold within 0.6 V of each other. The output stops \
-             about 2 V short of the supplies. Noise itself is not simulated."
+            "One of the two amplifiers in an NE5532, a low-noise audio op-amp. \
+             Gain-bandwidth is 10 MHz and slew rate 9 V/µs, and it can drive 600 Ω. Each \
+             input draws about 200 nA. Internal diodes keep the two inputs within 0.6 V of \
+             each other. The output reaches to within about 2 V of the supplies. Noise is \
+             not simulated."
         }
         _ => {
-            "Boyle macromodel: input transistors, 1 MHz gain-bandwidth, 0.5 V/µs slew \
-             rate, output current limit, and an output that stops about 1–2 V short of \
+            "A general-purpose op-amp, simulated with the Boyle macromodel, which includes \
+             the input transistors. Gain-bandwidth is 1 MHz and slew rate 0.5 V/µs. The \
+             output current is limited, and the output reaches to within about 1 to 2 V of \
              the supplies."
         }
     };
@@ -1290,16 +1310,18 @@ fn opamp_help(part: &str) -> String {
 /// `secondary` (H).
 fn transformer_note(secondary: f64, centre_tapped: bool) -> String {
     let ratio = if centre_tapped {
-        "The ratio and secondary values are for the whole secondary, S1 to S2: each half \
-         has half the voltage."
+        "The turns ratio and secondary values are for the whole secondary, S1 to S2. Each \
+         half gives half that voltage."
     } else {
-        "A ratio of 10:1 steps down, and 1:10 steps up."
+        "A ratio of 10:1 steps the voltage down, and 1:10 steps it up."
     };
     format!(
-        "{ratio}\n\nSecondary inductance: {}.\n\nThe dots mark the ends in phase. It passes \
-         no DC, and its core never saturates. Join each side to ground.\n\nCoupling is at \
-         most 1; above 0.9999 counts as 0.9999. The current listed and probed is the \
-         primary's.",
+        "{ratio}\n\n\
+         Secondary inductance: {}.\n\n\
+         The dots mark the ends that are in phase. The transformer passes no DC, and its \
+         core never saturates. Connect each side to ground.\n\n\
+         Coupling can be up to 1, but values above 0.9999 are treated as 0.9999. The \
+         current listed and probed is the primary current.",
         format_value(secondary, "H")
     )
 }
@@ -1320,8 +1342,8 @@ fn led_colour(ui: &mut Ui, id: ComponentId, colour: &mut LedColour) -> bool {
     ui.label("");
     ui.label(
         egui::RichText::new(format!(
-            "About {} V across it when lit, and it needs a resistor in series: from 5 V, \
-             about {} Ω.",
+            "Drops about {} V when lit. Always use a series resistor: about {} Ω from a 5 V \
+             supply.",
             colour.forward_voltage(),
             colour.resistor_from_5v()
         ))

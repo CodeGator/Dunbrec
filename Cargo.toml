@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 license = "GPL-3.0-only"
 rust-version = "1.90"
@@ -22,17 +22,21 @@ dunbrec-sim = { path = "crates/dunbrec-sim" }
 dunbrec-mcu = { path = "crates/dunbrec-mcu" }
 dunbrec-instruments = { path = "crates/dunbrec-instruments" }
 serde = { version = "1", features = ["derive"] }
-ron = "0.10"
+ron = "0.11"
 thiserror = "2"
 approx = "0.5"
 num-complex = "0.4"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 redundant_clone = "warn"
 assigning_clones = "warn"
+cast_lossless = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
 
 [profile.release]
 # Smaller, faster release builds (slower to compile).

@@ -25,21 +25,21 @@ use crate::device::{
 use crate::stamp::{SolutionView, Stamper};
 
 /// Thermal voltage kT/q at 27 °C.
-pub const VT: f64 = 1.380_649e-23 * 300.15 / 1.602_176_634e-19;
+pub(crate) const VT: f64 = 1.380_649e-23 * 300.15 / 1.602_176_634e-19;
 /// Minimum conductance placed across every junction (SPICE GMIN).
-pub const GMIN: f64 = 1e-12;
+pub(crate) const GMIN: f64 = 1e-12;
 /// Absolute charge tolerance for timestep control (SPICE CHGTOL).
-pub const CHGTOL: f64 = 1e-14;
+pub(crate) const CHGTOL: f64 = 1e-14;
 /// Changes smaller than this are not counted as limiting.
 const LIMIT_EPS: f64 = 1e-12;
 
 /// Voltage above which a junction is limited (SPICE `vcrit`).
-pub fn vcrit(is: f64, nvt: f64) -> f64 {
+pub(crate) fn vcrit(is: f64, nvt: f64) -> f64 {
     nvt * (nvt / (std::f64::consts::SQRT_2 * is)).ln()
 }
 
 /// Limit a forward junction voltage step (SPICE `DEVpnjlim`).
-pub fn pnjlim(vnew: f64, vold: f64, nvt: f64, vcrit: f64) -> f64 {
+pub(crate) fn pnjlim(vnew: f64, vold: f64, nvt: f64, vcrit: f64) -> f64 {
     if vnew > vcrit && (vnew - vold).abs() > 2.0 * nvt {
         if vold > 0.0 {
             let arg = 1.0 + (vnew - vold) / nvt;
@@ -57,7 +57,7 @@ pub fn pnjlim(vnew: f64, vold: f64, nvt: f64, vcrit: f64) -> f64 {
 }
 
 /// Limit a MOSFET gate-source voltage step (SPICE `DEVfetlim`).
-pub fn fetlim(vnew: f64, vold: f64, vto: f64) -> f64 {
+pub(crate) fn fetlim(vnew: f64, vold: f64, vto: f64) -> f64 {
     let vtsthi = (2.0 * (vold - vto)).abs() + 2.0;
     let vtstlo = vtsthi / 2.0 + 2.0;
     let vtox = vto + 3.5;
@@ -99,7 +99,7 @@ pub fn fetlim(vnew: f64, vold: f64, vto: f64) -> f64 {
 }
 
 /// Limit a MOSFET drain-source voltage step (SPICE `DEVlimvds`).
-pub fn limvds(vnew: f64, vold: f64) -> f64 {
+pub(crate) fn limvds(vnew: f64, vold: f64) -> f64 {
     if vold >= 3.5 {
         if vnew > vold {
             vnew.min(3.0 * vold + 2.0)
@@ -125,7 +125,7 @@ fn param_positive_or_inf(model: &DeviceModel, name: &str) -> f64 {
 /// Depletion (junction) capacitance: `C = CJ0 / (1 - v/VJ)^M`, continued
 /// linearly above `FC·VJ` so it stays finite in forward bias (SPICE).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Depletion {
+pub(crate) struct Depletion {
     pub cj0: f64,
     pub vj: f64,
     pub m: f64,
@@ -133,12 +133,12 @@ pub struct Depletion {
 }
 
 impl Depletion {
-    pub fn is_zero(&self) -> bool {
+    pub(crate) fn is_zero(&self) -> bool {
         self.cj0 == 0.0
     }
 
     /// Charge and capacitance at junction voltage `v`.
-    pub fn eval(&self, v: f64) -> (f64, f64) {
+    pub(crate) fn eval(&self, v: f64) -> (f64, f64) {
         let Depletion { cj0, vj, m, fc } = *self;
         if cj0 == 0.0 {
             return (0.0, 0.0);
@@ -169,7 +169,7 @@ impl Depletion {
 /// Integrates one nonlinear charge `q(v)` between two nodes across
 /// transient steps. All values are in the device's own polarity frame.
 #[derive(Debug, Clone, Default)]
-pub struct ChargeStore {
+pub(crate) struct ChargeStore {
     q_prev: f64,
     /// Current through the charge at the last accepted point.
     pub i_prev: f64,
@@ -186,7 +186,7 @@ impl ChargeStore {
         }
     }
 
-    pub fn begin(&mut self, q: f64, time: f64) {
+    pub(crate) fn begin(&mut self, q: f64, time: f64) {
         self.q_prev = q;
         self.i_prev = 0.0;
         self.history.clear();
@@ -197,14 +197,21 @@ impl ChargeStore {
 
     /// Companion model linearised at `v_lin` where the charge is `q` and
     /// the capacitance `c`: the current is `geq·v + ieq`.
-    pub fn companion(&self, q: f64, c: f64, v_lin: f64, h: f64, method: Integration) -> (f64, f64) {
+    pub(crate) fn companion(
+        &self,
+        q: f64,
+        c: f64,
+        v_lin: f64,
+        h: f64,
+        method: Integration,
+    ) -> (f64, f64) {
         let (k, trap) = Self::k(h, method);
         let i_lin = k * (q - self.q_prev) - if trap { self.i_prev } else { 0.0 };
         let geq = k * c;
         (geq, i_lin - geq * v_lin)
     }
 
-    pub fn accept(&mut self, q: f64, time: f64, h: f64, method: Integration, restart: bool) {
+    pub(crate) fn accept(&mut self, q: f64, time: f64, h: f64, method: Integration, restart: bool) {
         let (k, trap) = Self::k(h, method);
         self.i_prev = k * (q - self.q_prev) - if trap { self.i_prev } else { 0.0 };
         self.ringing = self.ring.push(self.i_prev, RING_CURRENT_FLOOR);
@@ -216,7 +223,7 @@ impl ChargeStore {
         self.history.push(time, q);
     }
 
-    pub fn truncation_step(
+    pub(crate) fn truncation_step(
         &self,
         q: f64,
         time: f64,
@@ -256,20 +263,23 @@ fn transient_step(ctx: &StampContext) -> Option<(f64, Integration)> {
 // ---------------------------------------------------------------- Diode ---
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct DiodeParams {
+pub(crate) struct DiodeParams {
     pub is: f64,
     pub n: f64,
     pub rs: f64,
     /// Reverse breakdown voltage (positive), `None` if not modelled.
     pub bv: Option<f64>,
     pub ibv: f64,
+    /// Breakdown emission coefficient (NBV): the steepness of the breakdown
+    /// knee, separate from N, as in SPICE.
+    pub nbv: f64,
     pub depletion: Depletion,
     /// Transit time (diffusion charge = TT · current).
     pub tt: f64,
 }
 
 impl DiodeParams {
-    pub fn from_model(m: &DeviceModel) -> Self {
+    pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let bv = m.get_or("BV", f64::INFINITY);
         Self {
             is: m.get_or("IS", 1e-14),
@@ -277,6 +287,7 @@ impl DiodeParams {
             rs: m.get_or("RS", 0.0),
             bv: (bv.is_finite() && bv > 0.0).then_some(bv),
             ibv: m.get_or("IBV", 1e-3),
+            nbv: m.get_or("NBV", 1.0),
             depletion: Depletion {
                 // SPICE accepts both spellings.
                 cj0: m.get_or("CJO", m.get_or("CJ0", 0.0)),
@@ -288,13 +299,15 @@ impl DiodeParams {
         }
     }
 
-    pub fn simple(is: f64, n: f64) -> Self {
+    #[cfg(test)]
+    pub(crate) fn simple(is: f64, n: f64) -> Self {
         Self {
             is,
             n,
             rs: 0.0,
             bv: None,
             ibv: 1e-3,
+            nbv: 1.0,
             depletion: Depletion {
                 cj0: 0.0,
                 vj: 1.0,
@@ -311,7 +324,7 @@ impl DiodeParams {
 }
 
 #[derive(Debug)]
-pub struct Diode {
+pub(crate) struct Diode {
     pub name: String,
     pub anode: NodeId,
     pub cathode: NodeId,
@@ -323,6 +336,8 @@ pub struct Diode {
     folded: bool,
     p: DiodeParams,
     nvt: f64,
+    /// NBV · kT/q: the breakdown's own thermal voltage.
+    nvt_brk: f64,
     vcrit: f64,
     /// Breakdown voltage adjusted so the current at -BV equals IBV.
     bv_eff: Option<f64>,
@@ -332,9 +347,10 @@ pub struct Diode {
 }
 
 impl Diode {
-    pub fn new(name: String, anode: NodeId, cathode: NodeId, p: DiodeParams) -> Self {
+    pub(crate) fn new(name: String, anode: NodeId, cathode: NodeId, p: DiodeParams) -> Self {
         let nvt = p.n * VT;
-        let bv_eff = p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt));
+        let nvt_brk = p.nbv * VT;
+        let bv_eff = p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt_brk));
         Self {
             name,
             anode,
@@ -343,6 +359,7 @@ impl Diode {
             folded: false,
             vcrit: vcrit(p.is, nvt),
             nvt,
+            nvt_brk,
             bv_eff,
             p,
             v_last: Cell::new(None),
@@ -355,7 +372,7 @@ impl Diode {
     /// the circuit an internal node for it: the same curve, with one unknown
     /// fewer. A display's many LEDs make that matter. Only for a diode that
     /// stores no charge and has no breakdown; any other is left as it was.
-    pub fn folded(mut self) -> Self {
+    pub(crate) fn folded(mut self) -> Self {
         self.folded = self.p.rs > 0.0 && !self.p.has_charge() && self.bv_eff.is_none();
         self
     }
@@ -391,7 +408,7 @@ impl Diode {
     }
 
     /// Junction current and conductance at junction voltage `vd`.
-    pub fn eval(&self, vd: f64) -> (f64, f64) {
+    pub(crate) fn eval(&self, vd: f64) -> (f64, f64) {
         let (is, nvt) = (self.p.is, self.nvt);
         let (id, gd) = if vd >= -3.0 * nvt {
             let e = (vd / nvt).exp();
@@ -403,14 +420,14 @@ impl Diode {
             (-is * (1.0 + arg), is * 3.0 * arg / vd)
         } else {
             let bv = self.bv_eff.unwrap_or(f64::INFINITY);
-            let e = (-(bv + vd) / nvt).exp();
-            (-is * e, is * e / nvt)
+            let e = (-(bv + vd) / self.nvt_brk).exp();
+            (-is * e, is * e / self.nvt_brk)
         };
         (id + GMIN * vd, gd + GMIN)
     }
 
     /// Stored charge and capacitance at junction voltage `vd`.
-    pub fn charge(&self, vd: f64) -> (f64, f64) {
+    pub(crate) fn charge(&self, vd: f64) -> (f64, f64) {
         let (id, gd) = self.eval(vd);
         let (qd, cd) = self.p.depletion.eval(vd);
         (self.p.tt * id + qd, self.p.tt * gd + cd)
@@ -422,15 +439,16 @@ impl Diode {
 }
 
 /// SPICE's adjustment of BV so that the reverse current at -BV is IBV.
-fn breakdown_voltage(bv: f64, ibv: f64, is: f64, nvt: f64) -> f64 {
-    if ibv < is * bv / nvt {
+/// `nbvt` is NBV · kT/q; the plain kT/q appears where SPICE uses it.
+fn breakdown_voltage(bv: f64, ibv: f64, is: f64, nbvt: f64) -> f64 {
+    if ibv < is * bv / VT {
         return bv;
     }
     let tol = 1e-3 * ibv;
-    let mut xbv = bv - nvt * (1.0 + ibv / is).ln();
+    let mut xbv = bv - nbvt * (1.0 + ibv / is).ln();
     for _ in 0..25 {
-        xbv = bv - nvt * (ibv / is + 1.0 - xbv / nvt).ln();
-        let xcbv = is * (((bv - xbv) / nvt).exp() - 1.0 + xbv / nvt);
+        xbv = bv - nbvt * (ibv / is + 1.0 - xbv / VT).ln();
+        let xcbv = is * (((bv - xbv) / nbvt).exp() - 1.0 + xbv / VT);
         if (xcbv - ibv).abs() <= tol {
             break;
         }
@@ -495,8 +513,8 @@ impl Device for Diode {
             // Deep in reverse breakdown the current grows exponentially the
             // other way: limit the step mirrored about the breakdown voltage
             // (as SPICE does), or the exponential overflows.
-            (Some(old), Some(bv)) if raw < (-bv + 10.0 * self.nvt).min(0.0) => {
-                let mirrored = pnjlim(-(raw + bv), -(old + bv), self.nvt, self.vcrit);
+            (Some(old), Some(bv)) if raw < (-bv + 10.0 * self.nvt_brk).min(0.0) => {
+                let mirrored = pnjlim(-(raw + bv), -(old + bv), self.nvt_brk, self.vcrit);
                 -(mirrored + bv)
             }
             (Some(old), _) => pnjlim(raw, old, self.nvt, self.vcrit),
@@ -556,7 +574,7 @@ impl Device for Diode {
 /// Gummel-Poon parameters (SPICE names and defaults): DC terms plus
 /// junction capacitances and transit times.
 #[derive(Debug, Clone, PartialEq)]
-pub struct BjtParams {
+pub(crate) struct BjtParams {
     pub is: f64,
     pub bf: f64,
     pub br: f64,
@@ -581,7 +599,7 @@ pub struct BjtParams {
 }
 
 impl BjtParams {
-    pub fn from_model(m: &DeviceModel) -> Self {
+    pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let fc = m.get_or("FC", 0.5);
         Self {
             is: m.get_or("IS", 1e-16),
@@ -626,7 +644,7 @@ impl BjtParams {
 /// respect to Vbe and Vbc, in the NPN frame, plus the junction diode
 /// currents the diffusion charges are built from.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BjtOperatingPoint {
+pub(crate) struct BjtOperatingPoint {
     pub ic: f64,
     pub ib: f64,
     pub dic_dvbe: f64,
@@ -641,7 +659,7 @@ pub struct BjtOperatingPoint {
 }
 
 /// Evaluate the DC Gummel-Poon equations.
-pub fn bjt_eval(p: &BjtParams, vbe: f64, vbc: f64) -> BjtOperatingPoint {
+pub(crate) fn bjt_eval(p: &BjtParams, vbe: f64, vbc: f64) -> BjtOperatingPoint {
     let exp_term = |v: f64, n: f64, is: f64| -> (f64, f64) {
         if is == 0.0 {
             return (0.0, 0.0);
@@ -692,7 +710,7 @@ pub fn bjt_eval(p: &BjtParams, vbe: f64, vbc: f64) -> BjtOperatingPoint {
 }
 
 #[derive(Debug)]
-pub struct Bjt {
+pub(crate) struct Bjt {
     pub name: String,
     pub collector: NodeId,
     pub base: NodeId,
@@ -713,7 +731,7 @@ pub struct Bjt {
 }
 
 impl Bjt {
-    pub fn new(
+    pub(crate) fn new(
         name: String,
         [collector, base, emitter]: [NodeId; 3],
         npn: bool,
@@ -932,7 +950,7 @@ impl Device for Bjt {
 /// device's transconductance parameter β and `CGSO`/`CGDO` are the overlap
 /// capacitances in farads.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MosfetParams {
+pub(crate) struct MosfetParams {
     pub vto: f64,
     pub kp: f64,
     pub lambda: f64,
@@ -947,7 +965,7 @@ pub struct MosfetParams {
 }
 
 impl MosfetParams {
-    pub fn from_model(m: &DeviceModel) -> Self {
+    pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let w = m.get_or("W", 1.0);
         Self {
             vto: m.get_or("VTO", 0.0),
@@ -974,7 +992,7 @@ impl MosfetParams {
 
 /// Drain current and (gm, gds) for vds >= 0 in the NMOS frame, with `vto`
 /// already in that frame.
-pub fn mos1_eval(p: &MosfetParams, vto: f64, vgs: f64, vds: f64) -> (f64, f64, f64) {
+pub(crate) fn mos1_eval(p: &MosfetParams, vto: f64, vgs: f64, vds: f64) -> (f64, f64, f64) {
     let beta = p.kp * p.w_over_l;
     let vgst = vgs - vto;
     if vgst <= 0.0 {
@@ -997,7 +1015,7 @@ pub fn mos1_eval(p: &MosfetParams, vto: f64, vgs: f64, vds: f64) -> (f64, f64, f
 }
 
 #[derive(Debug)]
-pub struct Mosfet {
+pub(crate) struct Mosfet {
     pub name: String,
     pub drain: NodeId,
     pub gate: NodeId,
@@ -1017,7 +1035,7 @@ pub struct Mosfet {
 }
 
 impl Mosfet {
-    pub fn new(
+    pub(crate) fn new(
         name: String,
         [drain, gate, source]: [NodeId; 3],
         nmos: bool,
@@ -1372,6 +1390,29 @@ mod tests {
         );
         let (i, _) = d.eval(-5.1);
         assert_relative_eq!(i, -1e-3, max_relative = 1e-2);
+    }
+
+    #[test]
+    fn nbv_sets_the_steepness_of_the_breakdown_knee() {
+        let at = |nbv: f64, vd: f64| {
+            let d = Diode::new(
+                "D1".into(),
+                NodeId(1),
+                NodeId(0),
+                DiodeParams {
+                    bv: Some(4.7),
+                    nbv,
+                    ..DiodeParams::simple(1e-14, 1.0)
+                },
+            );
+            d.eval(vd).0
+        };
+        // Both are 1 mA at -BV (IBV): a larger NBV is the shallower knee, so
+        // more current flows just short of BV and less just past it.
+        assert_relative_eq!(at(1.0, -4.7), -1e-3, max_relative = 1e-2);
+        assert_relative_eq!(at(2.0, -4.7), -1e-3, max_relative = 1e-2);
+        assert!(at(2.0, -4.6).abs() > at(1.0, -4.6).abs());
+        assert!(at(2.0, -4.8).abs() < at(1.0, -4.8).abs());
     }
 
     #[test]

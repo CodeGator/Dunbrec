@@ -19,7 +19,7 @@ use crate::properties::kind_name;
 
 /// One line of the list: the parts that are alike.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
+pub(crate) struct Row {
     /// How many to get: fewer than `parts` where a chip holds several.
     pub quantity: usize,
     /// Their designators, in order.
@@ -31,7 +31,7 @@ pub struct Row {
 
 /// A circuit's parts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct PartsList {
+pub(crate) struct PartsList {
     /// The circuit's name.
     pub circuit: String,
     /// What to buy.
@@ -206,7 +206,7 @@ fn counted(count: usize, thing: &str) -> String {
 impl PartsList {
     /// The parts of `schematic`, a circuit called `circuit`. Rows come in the
     /// order of their first designator.
-    pub fn of(circuit: &str, schematic: &Schematic) -> Self {
+    pub(crate) fn of(circuit: &str, schematic: &Schematic) -> Self {
         let mut components: Vec<_> = schematic.components.iter().collect();
         components.sort_by_cached_key(|c| order(&c.designator));
 
@@ -261,17 +261,17 @@ impl PartsList {
         list
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.parts.is_empty() && self.simulation.is_empty()
     }
 
     /// How many parts there are to buy.
-    pub fn total(&self) -> usize {
+    pub(crate) fn total(&self) -> usize {
         self.parts.iter().map(|r| r.quantity).sum()
     }
 
     /// The page to print. It brings up the browser's print box itself.
-    pub fn html(&self) -> String {
+    pub(crate) fn html(&self) -> String {
         let name = escape(&self.circuit);
         let mut page = format!(
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -390,7 +390,7 @@ const PREFIX: &str = "dunbrec-parts-";
 const LEFT_BEHIND: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Open the list's page in the web browser, to be printed there.
-pub fn print(list: &PartsList) -> Result<(), String> {
+pub(crate) fn print(list: &PartsList) -> Result<(), String> {
     let page = write_page(&std::env::temp_dir(), &list.html())
         .map_err(|e| format!("The page to print could not be written.\n\n{e}"))?;
     let path = page
@@ -451,28 +451,28 @@ const WIDTH: f32 = 680.0;
 const HEIGHT: f32 = 640.0;
 
 /// The window, while it is open.
-pub struct PartsListWindow {
+pub(crate) struct PartsListWindow {
     list: PartsList,
 }
 
 /// How the window was left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer {
+pub(crate) enum Answer {
     Print,
     Close,
 }
 
 impl PartsListWindow {
-    pub fn new(list: PartsList) -> Self {
+    pub(crate) fn new(list: PartsList) -> Self {
         Self { list }
     }
 
-    pub fn list(&self) -> &PartsList {
+    pub(crate) fn list(&self) -> &PartsList {
         &self.list
     }
 
     /// Draw the window. `None` while it is open.
-    pub fn show(&self, ctx: &egui::Context) -> Option<Answer> {
+    pub(crate) fn show(&self, ctx: &egui::Context) -> Option<Answer> {
         let screen = ctx.content_rect().size();
         let width = WIDTH.min(screen.x - 80.0).max(dialog::WIDTH);
         let height = HEIGHT.min(screen.y - 240.0).max(120.0);

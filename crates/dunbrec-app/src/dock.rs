@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 
 /// Storage key for the saved arrangement. Bump the suffix when panes change
 /// in a way old layouts cannot express.
-pub const LAYOUT_KEY: &str = "dunbrec.layout.v1";
+pub(crate) const LAYOUT_KEY: &str = "dunbrec.layout.v1";
 
 /// Everything that can sit in a dock tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Pane {
+pub(crate) enum Pane {
     Palette,
     Properties,
     Checks,
@@ -42,7 +42,7 @@ pub enum Pane {
 
 impl Pane {
     /// The panels the user can bring back from View → Panels.
-    pub const SIDE_PANELS: [Pane; 6] = [
+    pub(crate) const SIDE_PANELS: [Pane; 6] = [
         Pane::Palette,
         Pane::Project,
         Pane::Properties,
@@ -52,7 +52,7 @@ impl Pane {
     ];
 
     /// The panel's title. A circuit's tab is named after the circuit.
-    pub fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Pane::Palette => "Palette",
             Pane::Properties => "Properties",
@@ -65,13 +65,13 @@ impl Pane {
     }
 
     /// Every tab can be closed except the one that marks the central area.
-    pub fn closeable(self) -> bool {
+    pub(crate) fn closeable(self) -> bool {
         self != Pane::Workspace
     }
 
     /// Whether the tab may be dragged out into a window of its own. The
     /// central area's contents stay in it.
-    pub fn floats(self) -> bool {
+    pub(crate) fn floats(self) -> bool {
         !matches!(self, Pane::Workspace | Pane::Circuit(_))
     }
 }
@@ -90,7 +90,7 @@ const UPPER_SHARE: f32 = 0.85;
 /// In every split, the fraction is the share taken by the *first* child (the
 /// left or top one): the new panel for `split_left`, the existing one for
 /// `split_right` and `split_below`.
-pub fn default_layout() -> DockState<Pane> {
+pub(crate) fn default_layout() -> DockState<Pane> {
     let mut state = DockState::new(vec![Pane::Workspace]);
     let tree = state.main_surface_mut();
     let [upper, _bottom] = tree.split_below(
@@ -103,19 +103,19 @@ pub fn default_layout() -> DockState<Pane> {
     state
 }
 
-pub fn is_open(dock: &DockState<Pane>, pane: Pane) -> bool {
+pub(crate) fn is_open(dock: &DockState<Pane>, pane: Pane) -> bool {
     dock.find_tab(&pane).is_some()
 }
 
 /// Remove `pane`'s tab, if it has one.
-pub fn close(dock: &mut DockState<Pane>, pane: Pane) {
+pub(crate) fn close(dock: &mut DockState<Pane>, pane: Pane) {
     if let Some(at) = dock.find_tab(&pane) {
         dock.remove_tab(at);
     }
 }
 
 /// Bring `pane`'s tab to the front of its tab group, if it is open.
-pub fn bring_to_front(dock: &mut DockState<Pane>, pane: Pane) {
+pub(crate) fn bring_to_front(dock: &mut DockState<Pane>, pane: Pane) {
     if let Some(at) = dock.find_tab(&pane) {
         dock.set_active_tab(at);
     }
@@ -123,7 +123,7 @@ pub fn bring_to_front(dock: &mut DockState<Pane>, pane: Pane) {
 
 /// Add `pane` where it belongs by default. A panel that is already open is
 /// left where the user put it. (Circuits are added by [`sync_documents`].)
-pub fn open(dock: &mut DockState<Pane>, pane: Pane) {
+pub(crate) fn open(dock: &mut DockState<Pane>, pane: Pane) {
     if is_open(dock, pane) {
         return;
     }
@@ -182,7 +182,7 @@ fn join(dock: &mut DockState<Pane>, group: &[Pane], pane: Pane) -> bool {
 /// tab for each id in `circuits`, and no other circuit tab exists. One that
 /// was dragged elsewhere is put back (egui_dock cannot forbid the drop).
 /// True if anything changed.
-pub fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bool {
+pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bool {
     let mut changed = false;
     if !is_open(dock, Pane::Workspace) {
         open(dock, Pane::Workspace);
@@ -221,7 +221,7 @@ pub fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bool {
 }
 
 /// The open circuits in the order of their tabs, which the user can change.
-pub fn circuit_order(dock: &DockState<Pane>) -> Vec<u32> {
+pub(crate) fn circuit_order(dock: &DockState<Pane>) -> Vec<u32> {
     let Some((surface, node, _)) = dock.find_tab(&Pane::Workspace) else {
         return Vec::new();
     };
@@ -239,7 +239,7 @@ pub fn circuit_order(dock: &DockState<Pane>) -> Vec<u32> {
 }
 
 /// The circuit whose tab is in front in the central area, if one is.
-pub fn front_circuit(dock: &DockState<Pane>) -> Option<u32> {
+pub(crate) fn front_circuit(dock: &DockState<Pane>) -> Option<u32> {
     let (surface, node, _) = dock.find_tab(&Pane::Workspace)?;
     match &dock[surface][node] {
         Node::Leaf(leaf) => match leaf.tabs.get(leaf.active.0) {
@@ -269,7 +269,7 @@ fn expand(state: DockState<Pane>) -> DockState<Pane> {
 /// they leave empty, which the dock cannot draw); a panel appearing twice
 /// keeps its first tab; collapsed areas are opened; and a layout with no
 /// central area is replaced by the default.
-pub fn sanitize(state: DockState<Pane>) -> DockState<Pane> {
+pub(crate) fn sanitize(state: DockState<Pane>) -> DockState<Pane> {
     let mut state = expand(state);
     state.retain_tabs(|p| !matches!(p, Pane::Retired | Pane::Circuit(_)));
     let mut seen: Vec<Pane> = Vec::new();

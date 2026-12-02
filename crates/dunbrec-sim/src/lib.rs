@@ -26,18 +26,18 @@
 pub mod ac;
 pub mod circuit;
 pub mod dc;
-pub mod device;
+mod device;
 pub mod digital;
 pub mod error;
-pub mod linalg;
-pub mod macromodel;
+mod linalg;
+mod macromodel;
 pub mod mcu;
 pub mod microphone;
 mod newton;
 pub mod radio;
 pub mod relay;
-pub mod semiconductor;
-pub mod stamp;
+mod semiconductor;
+mod stamp;
 pub mod sweep;
 pub mod transient;
 pub mod waveform;
@@ -45,8 +45,9 @@ pub mod waveform;
 pub use ac::{AcResult, ac_analysis, log_frequencies};
 pub use circuit::Circuit;
 pub use dc::{OperatingPoint, lamp_name, operating_point};
+pub use dunbrec_mcu::firmware::{FirmwareFiles, NoFiles};
 pub use error::{SimError, SimWarning};
-pub use mcu::{HaltReason, McuHalt, McuInfo, SerialByte, load_firmware, unbuilt_sketch};
+pub use mcu::{HaltReason, McuHalt, McuIndex, McuInfo, SerialByte, load_firmware, unbuilt_sketch};
 pub use sweep::{DcSweeper, dc_sweep, linear_steps};
 pub use transient::{
     Crossing, Edge, Sample, StepResult, Transient, TransientOptions, TransientResult, Watch,

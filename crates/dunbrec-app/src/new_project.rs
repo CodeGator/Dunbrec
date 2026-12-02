@@ -9,7 +9,7 @@ use crate::fence;
 use crate::project::{EXTENSION, valid_name};
 
 /// The box, while it is open.
-pub struct NewProject {
+pub(crate) struct NewProject {
     name: String,
     location: String,
     /// Put the project in a folder of its own, made inside the location.
@@ -22,7 +22,7 @@ pub struct NewProject {
 
 /// What the user settled on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
+pub(crate) struct Choice {
     /// The project file to write; its folder may not exist yet.
     pub file: PathBuf,
     pub location: PathBuf,
@@ -32,7 +32,7 @@ pub struct Choice {
 
 impl NewProject {
     /// A new project, to go in `location`.
-    pub fn new(location: &Path, own_folder: bool) -> Self {
+    pub(crate) fn new(location: &Path, own_folder: bool) -> Self {
         NewProject {
             name: "My project".into(),
             location: location.display().to_string(),
@@ -44,7 +44,7 @@ impl NewProject {
 
     /// A project for the circuit file `circuit`, which stays where it is: to
     /// begin with, beside it, so that the project's folder holds it.
-    pub fn around(circuit: &Path) -> Self {
+    pub(crate) fn around(circuit: &Path) -> Self {
         let folder = circuit.parent().unwrap_or(Path::new(""));
         let name = circuit
             .file_stem()
@@ -56,7 +56,7 @@ impl NewProject {
     }
 
     /// What pressing Create would make, or why it cannot be made.
-    pub fn choice(&self) -> Result<Choice, String> {
+    pub(crate) fn choice(&self) -> Result<Choice, String> {
         let mut name = self.name.trim();
         // The extension may be typed; it is not part of the name.
         if let Some((stem, extension)) = name.rsplit_once('.')
@@ -106,7 +106,7 @@ impl NewProject {
 
     /// Draw the box. `None` while it is open; `Some(None)` when the user
     /// cancelled; `Some(Some(choice))` when they accepted one that can be made.
-    pub fn show(&mut self, ctx: &egui::Context) -> Option<Option<Choice>> {
+    pub(crate) fn show(&mut self, ctx: &egui::Context) -> Option<Option<Choice>> {
         let title = match &self.circuit {
             Some(_) => "New project for a circuit",
             None => "New project",

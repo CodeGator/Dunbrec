@@ -119,14 +119,33 @@ fn waveform(w: &Waveform) -> String {
     }
 }
 
+/// The SPICE name of every net, by node number. SPICE ignores case and
+/// cannot read the characters `sanitize` replaces, so two nets that come out
+/// the same (`+15V` and `-15V`, say) get a number added to the later one:
+/// otherwise they would be one net in the exported circuit.
+pub fn net_names(netlist: &Netlist) -> Vec<String> {
+    let mut names: Vec<String> = Vec::with_capacity(netlist.nodes.len());
+    for (i, node) in netlist.nodes.iter().enumerate() {
+        let base = if NodeId(i).is_ground() {
+            "0".to_string()
+        } else {
+            sanitize(&node.name)
+        };
+        let mut name = base.clone();
+        let mut next = 2;
+        while names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+            name = format!("{base}_{next}");
+            next += 1;
+        }
+        names.push(name);
+    }
+    names
+}
+
 /// `wanted`, or if the circuit has a net of that name (SPICE ignores case),
 /// one like it that it has not.
-fn unused_net(netlist: &Netlist, mut wanted: String) -> String {
-    while netlist
-        .nodes
-        .iter()
-        .any(|n| sanitize(&n.name).eq_ignore_ascii_case(&wanted))
-    {
+fn unused_net(names: &[String], mut wanted: String) -> String {
+    while names.iter().any(|n| n.eq_ignore_ascii_case(&wanted)) {
         wanted.push('_');
     }
     wanted
@@ -134,6 +153,11 @@ fn unused_net(netlist: &Netlist, mut wanted: String) -> String {
 
 /// Export `schematic` as a SPICE netlist. `directives` (e.g. `.tran 1u 1m`)
 /// are added before `.end`.
+///
+/// # Errors
+///
+/// If the schematic has problems that stop it being simulated, or holds parts
+/// that plain SPICE cannot express.
 pub fn export(
     schematic: &Schematic,
     title: &str,
@@ -167,11 +191,12 @@ fn write_netlist(
     title: &str,
     directives: &[String],
 ) -> String {
+    let names = net_names(netlist);
     let node = |n: NodeId| -> String {
         if n.is_ground() {
             "0".into()
         } else {
-            sanitize(&netlist.nodes[n.0].name)
+            names[n.0].clone()
         }
     };
     let mut out = String::new();
@@ -250,7 +275,7 @@ fn write_netlist(
                 let (mut text, mut from) = (String::new(), n[0].clone());
                 if *resistance > 0.0 {
                     // The wire's resistance, then the coil.
-                    let inner = unused_net(netlist, format!("{}_x", sanitize(d)));
+                    let inner = unused_net(&names, format!("{}_x", sanitize(d)));
                     let r = num(*resistance);
                     let _ = writeln!(text, "R{name}_wire {from} {inner} {r}");
                     from = inner;
@@ -296,7 +321,7 @@ fn write_netlist(
                         (side, station.frequency + station.tone, -90.0),
                     ] {
                         number += 1;
-                        let to = unused_net(netlist, format!("{name}_{number}"));
+                        let to = unused_net(&names, format!("{name}_{number}"));
                         let _ = write!(
                             text,
                             "\nV{name}_{number} {to} {from} SIN(0 {} {} 0 0 {})",
@@ -307,7 +332,7 @@ fn write_netlist(
                         from = to;
                     }
                 }
-                let middle = unused_net(netlist, format!("{name}_x"));
+                let middle = unused_net(&names, format!("{name}_x"));
                 let r = num(dunbrec_core::ANTENNA_RESISTANCE);
                 let c = num(dunbrec_core::ANTENNA_CAPACITANCE);
                 let leak = num(dunbrec_core::ANTENNA_LEAK);
@@ -329,7 +354,7 @@ fn write_netlist(
                         // A net between the wire's resistance and its coil.
                         // The resistance is at the winding's outer end, so
                         // that two halves meet at their tap, coil to coil.
-                        let inner = unused_net(netlist, format!("{name}_{}x", w.name));
+                        let inner = unused_net(&names, format!("{name}_{}x", w.name));
                         let outer = if w.name == "S2" { &mut to } else { &mut from };
                         let end = std::mem::replace(outer, inner.clone());
                         let r = num(w.resistance);
@@ -358,7 +383,7 @@ fn write_netlist(
                 coil_inductance,
                 ..
             } => {
-                let inner = unused_net(netlist, format!("{}_x", sanitize(d)));
+                let inner = unused_net(&names, format!("{}_x", sanitize(d)));
                 let name = element_name('R', d);
                 let (wire, loss) = dunbrec_core::relay_coil_resistances(coil_resistance);
                 let mut text = format!(
@@ -395,7 +420,7 @@ fn write_netlist(
             // A loudspeaker is written as its coil's resistance and
             // inductance.
             K::Speaker { impedance } => {
-                let inner = unused_net(netlist, format!("{}_x", sanitize(d)));
+                let inner = unused_net(&names, format!("{}_x", sanitize(d)));
                 format!(
                     "{} {} {inner} {}\n{} {inner} {} {}",
                     element_name('R', d),
@@ -764,6 +789,22 @@ mod tests {
     }
 
     #[test]
+    fn nets_whose_names_clash_in_spice_stay_apart() {
+        // `+15V` and `-15V` both become `_15V`: they must not be one net.
+        let s = lone_part(
+            K::OpAmp {
+                part: "uA741".into(),
+            },
+            &["gnd", "inv", "+15V", "-15V", "out"],
+        );
+        let text = export(&s, "supplies", &[]).unwrap();
+        let line = text.lines().find(|l| l.starts_with("XU1")).unwrap();
+        let nodes: Vec<&str> = line.split_whitespace().skip(1).take(5).collect();
+        assert_eq!(nodes[2], "_15V", "{line}");
+        assert_eq!(nodes[3], "_15V_2", "{line}");
+    }
+
+    #[test]
     fn opamps_export_as_subcircuits() {
         let mut s = lone_part(
             K::OpAmp {
@@ -895,6 +936,7 @@ mod tests {
             (r(100.0), vec!["out", "gnd"]),
         ]);
         for (name, original) in [
+            ("UA741", amplifier("uA741")),
             ("TL072", amplifier("TL072")),
             ("NE5532", amplifier("NE5532")),
             ("LM386", power),
@@ -903,14 +945,18 @@ mod tests {
         ] {
             let text = export(&original, name, &[]).unwrap();
             assert!(text.contains(&format!(".subckt {name} ")), "{text}");
-            // The importer wants a subcircuit before its use: move it up.
-            let from = text.find(".subckt").unwrap();
-            let ends = format!(".ends {name}\n");
-            let to = text.find(&ends).unwrap() + ends.len();
-            let (title, rest) = text[..from].split_once('\n').unwrap();
-            let moved = format!("{title}\n{}{rest}{}", &text[from..to], &text[to..]);
-            let back = import(&moved).unwrap();
+            let back = import(&text).unwrap();
             assert!(back.warnings.is_empty(), "{name}: {:?}", back.warnings);
+            // The chip comes back as itself, and its models stay inside it.
+            let before = build_netlist(&original);
+            assert_eq!(back.parts.len(), before.elements.len(), "{name}");
+            for e in &before.elements {
+                if matches!(e.kind, K::OpAmp { .. } | K::Lm386 | K::Lm7805 | K::Lm317) {
+                    let part = back.parts.iter().find(|p| p.designator == e.designator);
+                    assert_eq!(part.map(|p| &p.kind), Some(&e.kind), "{name}");
+                }
+            }
+            assert_eq!(back.models, original.models, "{name}");
             let frequencies = [1e3, 1e5, 1e6];
             let (volts, gain) = measured(&original, &frequencies);
             let (volts_back, gain_back) = measured(&back.to_schematic(), &frequencies);

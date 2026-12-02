@@ -412,7 +412,7 @@ mod tests {
     fn auto_rolls_and_normal_waits_without_a_trigger() {
         let dc = |s: &mut Scope| {
             for k in 0..=1000 {
-                s.push(k as f64 * 1e-5, [3.0, f64::NAN, f64::NAN, f64::NAN]);
+                s.push(f64::from(k) * 1e-5, [3.0, f64::NAN, f64::NAN, f64::NAN]);
             }
         };
         let mut auto = Scope::default();

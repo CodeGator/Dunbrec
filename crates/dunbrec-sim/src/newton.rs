@@ -20,9 +20,9 @@ use crate::linalg::{DenseLu, DenseMatrix};
 use crate::stamp::node_rows;
 
 /// Iteration limit for DC solves (SPICE ITL1).
-pub const DC_MAX_ITERATIONS: usize = 100;
+pub(crate) const DC_MAX_ITERATIONS: usize = 100;
 /// Iteration limit for one transient time point before the step is cut.
-pub const TRANSIENT_MAX_ITERATIONS: usize = 30;
+pub(crate) const TRANSIENT_MAX_ITERATIONS: usize = 30;
 
 /// Scratch space reused across solves.
 pub(crate) struct Workspace {
@@ -32,7 +32,7 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(size: usize) -> Self {
+    pub(crate) fn new(size: usize) -> Self {
         Self {
             matrix: DenseMatrix::zeros(size),
             x_new: vec![0.0; size],

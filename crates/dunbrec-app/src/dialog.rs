@@ -9,13 +9,13 @@ use egui::{
 };
 
 /// Width of every dialog's content (points).
-pub const WIDTH: f32 = 420.0;
+pub(crate) const WIDTH: f32 = 420.0;
 const BUTTON: Vec2 = Vec2::new(92.0, 28.0);
 /// The tallest the detail box grows before it scrolls.
 const DETAIL_HEIGHT: f32 = 220.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     Info,
     Warning,
     Error,
@@ -44,7 +44,7 @@ impl Kind {
 /// Something to tell the user: a headline, a sentence, and optionally the
 /// technical detail (an error from the system, a list of notes).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Message {
+pub(crate) struct Message {
     pub kind: Kind,
     pub title: String,
     pub text: String,
@@ -61,16 +61,16 @@ impl Message {
         }
     }
 
-    pub fn info(title: impl Into<String>, text: impl Into<String>) -> Self {
+    pub(crate) fn info(title: impl Into<String>, text: impl Into<String>) -> Self {
         Self::new(Kind::Info, title, text)
     }
 
-    pub fn error(title: impl Into<String>, text: impl Into<String>) -> Self {
-        Self::new(Kind::Error, title, text)
+    pub(crate) fn error(title: impl Into<String>, text: impl std::fmt::Display) -> Self {
+        Self::new(Kind::Error, title, text.to_string())
     }
 
     /// Add the detail box.
-    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+    pub(crate) fn with_detail(mut self, detail: impl Into<String>) -> Self {
         let detail = detail.into();
         self.detail = (!detail.trim().is_empty()).then_some(detail);
         self
@@ -78,7 +78,11 @@ impl Message {
 
     /// A problem with a file: what was being done, which file, and what the
     /// system said.
-    pub fn file_error(title: &str, path: &std::path::Path, reason: impl std::fmt::Display) -> Self {
+    pub(crate) fn file_error(
+        title: &str,
+        path: &std::path::Path,
+        reason: impl std::fmt::Display,
+    ) -> Self {
         let name = path.file_name().map_or_else(
             || path.display().to_string(),
             |n| n.to_string_lossy().into(),
@@ -90,7 +94,7 @@ impl Message {
 
 /// A modal dialog: build it, then [`show`](Dialog::show) it every frame
 /// until a button answers.
-pub struct Dialog<'a> {
+pub(crate) struct Dialog<'a> {
     pub id: &'a str,
     pub kind: Kind,
     pub title: &'a str,
@@ -105,13 +109,13 @@ pub struct Dialog<'a> {
 impl Dialog<'_> {
     /// Draw the dialog with `body` between the title and the buttons.
     /// Returns the index of the button pressed this frame.
-    pub fn show(&self, ctx: &Context, body: impl FnOnce(&mut Ui)) -> Option<usize> {
+    pub(crate) fn show(&self, ctx: &Context, body: impl FnOnce(&mut Ui)) -> Option<usize> {
         self.show_wide(ctx, WIDTH, body)
     }
 
     /// [`show`](Self::show) for a dialog `width` points wide, one with more
     /// to choose from than a question has.
-    pub fn show_wide(
+    pub(crate) fn show_wide(
         &self,
         ctx: &Context,
         width: f32,
@@ -168,7 +172,7 @@ impl Dialog<'_> {
 
 /// What the user chose when asked about unsaved changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unsaved {
+pub(crate) enum Unsaved {
     Save,
     Discard,
     KeepEditing,
@@ -179,7 +183,7 @@ pub enum Unsaved {
 /// `can_save` adds a Save button where saving first makes sense. The
 /// highlighted button, which Enter presses, is the one that loses nothing:
 /// Save when there is one, otherwise Keep editing. Escape keeps editing.
-pub fn unsaved_changes(ctx: &Context, name: &str, can_save: bool) -> Option<Unsaved> {
+pub(crate) fn unsaved_changes(ctx: &Context, name: &str, can_save: bool) -> Option<Unsaved> {
     let (buttons, default): (&[&str], usize) = if can_save {
         (&["Save", "Discard changes", "Keep editing"], 0)
     } else {
@@ -209,7 +213,7 @@ pub fn unsaved_changes(ctx: &Context, name: &str, can_save: bool) -> Option<Unsa
 
 /// The same question about several circuits at once, listing them. "Save"
 /// saves them all.
-pub fn unsaved_list(ctx: &Context, names: &[String], can_save: bool) -> Option<Unsaved> {
+pub(crate) fn unsaved_list(ctx: &Context, names: &[String], can_save: bool) -> Option<Unsaved> {
     let (buttons, default): (&[&str], usize) = if can_save {
         (&["Save all", "Discard all", "Cancel"], 0)
     } else {
@@ -239,12 +243,12 @@ pub fn unsaved_list(ctx: &Context, names: &[String], can_save: bool) -> Option<U
 }
 
 /// The body text of a dialog: readable size, wrapped to the dialog's width.
-pub fn paragraph(ui: &mut Ui, text: &str) {
+pub(crate) fn paragraph(ui: &mut Ui, text: &str) {
     ui.label(RichText::new(text).size(14.5));
 }
 
 /// Technical detail in a box of its own, scrolling if it is long.
-pub fn detail_box(ui: &mut Ui, text: &str) {
+pub(crate) fn detail_box(ui: &mut Ui, text: &str) {
     Frame::new()
         .fill(ui.visuals().extreme_bg_color)
         .corner_radius(4.0)
@@ -261,7 +265,7 @@ pub fn detail_box(ui: &mut Ui, text: &str) {
 }
 
 /// Show `message` with an OK button. True once it is dismissed.
-pub fn show_message(ctx: &Context, message: &Message) -> bool {
+pub(crate) fn show_message(ctx: &Context, message: &Message) -> bool {
     Dialog {
         id: "message",
         kind: message.kind,

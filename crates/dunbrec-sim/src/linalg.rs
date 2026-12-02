@@ -8,34 +8,34 @@
 
 /// Row-major dense square matrix.
 #[derive(Debug, Clone, PartialEq)]
-pub struct DenseMatrix {
+pub(crate) struct DenseMatrix {
     n: usize,
     data: Vec<f64>,
 }
 
 impl DenseMatrix {
-    pub fn zeros(n: usize) -> Self {
+    pub(crate) fn zeros(n: usize) -> Self {
         Self {
             n,
             data: vec![0.0; n * n],
         }
     }
 
-    pub fn size(&self) -> usize {
+    pub(crate) fn size(&self) -> usize {
         self.n
     }
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.data.fill(0.0);
     }
 
     #[inline]
-    pub fn get(&self, r: usize, c: usize) -> f64 {
+    pub(crate) fn get(&self, r: usize, c: usize) -> f64 {
         self.data[r * self.n + c]
     }
 
     #[inline]
-    pub fn add(&mut self, r: usize, c: usize, v: f64) {
+    pub(crate) fn add(&mut self, r: usize, c: usize, v: f64) {
         self.data[r * self.n + c] += v;
     }
 
@@ -54,21 +54,25 @@ impl DenseMatrix {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("matrix is singular at unknown {index}")]
-pub struct Singular {
+pub(crate) struct Singular {
     /// Index of the unknown (column) for which no usable pivot was found.
     pub index: usize,
 }
 
 /// Solves `A x = b`. Implementations may keep factorisation state between
 /// calls so repeated solves with the same sparsity pattern are cheap.
-pub trait LinearSolver: Send {
+pub(crate) trait LinearSolver: Send {
     /// Solve in place: on success `rhs` holds `x`. `matrix` may be destroyed.
+    ///
+    /// # Errors
+    ///
+    /// [`Singular`] if the matrix has no single solution.
     fn solve(&mut self, matrix: &mut DenseMatrix, rhs: &mut [f64]) -> Result<(), Singular>;
 }
 
 /// Dense LU factorisation with partial (row) pivoting.
 #[derive(Debug, Default)]
-pub struct DenseLu {
+pub(crate) struct DenseLu {
     perm: Vec<usize>,
 }
 

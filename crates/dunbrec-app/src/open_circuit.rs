@@ -47,7 +47,7 @@ fn free_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
 
 /// Something not yet in the project that the user has not been asked about.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unasked {
+pub(crate) struct Unasked {
     /// The circuit was asked about before; only the files are new.
     pub again: bool,
     /// The source files to name in the question.
@@ -56,7 +56,7 @@ pub struct Unasked {
 
 /// A tab in a circuit's own row.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum DocTab {
+pub(crate) enum DocTab {
     /// The drawing. Always there.
     Schematic,
     /// A source file, by its name in [`Schematic::sources`].
@@ -68,7 +68,7 @@ pub enum DocTab {
 /// chips and the conversation is about it. The application holds the active
 /// circuit's; each of the others keeps its own here.
 #[derive(Default)]
-pub struct Tools {
+pub(crate) struct Tools {
     pub bench: Bench,
     pub analyses: Analyses,
     pub serial: SerialMonitor,
@@ -77,7 +77,7 @@ pub struct Tools {
 }
 
 /// The source file made for a microcontroller.
-pub struct NewFile {
+pub(crate) struct NewFile {
     /// Its name, which is also the chip's firmware setting.
     pub name: String,
     /// Where it was written; `None` while the circuit has no folder, so the
@@ -87,12 +87,12 @@ pub struct NewFile {
 }
 
 /// DC operating point shown on the canvas and in the results panel.
-pub struct DcResults {
+pub(crate) struct DcResults {
     pub generation: u64,
     pub outcome: Result<DcTable, String>,
 }
 
-pub struct DcTable {
+pub(crate) struct DcTable {
     pub annotations: Vec<Annotation>,
     /// Voltage of every node, indexed by node number.
     pub node_voltages: Vec<f64>,
@@ -119,7 +119,7 @@ fn confined(doc: &Document, root: &Path) -> Netlist {
     netlist
 }
 
-pub struct OpenCircuit {
+pub(crate) struct OpenCircuit {
     /// The project folder its source files must be in; empty without one.
     root: PathBuf,
     /// What each source file held when Dunbrec last read or wrote it, by
@@ -172,7 +172,7 @@ impl Default for OpenCircuit {
 }
 
 impl OpenCircuit {
-    pub fn new(doc: Document) -> Self {
+    pub(crate) fn new(doc: Document) -> Self {
         let netlist = confined(&doc, Path::new(""));
         let node_map = NodeMap::new(doc.schematic(), &netlist);
         let tags = node_tag_positions(doc.schematic(), &netlist);
@@ -203,13 +203,13 @@ impl OpenCircuit {
     }
 
     /// Open the program file at `path` by itself, for the project in `root`.
-    pub fn program(root: &Path, path: &Path) -> Result<Self, String> {
+    pub(crate) fn program(root: &Path, path: &Path) -> Result<Self, String> {
         let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
             return Err(format!("{} is not a file", path.display()));
         };
         let name = name.to_string_lossy().into_owned();
         let mut schematic = Schematic::new();
-        project::attach(&mut schematic, root, dir, &name)?;
+        project::attach(&mut schematic, root, dir, &name).map_err(|e| e.to_string())?;
         let mut doc = Document::new(schematic, None);
         doc.mark_saved(path.to_path_buf());
         let mut opened = Self::new(doc);
@@ -220,7 +220,7 @@ impl OpenCircuit {
     /// What the user has yet to be asked to save into the project: a circuit
     /// with no file that is new to them, or one given a source file since they
     /// were asked.
-    pub fn unasked(&self) -> Option<Unasked> {
+    pub(crate) fn unasked(&self) -> Option<Unasked> {
         if self.is_program() || self.doc.path().is_some() {
             return None;
         }
@@ -239,24 +239,24 @@ impl OpenCircuit {
     }
 
     /// The user is being asked about the circuit and the source files it has.
-    pub fn mark_asked(&mut self) {
+    pub(crate) fn mark_asked(&mut self) {
         let names = self.doc.schematic().sources.keys().cloned();
         self.asked.get_or_insert_default().extend(names);
     }
 
     /// Whether this is a program file by itself rather than a circuit.
-    pub fn is_program(&self) -> bool {
+    pub(crate) fn is_program(&self) -> bool {
         self.program.is_some()
     }
 
     /// The name of the program file open by itself.
-    pub fn program_name(&self) -> Option<&str> {
+    pub(crate) fn program_name(&self) -> Option<&str> {
         self.program.as_deref()
     }
 
     /// The program file open by itself is now at `path`, under a program's
     /// name still.
-    pub fn program_moved(&mut self, path: &Path) {
+    pub(crate) fn program_moved(&mut self, path: &Path) {
         let (Some(old), Some(new)) = (self.program.clone(), path.file_name()) else {
             return;
         };
@@ -270,7 +270,7 @@ impl OpenCircuit {
     }
 
     /// Say which project folder the circuit's source files must be in.
-    pub fn set_root(&mut self, root: PathBuf) {
+    pub(crate) fn set_root(&mut self, root: PathBuf) {
         self.root = root;
         self.rebuild_netlist();
         self.checked = (self.doc.generation(), self.used_paths());
@@ -297,7 +297,7 @@ impl OpenCircuit {
 
     /// Remember what is on the disk for any source file new to the circuit.
     /// Called every frame; it looks only after the circuit has changed.
-    pub fn note_files(&mut self) {
+    pub(crate) fn note_files(&mut self) {
         if self.noted == Some(self.doc.generation()) {
             return;
         }
@@ -313,7 +313,7 @@ impl OpenCircuit {
 
     /// Take up what other programs wrote to the source files that have not
     /// been changed here since they were read. True if any text changed.
-    pub fn take_outside_changes(&mut self) -> bool {
+    pub(crate) fn take_outside_changes(&mut self) -> bool {
         let mut changed = false;
         for (name, path) in self.disk_files() {
             let Some(Some(disk)) = on_disk(&path) else {
@@ -339,7 +339,7 @@ impl OpenCircuit {
     /// The source files that saving would write over although another program
     /// has changed them since they were read: each name with what it holds
     /// now (`None` if that is not text).
-    pub fn changed_both_ways(&self) -> Vec<(String, Option<String>)> {
+    pub(crate) fn changed_both_ways(&self) -> Vec<(String, Option<String>)> {
         self.disk_files()
             .into_iter()
             // A file not yet written takes a free name instead.
@@ -354,7 +354,7 @@ impl OpenCircuit {
     }
 
     /// The user has chosen to write over `files` as they are now.
-    pub fn keep_mine(&mut self, files: &[(String, Option<String>)]) {
+    pub(crate) fn keep_mine(&mut self, files: &[(String, Option<String>)]) {
         let paths = self.disk_files();
         for (name, now) in files {
             if let Some((_, path)) = paths.iter().find(|(n, _)| n == name) {
@@ -365,7 +365,7 @@ impl OpenCircuit {
 
     /// The user has chosen what the files hold over what is here. One undo
     /// step brings the text typed here back.
-    pub fn use_theirs(&mut self, files: &[(String, Option<String>)]) {
+    pub(crate) fn use_theirs(&mut self, files: &[(String, Option<String>)]) {
         self.keep_mine(files);
         self.doc.edit(|s| {
             for (name, now) in files {
@@ -377,7 +377,7 @@ impl OpenCircuit {
     }
 
     /// A file or folder was renamed: what is known of its files goes along.
-    pub fn files_moved(&mut self, from: &Path, to: &Path) {
+    pub(crate) fn files_moved(&mut self, from: &Path, to: &Path) {
         self.seen = std::mem::take(&mut self.seen)
             .into_iter()
             .map(|(path, held)| match project::strip_prefix_ci(&path, from) {
@@ -391,17 +391,17 @@ impl OpenCircuit {
 
     /// What is known of the file at `path`, given up to the circuit that takes
     /// the file over.
-    pub fn give_up_file(&mut self, path: &Path) -> Option<Option<String>> {
+    pub(crate) fn give_up_file(&mut self, path: &Path) -> Option<Option<String>> {
         self.seen.remove(&project::normalize(path))
     }
 
-    pub fn take_over_file(&mut self, path: &Path, held: Option<String>) {
+    pub(crate) fn take_over_file(&mut self, path: &Path, held: Option<String>) {
         self.seen.insert(project::normalize(path), held);
     }
 
     /// Build the netlist again, for when something other than the schematic
     /// changed what it may hold: the project, or where the circuit is saved.
-    pub fn rebuild_netlist(&mut self) {
+    pub(crate) fn rebuild_netlist(&mut self) {
         let netlist = confined(&self.doc, &self.root);
         let s = self.doc.schematic();
         let generation = self.doc.generation();
@@ -416,7 +416,7 @@ impl OpenCircuit {
 
     /// What the circuit's microcontrollers run, as it is now; `None` while it
     /// has no file, and for a program file, which is no circuit.
-    pub fn code(&self) -> Option<CircuitCode> {
+    pub(crate) fn code(&self) -> Option<CircuitCode> {
         self.doc
             .path()
             .filter(|_| !self.is_program())
@@ -433,7 +433,7 @@ impl OpenCircuit {
     /// The source files the chips have started to run since the last call.
     /// Those on the disk are opened, so that they have their tabs; the second
     /// list says what could not be.
-    pub fn newly_used(&mut self) -> (Vec<Use>, Vec<String>) {
+    pub(crate) fn newly_used(&mut self) -> (Vec<Use>, Vec<String>) {
         let mut problems = Vec::new();
         if self.checked.0 == self.doc.generation() {
             return (Vec::new(), problems);
@@ -455,7 +455,7 @@ impl OpenCircuit {
                     && let Err(e) =
                         project::attach(self.doc.schematic_mut(), &self.root, &dir, &u.name)
                 {
-                    problems.push(e);
+                    problems.push(e.to_string());
                 }
             }
         }
@@ -465,7 +465,7 @@ impl OpenCircuit {
 
     /// The circuit's name, as its tab shows it: its file's name, or for one
     /// without a file what it came from. A program file keeps its extension.
-    pub fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         if let Some(name) = &self.program {
             return name.clone();
         }
@@ -479,18 +479,23 @@ impl OpenCircuit {
 
     /// The folder of the circuit's file, which relative firmware paths start
     /// from. An unsaved circuit has none.
-    pub fn firmware_dir(&self) -> Option<PathBuf> {
+    pub(crate) fn firmware_dir(&self) -> Option<PathBuf> {
         self.doc
             .path()
             .and_then(|p| p.parent())
             .map(|d| d.to_path_buf())
     }
 
+    /// What reads the files the circuit's chips run.
+    pub(crate) fn firmware_files(&self) -> fence::Files {
+        fence::Files::new(self.root.clone(), self.firmware_dir())
+    }
+
     // --------------------------------------------------------- the tabs ---
 
     /// Make the row of tabs match the circuit: the schematic, then one tab
     /// for each source file that has not been closed.
-    pub fn sync_tabs(&mut self) {
+    pub(crate) fn sync_tabs(&mut self) {
         let sources = &self.doc.schematic().sources;
         let wanted: Vec<DocTab> = sources
             .keys()
@@ -532,7 +537,7 @@ impl OpenCircuit {
 
     /// Bring the tab of the source file `name` to the front, opening it again
     /// if it was closed.
-    pub fn show_source(&mut self, name: &str) {
+    pub(crate) fn show_source(&mut self, name: &str) {
         self.hidden.remove(name);
         self.sync_tabs();
         if let Some(at) = self.tabs.find_tab(&DocTab::Source(name.to_string())) {
@@ -543,7 +548,7 @@ impl OpenCircuit {
 
     /// Whether the tab of `tab` is the one in front in its group.
     #[cfg(test)]
-    pub fn is_in_front(&self, tab: &DocTab) -> bool {
+    pub(crate) fn is_in_front(&self, tab: &DocTab) -> bool {
         self.tabs.find_tab(tab).is_some_and(|(surface, node, index)| {
             matches!(&self.tabs[surface][node], Node::Leaf(leaf) if leaf.active == index)
         })
@@ -552,7 +557,7 @@ impl OpenCircuit {
     // ------------------------------------------------- source files ---
 
     /// The circuit's source files on disk: name and full path.
-    pub fn source_paths(&self) -> Vec<(String, PathBuf)> {
+    pub(crate) fn source_paths(&self) -> Vec<(String, PathBuf)> {
         let Some(dir) = self.firmware_dir() else {
             return Vec::new();
         };
@@ -566,7 +571,7 @@ impl OpenCircuit {
     }
 
     /// The name this circuit knows the file at `path` by, if it has it open.
-    pub fn source_at(&self, path: &Path) -> Option<String> {
+    pub(crate) fn source_at(&self, path: &Path) -> Option<String> {
         let wanted = project::normalize(path);
         self.source_paths()
             .into_iter()
@@ -576,7 +581,7 @@ impl OpenCircuit {
 
     /// Give a microcontroller its own copy of a demo program (see
     /// [`add_source`](Self::add_source)).
-    pub fn add_demo(&mut self, request: DemoRequest) -> Result<NewFile, String> {
+    pub(crate) fn add_demo(&mut self, request: DemoRequest) -> Result<NewFile, String> {
         let demo = dunbrec_mcu::demos::demo(request.demo)
             .ok_or_else(|| format!("there is no demo called {}", request.demo))?;
         let text = match request.language {
@@ -589,7 +594,7 @@ impl OpenCircuit {
     /// Make a new source file for a microcontroller beside the circuit, called
     /// after `base`, and set the chip to run it. Existing files are never
     /// written over. Undo restores the chip's setting; the file stays on disk.
-    pub fn add_source(
+    pub(crate) fn add_source(
         &mut self,
         chip: dunbrec_core::ComponentId,
         base: &str,
@@ -616,7 +621,8 @@ impl OpenCircuit {
         let (name, path) = match self.firmware_dir() {
             Some(dir) => {
                 let name =
-                    project::new_source_copy(&self.root, &dir, base, extension, &text, taken)?;
+                    project::new_source_copy(&self.root, &dir, base, extension, &text, taken)
+                        .map_err(|e| e.to_string())?;
                 let path = dir.join(&name);
                 (name, Some(path))
             }
@@ -648,7 +654,7 @@ impl OpenCircuit {
     /// be read and changed. Chips that ran the same program share the file,
     /// which is written when the circuit is saved. `used` says whether another
     /// circuit already uses a path.
-    pub fn give_builtins_files(&mut self, used: impl Fn(&Path) -> bool) {
+    pub(crate) fn give_builtins_files(&mut self, used: impl Fn(&Path) -> bool) {
         let dir = self.firmware_dir();
         let mut wanted: Vec<(&'static dunbrec_mcu::demos::Demo, Vec<_>)> = Vec::new();
         for c in &self.doc.schematic().components {
@@ -702,7 +708,7 @@ impl OpenCircuit {
     /// a file there, or come to share it. Those that exist only here avoid
     /// every file; those being copied to another folder avoid files that hold
     /// something else.
-    pub fn avoid_files_in(&mut self, dir: &Path) {
+    pub(crate) fn avoid_files_in(&mut self, dir: &Path) {
         let moving = self.firmware_dir().as_deref() != Some(dir);
         let clashing: Vec<String> = self
             .doc
@@ -716,7 +722,8 @@ impl OpenCircuit {
                     path.exists()
                 } else {
                     moving && path.is_file() && {
-                        std::fs::read_to_string(&path).map_or(true, |disk| disk != file.text)
+                        dunbrec_core::files::read_text(&path, dunbrec_core::files::MOST_SOURCE)
+                            .map_or(true, |disk| disk != file.text)
                     }
                 }
             })
@@ -757,7 +764,7 @@ impl OpenCircuit {
     }
 
     /// Note that every source file the circuit has is now on the disk.
-    pub fn sources_written(&mut self) {
+    pub(crate) fn sources_written(&mut self) {
         for (name, path) in self.disk_files() {
             if let Some(file) = self.doc.schematic().sources.get(&name) {
                 self.seen.insert(path, Some(file.text.clone()));
@@ -773,7 +780,7 @@ impl OpenCircuit {
     /// Bring the netlist up to date with the schematic, and with it the DC
     /// operating point: recalculated if `live_dc`, otherwise dropped once it
     /// no longer matches.
-    pub fn refresh_netlist(&mut self, live_dc: bool) {
+    pub(crate) fn refresh_netlist(&mut self, live_dc: bool) {
         if self.netlist.0 != self.doc.generation() {
             self.netlist = (self.doc.generation(), confined(&self.doc, &self.root));
         }
@@ -790,7 +797,7 @@ impl OpenCircuit {
 
     /// Bring the node lookup and voltage-tag positions up to date. Call after
     /// [`refresh_netlist`](Self::refresh_netlist).
-    pub fn refresh_node_map(&mut self) {
+    pub(crate) fn refresh_node_map(&mut self) {
         let generation = self.doc.generation();
         if self.node_map.0 != generation {
             let s = self.doc.schematic();
@@ -803,7 +810,7 @@ impl OpenCircuit {
     }
 
     /// Calculate the DC operating point of the current netlist.
-    pub fn run_dc(&mut self) {
+    pub(crate) fn run_dc(&mut self) {
         let outcome = dc_table(self.doc.schematic(), &self.netlist.1);
         self.dc = Some(DcResults {
             generation: self.doc.generation(),
@@ -815,7 +822,7 @@ impl OpenCircuit {
 
     /// Put the selected items on the clipboard. With nothing to copy, the
     /// clipboard keeps what it had.
-    pub fn copy(&mut self) {
+    pub(crate) fn copy(&mut self) {
         if let Some(clip) = canvas::copy_items(self.doc.schematic(), &self.canvas.selection) {
             self.canvas.clipboard = Some(clip);
             self.canvas.paste_count = 0;
@@ -824,7 +831,7 @@ impl OpenCircuit {
 
     /// Paste the clipboard, each time a step further from the original, and
     /// select what was pasted.
-    pub fn paste(&mut self) {
+    pub(crate) fn paste(&mut self) {
         let Some(clip) = self.canvas.clipboard.clone() else {
             return;
         };
@@ -835,19 +842,19 @@ impl OpenCircuit {
         self.canvas.selection = pasted;
     }
 
-    pub fn delete_selection(&mut self) {
+    pub(crate) fn delete_selection(&mut self) {
         let items = std::mem::take(&mut self.canvas.selection);
         self.doc.edit(|s| canvas::delete_items(s, &items));
     }
 
     /// Turn the selected parts, or mirror them.
-    pub fn transform_selection(&mut self, mirror: bool) {
+    pub(crate) fn transform_selection(&mut self, mirror: bool) {
         let items = self.canvas.selection.clone();
         self.doc
             .edit(|s| canvas::transform_components(s, &items, mirror));
     }
 
-    pub fn select_all(&mut self) {
+    pub(crate) fn select_all(&mut self) {
         let s = self.doc.schematic();
         self.canvas.selection = s
             .components
@@ -859,7 +866,7 @@ impl OpenCircuit {
     }
 
     /// Drop selections of items that no longer exist (after undo etc.).
-    pub fn prune_selection(&mut self) {
+    pub(crate) fn prune_selection(&mut self) {
         let s = self.doc.schematic();
         self.canvas.selection.retain(|item| match item {
             Item::Component(id) => s.component(*id).is_some(),
@@ -871,7 +878,7 @@ impl OpenCircuit {
 
 /// The title of a source file's tab: the microcontrollers that run it, then
 /// its name ("U1: blink.ino"), or just the name if none does.
-pub fn source_title(schematic: &Schematic, name: &str) -> String {
+pub(crate) fn source_title(schematic: &Schematic, name: &str) -> String {
     let chips: Vec<&str> = schematic
         .components
         .iter()

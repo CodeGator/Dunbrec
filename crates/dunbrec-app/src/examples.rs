@@ -11,7 +11,7 @@ use crate::library::{
 
 /// The groups the examples are chosen from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Category {
+pub(crate) enum Category {
     #[default]
     Basics,
     Power,
@@ -24,7 +24,7 @@ pub enum Category {
 
 impl Category {
     /// In the order they are listed.
-    pub const ALL: [Category; 7] = [
+    pub(crate) const ALL: [Category; 7] = [
         Category::Basics,
         Category::Power,
         Category::Amplifiers,
@@ -34,7 +34,7 @@ impl Category {
         Category::Radio,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Category::Basics => "Basics",
             Category::Power => "Power supplies",
@@ -47,7 +47,7 @@ impl Category {
     }
 }
 
-pub struct Example {
+pub(crate) struct Example {
     pub name: &'static str,
     pub category: Category,
     /// What it shows, in a line.
@@ -55,7 +55,7 @@ pub struct Example {
     pub build: fn() -> Schematic,
 }
 
-pub fn examples() -> &'static [Example] {
+pub(crate) fn examples() -> &'static [Example] {
     &[
         Example {
             name: "Voltage divider",
@@ -210,7 +210,7 @@ fn supply(s: &mut Schematic, x: i32, volts: f64, negative: bool, label: &str) {
 /// A 741 with gain -10 (10 kΩ in, 100 kΩ feedback) on ±15 V: the 0.5 V,
 /// 1 kHz input comes out inverted at 5 V. Scope VIN and VOUT; raise the
 /// input past 1.4 V to see the output clip near the supplies.
-pub fn opamp_inverting() -> Schematic {
+pub(crate) fn opamp_inverting() -> Schematic {
     let mut s = Schematic::new();
     let opamp = K::OpAmp {
         part: "uA741".into(),
@@ -250,7 +250,7 @@ pub fn opamp_inverting() -> Schematic {
 /// earphone. The capacitor at 0.30 is tuned to the 850 kHz station (a 500 Hz
 /// tone); 0.07 finds 1200 kHz (800 Hz) and 0.70 finds 600 kHz (300 Hz).
 /// Scope TANK and AUDIO.
-pub fn crystal_radio() -> Schematic {
+pub(crate) fn crystal_radio() -> Schematic {
     let mut s = Schematic::new();
     // The antenna's pin is at (-18,-4).
     place(&mut s, K::antenna(), -18, -6, Rotation::R0);
@@ -301,7 +301,7 @@ pub fn crystal_radio() -> Schematic {
 /// relay. At rest the relay's contact lights the green LED from a 12 V supply
 /// of its own; pulled in, the red one. The diode across the coil takes the
 /// spike when the transistor lets go: delete it, and scope COIL, to see why.
-pub fn relay_driver() -> Schematic {
+pub(crate) fn relay_driver() -> Schematic {
     let mut s = Schematic::new();
     // A1 (-3,-3), A2 (-3,3), COM (2,3), NC (0,-3), NO (4,-3).
     place(&mut s, K::relay(RelayForm::Spdt, 5.0), 0, 0, Rotation::R0);
@@ -364,7 +364,7 @@ pub fn relay_driver() -> Schematic {
 /// an 8 Ω speaker through 220 µF: about 2 V at the speaker with the control
 /// halfway. Closing the switch puts 10 µF between pins 1 and 8 and raises
 /// the gain from 20 to 200, which clips. Run it, and scope VOUT and SPK.
-pub fn speaker_amplifier() -> Schematic {
+pub(crate) fn speaker_amplifier() -> Schematic {
     let mut s = Schematic::new();
     // G1 (0,-5), IN- (-5,-2), IN+ (-5,2), GND (-2,5), OUT (5,0),
     // VS (-2,-5), BYP (0,5), G8 (2,-5).
@@ -427,7 +427,7 @@ pub fn speaker_amplifier() -> Schematic {
 /// at half the supply; then a volume control, an LM386 and an 8 Ω speaker.
 /// About 22 mV from the microphone, 240 mV after the TL072 and 2 V at the
 /// speaker. Scope MIC, PRE and SPK.
-pub fn microphone_preamplifier() -> Schematic {
+pub(crate) fn microphone_preamplifier() -> Schematic {
     let mut s = Schematic::new();
     // The microphone: + (-29,3), - (-29,5).
     let microphone = K::Microphone {
@@ -571,7 +571,7 @@ fn timer555_frame(s: &mut Schematic, right: i32) {
 /// 1 Hz (f = 1.44 / ((RA + 2 RB) C)), high 50.4 % of the time. Run at real
 /// time to watch it; scope TIMING to see the capacitor swing between 3 V
 /// and 6 V (1/3 and 2/3 of the supply).
-pub fn timer555_blinker() -> Schematic {
+pub(crate) fn timer555_blinker() -> Schematic {
     let mut s = Schematic::new();
     timer555_frame(&mut s, 2);
     place(&mut s, r(1e3), -10, -5, Rotation::R90); // RA (-10,-7) (-10,-3)
@@ -597,7 +597,7 @@ pub fn timer555_blinker() -> Schematic {
 /// goes high for 1.1 RC = 1.1 s (100 kΩ, 10 µF), then low again. Click the
 /// button, or hold it: held down, the output stays high until it is
 /// released.
-pub fn timer555_one_shot() -> Schematic {
+pub(crate) fn timer555_one_shot() -> Schematic {
     let mut s = Schematic::new();
     timer555_frame(&mut s, 16);
     // Timing resistor from VCC; DIS and THR on the capacitor.
@@ -631,7 +631,7 @@ pub fn timer555_one_shot() -> Schematic {
 /// square wave on its control pin is high, so the output is bursts of five
 /// cycles with silence between. Scope TONE, GATE and OUT at 2 ms/div. The
 /// other three switches are idle, with their pins and controls grounded.
-pub fn gated_tone() -> Schematic {
+pub(crate) fn gated_tone() -> Schematic {
     let mut s = Schematic::new();
     // Pins with the chip at the origin: A1 (-5,-6), A2 (-5,-4), B2 (-5,-2),
     // B1 (-5,0), CB (-5,2), CC (-5,4), VSS (-5,6), C1 (5,6), C2 (5,4),
@@ -723,7 +723,7 @@ fn pwm_filter(s: &mut Schematic) {
 
 /// An ATmega328P running the built-in blink program: D13 toggles every
 /// 0.5 s and lights the LED. Run at real-time speed to watch it.
-pub fn arduino_blink() -> Schematic {
+pub(crate) fn arduino_blink() -> Schematic {
     let mut s = Schematic::new();
     place(&mut s, mcu("blink"), 0, 0, Rotation::R0); // D13 (6,-3)
     place(&mut s, K::LogicLed, 12, -3, Rotation::R0); // input (9,-3)
@@ -734,7 +734,7 @@ pub fn arduino_blink() -> Schematic {
 
 /// PWM on D6 fading up and down, smoothed by an RC filter: scope VOUT
 /// to see the voltage ramp, PWM to see the duty cycle change.
-pub fn arduino_fade() -> Schematic {
+pub(crate) fn arduino_fade() -> Schematic {
     let mut s = Schematic::new();
     place(&mut s, mcu("fade"), 0, 0, Rotation::R0);
     pwm_filter(&mut s);
@@ -744,7 +744,7 @@ pub fn arduino_fade() -> Schematic {
 /// A potentiometer into A0; the firmware mirrors it as PWM on D6
 /// (filtered to VOUT) and prints the reading on the serial monitor.
 /// Drag the wiper while it runs.
-pub fn arduino_pot_serial() -> Schematic {
+pub(crate) fn arduino_pot_serial() -> Schematic {
     let mut s = Schematic::new();
     place(&mut s, mcu("pot-pwm-serial"), 0, 0, Rotation::R0); // A0 (6,-1)
     place(
@@ -785,7 +785,7 @@ fn logic_gate(op: dunbrec_core::GateOp) -> K {
 
 /// Two logic switches into AND, OR and XOR gates, each lighting an LED.
 /// Double-click a switch to flip it.
-pub fn logic_gates() -> Schematic {
+pub(crate) fn logic_gates() -> Schematic {
     use dunbrec_core::GateOp;
     let mut s = Schematic::new();
     place(&mut s, K::LogicSwitch { high: true }, -10, -4, Rotation::R0); // Y (-7,-4)
@@ -817,7 +817,7 @@ pub fn logic_gates() -> Schematic {
 
 /// A 2 Hz clock driving a 4-bit counter with an LED on each output. Run it
 /// with Speed set to real time to watch it count.
-pub fn binary_counter() -> Schematic {
+pub(crate) fn binary_counter() -> Schematic {
     let mut s = Schematic::new();
     place(
         &mut s,
@@ -884,7 +884,7 @@ fn ladder(source: K, series: (K, Rotation), shunts: Vec<K>, shunt_rotation: Rota
 }
 
 /// 1.59 kΩ and 100 nF: corner frequency 1 kHz. Try the Bode plotter.
-pub fn rc_lowpass() -> Schematic {
+pub(crate) fn rc_lowpass() -> Schematic {
     ladder(
         sine(1.0, 1e3),
         (r(1.59e3), Rotation::R0),
@@ -894,7 +894,7 @@ pub fn rc_lowpass() -> Schematic {
 }
 
 /// 1N4148 into a smoothing capacitor and 1 kΩ load, from 10 V 50 Hz.
-pub fn half_wave_rectifier() -> Schematic {
+pub(crate) fn half_wave_rectifier() -> Schematic {
     ladder(
         sine(10.0, 50.0),
         (
@@ -909,7 +909,7 @@ pub fn half_wave_rectifier() -> Schematic {
 }
 
 /// 12 V through 470 Ω to a 1N750 (4.7 V) zener and a 1 kΩ load.
-pub fn zener_regulator() -> Schematic {
+pub(crate) fn zener_regulator() -> Schematic {
     let mut s = ladder(
         K::VoltageSource {
             waveform: Waveform::Dc(12.0),
@@ -934,7 +934,7 @@ pub fn zener_regulator() -> Schematic {
 /// Mains (325 V peak, 50 Hz: 230 V) stepped down 20:1, rectified by a bridge
 /// of four diodes and smoothed by 470 µF into 1 kΩ: about 14.5 V with a
 /// little ripple. Scope VOUT, and AC1 and AC2, the two ends of the secondary.
-pub fn transformer_supply() -> Schematic {
+pub(crate) fn transformer_supply() -> Schematic {
     let mut s = Schematic::new();
     rectified_mains(&mut s, 22, 22);
     place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
@@ -946,7 +946,7 @@ pub fn transformer_supply() -> Schematic {
 /// The rectifier of [`transformer_supply`] feeding a 7805, with the
 /// capacitors its data sheet asks for, and 50 Ω drawing 100 mA from it: a
 /// steady 5 V from about 14 V with 2 V of ripple. Scope VDC and VOUT.
-pub fn regulated_supply() -> Schematic {
+pub(crate) fn regulated_supply() -> Schematic {
     let mut s = Schematic::new();
     // IN (27,-8), GND (32,-4), OUT (37,-8).
     rectified_mains(&mut s, 27, 48);
@@ -1016,7 +1016,7 @@ fn rectified_mains(s: &mut Schematic, top: i32, bottom: i32) {
 }
 
 /// A complementary MOSFET pair. Use Instruments → DC transfer on VIN.
-pub fn cmos_inverter() -> Schematic {
+pub(crate) fn cmos_inverter() -> Schematic {
     let mut s = Schematic::new();
     place(
         &mut s,
@@ -1100,7 +1100,7 @@ fn c(farads: f64) -> K {
 }
 
 /// 10 V across two 1 kΩ resistors; VOUT = 5 V.
-pub fn voltage_divider() -> Schematic {
+pub(crate) fn voltage_divider() -> Schematic {
     let mut s = Schematic::new();
     place(
         &mut s,
@@ -1123,7 +1123,7 @@ pub fn voltage_divider() -> Schematic {
 
 /// A voltage-divider-biased NPN stage with a bypassed emitter resistor and a
 /// 10 mV, 1 kHz input.
-pub fn common_emitter_amplifier() -> Schematic {
+pub(crate) fn common_emitter_amplifier() -> Schematic {
     let mut s = Schematic::new();
     let npn = K::Bjt {
         polarity: Polarity::N,
@@ -1442,7 +1442,7 @@ mod tests {
         // swings with the tone (about 4.5 ± 2 V, a little less across the
         // 180 Ω); low 5–10 ms: it sits at 0 V.
         for k in 0..3 {
-            let t0 = k as f64 * 10e-3;
+            let t0 = f64::from(k) * 10e-3;
             let window = |from: f64, to: f64| {
                 let v: Vec<f64> = res
                     .times
