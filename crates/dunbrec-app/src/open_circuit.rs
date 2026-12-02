@@ -716,7 +716,8 @@ impl OpenCircuit {
                     path.exists()
                 } else {
                     moving && path.is_file() && {
-                        std::fs::read_to_string(&path).map_or(true, |disk| disk != file.text)
+                        dunbrec_core::files::read_text(&path, dunbrec_core::files::MOST_SOURCE)
+                            .map_or(true, |disk| disk != file.text)
                     }
                 }
             })

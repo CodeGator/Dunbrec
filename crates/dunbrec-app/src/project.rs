@@ -1083,7 +1083,7 @@ pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<Strin
     }
     let mut written = Vec::new();
     for (path, name, file) in files {
-        if std::fs::read_to_string(&path).is_ok_and(|disk| disk == file.text) {
+        if read_text(&path, MOST_SOURCE).is_ok_and(|disk| disk == file.text) {
             continue;
         }
         if let Some(parent) = path.parent() {
@@ -1274,8 +1274,11 @@ pub fn extract_embedded(
         loop {
             // The name comes from the circuit file: it may point anywhere.
             fence::source_path(root, dir, &candidate)?;
+            let there = dir.join(&candidate);
+            // A file that cannot be read as text is someone's all the same.
             let taken = s.sources.contains_key(&candidate)
-                || std::fs::read_to_string(dir.join(&candidate)).is_ok_and(|t| t != file.text);
+                || there.exists()
+                    && read_text(&there, MOST_SOURCE).map_or(true, |t| t != file.text);
             if !taken {
                 break;
             }
@@ -1314,6 +1317,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn moving_a_source_out_leaves_a_file_that_is_not_text_alone() {
+        let root = scratch("not-text");
+        let theirs = root.join("main.asm");
+        std::fs::write(&theirs, [0xff, 0xfe]).unwrap();
+        let mut s = Schematic::new();
+        let file = SourceFile {
+            language: SourceLanguage::Asm,
+            text: "; ours
+"
+            .into(),
+        };
+        s.sources.insert("main".into(), file);
+        let moved = extract_embedded(&mut s, &root, &root).unwrap();
+        assert_eq!(moved, vec![("main".into(), "main2.asm".into())]);
+        assert_eq!(std::fs::read(&theirs).unwrap(), [0xff, 0xfe]);
     }
 
     #[test]
