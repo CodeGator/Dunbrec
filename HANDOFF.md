@@ -21,7 +21,7 @@ quotes; git has those.
   this file and commit messages). The user asked for the fixes to be made for them: most are
   done and released in 0.9.0 and 0.10.0; the larger reorganisations are not done. The report records the
   state of each item.
-- 811 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 812 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -172,8 +172,6 @@ cargo fmt --all
 13. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
     one end of the jump may end the run as "timestep too small" (see Relays in the
     development notes).
-14. **Properties descriptions cut off** in a narrow panel for the 555, CD4066, displays and other
-    older parts; the speaker, LM386 and op-amps use `help_row`, which wraps.
 
 ## Offered, not agreed (ask first)
 

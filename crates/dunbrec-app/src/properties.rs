@@ -323,9 +323,9 @@ impl Properties {
                                 }
                             });
                         ui.end_row();
-                        ui.label("");
-                        ui.label(
-                            egui::RichText::new(match (digits, *common) {
+                        help_row(
+                            ui,
+                            match (digits, *common) {
                                 (1, CommonPin::Cathode) => {
                                     "Connect COM to ground. To light a segment, drive its \
                                      pin high through a resistor."
@@ -348,10 +348,8 @@ impl Properties {
                                      the current of all its segments, so switch it with a \
                                      transistor."
                                 }
-                            })
-                            .weak(),
+                            },
                         );
-                        ui.end_row();
                         recoloured || *common != before
                     }
                     ComponentKind::OpAmp { part } => {
@@ -370,22 +368,17 @@ impl Properties {
                     }
                     ComponentKind::Cd4066 { r_on } => {
                         let changed = self.value(ui, id, "On resistance", "Ω", r_on);
-                        ui.label("");
-                        ui.label(
-                            egui::RichText::new(
-                                "CD4066B: four analog switches, 3 to 18 V supply.\n\n\
-                                 A switch is on when its control pin is above half of VDD, \
-                                 and off when it is below. When on, it passes signals \
-                                 either way between its two pins. Signals must stay between \
-                                 VSS and VDD.\n\n\
-                                 The on resistance depends on the supply: typically 470 Ω \
-                                 at 5 V, 180 Ω at 10 V and 125 Ω at 15 V. Connect unused \
-                                 control pins to VSS.",
-                            )
-                            .small()
-                            .weak(),
+                        help_row(
+                            ui,
+                            "CD4066B: four analog switches, 3 to 18 V supply.\n\n\
+                             A switch is on when its control pin is above half of VDD, \
+                             and off when it is below. When on, it passes signals \
+                             either way between its two pins. Signals must stay between \
+                             VSS and VDD.\n\n\
+                             The on resistance depends on the supply: typically 470 Ω \
+                             at 5 V, 180 Ω at 10 V and 125 Ω at 15 V. Connect unused \
+                             control pins to VSS.",
                         );
-                        ui.end_row();
                         changed
                     }
                     ComponentKind::Microphone {
@@ -465,21 +458,16 @@ impl Properties {
                         false
                     }
                     ComponentKind::Timer555 => {
-                        ui.label("");
-                        ui.label(
-                            egui::RichText::new(
-                                "Bipolar NE555, 4.5 to 16 V supply.\n\n\
-                                 The output goes high (VCC − 1.4 V) when TRIG falls below \
-                                 1/3 VCC. It goes low when THR rises above CTRL, which sits \
-                                 at 2/3 VCC. While the output is low, DIS is shorted to \
-                                 GND.\n\n\
-                                 RESET below 0.7 V forces the output low. If you do not use \
-                                 RESET, connect it to VCC.",
-                            )
-                            .small()
-                            .weak(),
+                        help_row(
+                            ui,
+                            "Bipolar NE555, 4.5 to 16 V supply.\n\n\
+                             The output goes high (VCC − 1.4 V) when TRIG falls below \
+                             1/3 VCC. It goes low when THR rises above CTRL, which sits \
+                             at 2/3 VCC. While the output is low, DIS is shorted to \
+                             GND.\n\n\
+                             RESET below 0.7 V forces the output low. If you do not use \
+                             RESET, connect it to VCC.",
                         );
-                        ui.end_row();
                         false
                     }
                     ComponentKind::Mcu { firmware, clock } => {
@@ -1339,17 +1327,15 @@ fn led_colour(ui: &mut Ui, id: ComponentId, colour: &mut LedColour) -> bool {
             }
         });
     ui.end_row();
-    ui.label("");
-    ui.label(
-        egui::RichText::new(format!(
+    help_row(
+        ui,
+        &format!(
             "Drops about {} V when lit. Always use a series resistor: about {} Ω from a 5 V \
              supply.",
             colour.forward_voltage(),
             colour.resistor_from_5v()
-        ))
-        .weak(),
+        ),
     );
-    ui.end_row();
     *colour != before
 }
 
@@ -1366,5 +1352,38 @@ mod tests {
         assert_eq!(parse_pwl("0 0, 0 1"), None, "times must rise");
         assert_eq!(parse_pwl("0"), None);
         assert_eq!(parse_pwl(""), None);
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    /// A description that does not wrap makes the panel far wider than its
+    /// fields, and the end of every line is cut off.
+    #[test]
+    fn no_part_is_wider_than_a_narrow_panel() {
+        const NARROW: f32 = 300.0;
+        for entry in crate::library::palette() {
+            let mut schematic = Schematic::default();
+            let kind = (entry.make)();
+            crate::library::ensure_model(&mut schematic, &kind);
+            let id = schematic.add_component(kind, Default::default());
+            let part = schematic.component(id).cloned().expect("just added");
+            let mut properties = Properties::default();
+            let context = egui::Context::default();
+            let mut width = 0.0;
+            // A grid takes a few frames to settle on its column widths.
+            for _ in 0..4 {
+                let _ = context.run(egui::RawInput::default(), |context| {
+                    egui::Area::new(egui::Id::new("panel")).show(context, |ui| {
+                        ui.set_max_width(NARROW);
+                        properties.component(ui, &schematic, &part);
+                        width = ui.min_rect().width();
+                    });
+                });
+            }
+            assert!(width <= NARROW, "{}: {width} wide", entry.name);
+        }
     }
 }
