@@ -105,8 +105,11 @@ pub(crate) struct Debugger {
     /// The simulation ran since the last snapshot: ask for a new one when
     /// it pauses.
     stale: bool,
-    /// Scroll the listing to the program counter on the next frame.
+    /// Bring the program counter into the listing's view on the next frame.
     scroll_to_pc: bool,
+    /// How far down the listing was scrolled when last drawn, and its
+    /// height.
+    listing_view: (f32, f32),
 }
 
 // ------------------------------------------------------- pure helpers ---
@@ -663,19 +666,28 @@ impl Debugger {
             .get(&mcu.designator)
             .cloned()
             .unwrap_or_default();
-        let row_height = ui.text_style_height(&egui::TextStyle::Monospace) + 2.0;
+        // A row is never lower than the row of widgets that draws it, and
+        // rows have a gap between them.
+        let row_height = (ui.text_style_height(&egui::TextStyle::Monospace) + 2.0)
+            .max(ui.spacing().interact_size.y);
+        let pitch = row_height + ui.spacing().item_spacing.y;
         let mut area = ScrollArea::vertical()
             .id_salt("debug_listing")
             .max_height(260.0)
             .auto_shrink([false, false]);
-        if self.scroll_to_pc {
+        if self.scroll_to_pc
+            && let Some(row) = pc.and_then(|pc| row_of(&mcu.lines, pc))
+        {
             self.scroll_to_pc = false;
-            if let Some(row) = pc.and_then(|pc| row_of(&mcu.lines, pc)) {
-                area = area.vertical_scroll_offset((row as f32 - 4.0).max(0.0) * row_height);
+            let (offset, height) = self.listing_view;
+            let top = row as f32 * pitch;
+            // One already in view stays where it is.
+            if top < offset || top + row_height > offset + height {
+                area = area.vertical_scroll_offset((row as f32 - 4.0).max(0.0) * pitch);
             }
         }
         let mut toggled = None;
-        area.show_rows(ui, row_height, mcu.lines.len(), |ui, range| {
+        let shown = area.show_rows(ui, row_height, mcu.lines.len(), |ui, range| {
             for line in &mcu.lines[range] {
                 let here = Some(line.address) == pc;
                 ui.horizontal(|ui| {
@@ -718,6 +730,7 @@ impl Debugger {
                 });
             }
         });
+        self.listing_view = (shown.state.offset.y, shown.inner_rect.height());
         if let Some(word) = toggled {
             self.toggle_breakpoint(live, word);
         }
@@ -783,6 +796,48 @@ mod tests {
             );
         }
         b.build()
+    }
+
+    /// Whether the listing's line for the program counter was drawn where it
+    /// can be seen.
+    fn pc_in_view(output: &egui::FullOutput) -> bool {
+        output.shapes.iter().any(|s| match &s.shape {
+            egui::Shape::Text(t) => {
+                t.galley.text().starts_with('▶')
+                    && s.clip_rect
+                        .contains_rect(t.galley.rect.translate(t.pos.to_vec2()))
+            }
+            _ => false,
+        })
+    }
+
+    #[test]
+    fn stopping_brings_the_line_into_view_only_if_it_is_not() {
+        let n = netlist(&["builtin:blink"]);
+        let mut d = Debugger::default();
+        d.load(&n, &dunbrec_sim::NoFiles);
+        d.mcus[0].lines = program_lines(&[0; 600]);
+        let mut live = LiveSim::start(n, dunbrec_core::ModelLibrary::new(), 1e-5, 0.01).unwrap();
+        live.paused = true;
+        let context = egui::Context::default();
+        let mut stop_at = |pc: usize| {
+            d.store(snapshot(pc, [0; 32]), Some(HaltReason::Breakpoint));
+            let mut output = Default::default();
+            for _ in 0..3 {
+                output = context.run(egui::RawInput::default(), |context| {
+                    egui::CentralPanel::default().show(context, |ui| {
+                        d.listing(ui, Some(&mut live));
+                    });
+                });
+            }
+            assert!(pc_in_view(&output), "word {pc} is not in view");
+            d.listing_view.0
+        };
+        let far = stop_at(400);
+        assert!(far > 0.0);
+        assert_eq!(stop_at(402), far, "it was in view already");
+        assert!(stop_at(590) > far);
+        assert!(stop_at(10) < far);
     }
 
     #[test]
