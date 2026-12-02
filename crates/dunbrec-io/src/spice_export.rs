@@ -19,8 +19,8 @@
 use std::fmt::Write;
 
 use dunbrec_core::{
-    ComponentKind as K, LedColour, ModelKind, Netlist, NodeId, Schematic, Severity, Waveform,
-    build_netlist, units::format_ratio,
+    ComponentKind as K, LedColour, ModelKind, Netlist, NodeId, RelayForm, Schematic, Severity,
+    Station, SwitchForm, Waveform, build_netlist, units::format_ratio,
 };
 use thiserror::Error;
 
@@ -269,20 +269,7 @@ fn write_netlist(
                 inductance,
                 initial_current,
                 resistance,
-            } => {
-                let ic = initial_current.map_or(String::new(), |i| format!(" IC={}", num(i)));
-                let name = element_name('L', d);
-                let (mut text, mut from) = (String::new(), n[0].clone());
-                if *resistance > 0.0 {
-                    // The wire's resistance, then the coil.
-                    let inner = unused_net(&names, format!("{}_x", sanitize(d)));
-                    let r = num(*resistance);
-                    let _ = writeln!(text, "R{name}_wire {from} {inner} {r}");
-                    from = inner;
-                }
-                let _ = write!(text, "{name} {from} {} {}{ic}", n[1], num(*inductance));
-                text
-            }
+            } => inductor(d, &n, &names, *inductance, *initial_current, *resistance),
             K::VariableCapacitor { .. } => {
                 let now = e.kind.variable_capacitance().unwrap_or_default();
                 format!(
@@ -293,116 +280,17 @@ fn write_netlist(
                     num(now)
                 )
             }
-            &K::Earphone { capacitance } => {
-                let name = element_name('C', d);
-                format!(
-                    "* crystal earphone {d}\n{name} {} {} {}\nR{}_leak {} {} {}",
-                    n[0],
-                    n[1],
-                    num(capacitance),
-                    sanitize(d),
-                    n[0],
-                    n[1],
-                    num(dunbrec_core::EARPHONE_LEAK)
-                )
-            }
-            // Each station is its carrier and two sidebands, as sources in
-            // series from ground: what amplitude modulation is.
-            K::Antenna { stations } => {
-                let name = sanitize(d);
-                let mut text = format!("* antenna {d}: its stations as sine sources");
-                let mut from = "0".to_string();
-                let mut number = 0;
-                for station in stations {
-                    let side = station.amplitude * station.depth / 2.0;
-                    for (amplitude, frequency, phase) in [
-                        (station.amplitude, station.frequency, 0.0),
-                        (side, station.frequency - station.tone, 90.0),
-                        (side, station.frequency + station.tone, -90.0),
-                    ] {
-                        number += 1;
-                        let to = unused_net(&names, format!("{name}_{number}"));
-                        let _ = write!(
-                            text,
-                            "\nV{name}_{number} {to} {from} SIN(0 {} {} 0 0 {})",
-                            num(amplitude),
-                            num(frequency),
-                            num(phase)
-                        );
-                        from = to;
-                    }
-                }
-                let middle = unused_net(&names, format!("{name}_x"));
-                let r = num(dunbrec_core::ANTENNA_RESISTANCE);
-                let c = num(dunbrec_core::ANTENNA_CAPACITANCE);
-                let leak = num(dunbrec_core::ANTENNA_LEAK);
-                let _ = write!(text, "\nR{name} {from} {middle} {r}");
-                let _ = write!(text, "\nC{name} {middle} {} {c}", n[0]);
-                let _ = write!(text, "\nR{name}_leak {} 0 {leak}", n[0]);
-                text
-            }
+            &K::Earphone { capacitance } => earphone(d, &n, capacitance),
+            K::Antenna { stations } => antenna(d, &n, &names, stations),
             K::Transformer {
                 ratio, coupling, ..
-            } => {
-                let name = sanitize(d);
-                let mut text = format!("* transformer {d} ({})", format_ratio(*ratio));
-                let mut coils = Vec::new();
-                for w in e.kind.windings() {
-                    let coil = format!("L{name}_{}", w.name);
-                    let (mut from, mut to) = (n[w.pins.0].clone(), n[w.pins.1].clone());
-                    if w.resistance > 0.0 {
-                        // A net between the wire's resistance and its coil.
-                        // The resistance is at the winding's outer end, so
-                        // that two halves meet at their tap, coil to coil.
-                        let inner = unused_net(&names, format!("{name}_{}x", w.name));
-                        let outer = if w.name == "S2" { &mut to } else { &mut from };
-                        let end = std::mem::replace(outer, inner.clone());
-                        let r = num(w.resistance);
-                        let _ = write!(text, "\nR{name}_{} {end} {inner} {r}", w.name);
-                    }
-                    let l = num(w.inductance);
-                    let _ = write!(text, "\n{coil} {from} {to} {l}");
-                    coils.push(coil);
-                }
-                let mut pair = 0;
-                for (i, a) in coils.iter().enumerate() {
-                    for b in &coils[i + 1..] {
-                        pair += 1;
-                        let number = match coils.len() {
-                            2 => String::new(),
-                            _ => format!("_{pair}"),
-                        };
-                        let _ = write!(text, "\nK{name}{number} {a} {b} {}", num(*coupling));
-                    }
-                }
-                text
-            }
+            } => transformer(d, &n, &names, &e.kind, *ratio, *coupling),
             &K::Relay {
                 form,
                 coil_resistance,
                 coil_inductance,
                 ..
-            } => {
-                let inner = unused_net(&names, format!("{}_x", sanitize(d)));
-                let name = element_name('R', d);
-                let (wire, loss) = dunbrec_core::relay_coil_resistances(coil_resistance);
-                let mut text = format!(
-                    "* relay {d}: its coil, and its contacts at rest (they do not move here)"
-                );
-                let _ = write!(text, "\n{name} {} {inner} {}", n[0], num(wire));
-                let coil = element_name('L', d);
-                let _ = write!(text, "\n{coil} {inner} {} {}", n[1], num(coil_inductance));
-                let _ = write!(text, "\n{name}_loss {} {} {}", n[0], n[1], num(loss));
-                for (i, (a, b, when)) in form.contacts().enumerate() {
-                    let r = if when {
-                        dunbrec_core::RELAY_R_OFF
-                    } else {
-                        dunbrec_core::RELAY_R_ON
-                    };
-                    let _ = write!(text, "\n{name}_{} {} {} {}", i + 1, n[a], n[b], num(r));
-                }
-                text
-            }
+            } => relay(d, &n, &names, form, coil_resistance, coil_inductance),
             // SPICE has no microphone: its current is written as a source,
             // which does not fall away when starved of voltage.
             K::Microphone {
@@ -417,20 +305,7 @@ fn write_netlist(
                 num(*amplitude),
                 num(*frequency)
             ),
-            // A loudspeaker is written as its coil's resistance and
-            // inductance.
-            K::Speaker { impedance } => {
-                let inner = unused_net(&names, format!("{}_x", sanitize(d)));
-                format!(
-                    "{} {} {inner} {}\n{} {inner} {} {}",
-                    element_name('R', d),
-                    n[0],
-                    num(*impedance),
-                    element_name('L', d),
-                    n[1],
-                    num(impedance * dunbrec_core::SPEAKER_COIL)
-                )
-            }
+            K::Speaker { impedance } => speaker(d, &n, &names, *impedance),
             K::VoltageSource { waveform: w } => {
                 format!("{} {} {} {}", element_name('V', d), n[0], n[1], waveform(w))
             }
@@ -451,20 +326,8 @@ fn write_netlist(
                 n[1],
                 colour.model().name
             ),
-            // A display is written as its LEDs, one diode each.
             K::LedBar { colour } | K::SevenSegment { colour, .. } | K::FourDigit { colour, .. } => {
-                let name = element_name('D', d);
-                let model = colour.model().name;
-                let segments = e.kind.led_segments().map_or(&[][..], |s| s.1);
-                let lines: Vec<String> = segments
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &(a, k))| {
-                        let segment = e.kind.segment_name(i);
-                        format!("{name}_{segment} {} {} {model}", n[a], n[k])
-                    })
-                    .collect();
-                lines.join("\n")
+                display(d, &n, &e.kind, *colour)
             }
             K::Bjt { model, .. } => {
                 format!(
@@ -476,86 +339,20 @@ fn write_netlist(
                     sanitize(model)
                 )
             }
-            K::Mosfet { model, .. } => {
-                let mut size = String::new();
-                if let Some(m) = schematic.models.get(model) {
-                    for p in ["W", "L"] {
-                        if let Some(v) = m.params.get(p) {
-                            let _ = write!(size, " {p}={}", num(*v));
-                        }
-                    }
-                }
-                // Body tied to source.
-                format!(
-                    "{} {} {} {} {} {}{size}",
-                    element_name('M', d),
-                    n[0],
-                    n[1],
-                    n[2],
-                    n[2],
-                    sanitize(model)
-                )
-            }
+            K::Mosfet { model, .. } => mosfet(d, &n, schematic, model),
             K::MultiSwitch {
                 form,
                 thrown,
                 r_on,
                 r_off,
-            } => {
-                let name = element_name('R', d);
-                let mut text = format!(
-                    "* {} switch {d} ({})",
-                    form.name(),
-                    if *thrown { "thrown" } else { "rest" }
-                );
-                for (i, &(a, b, when)) in form.contacts().iter().enumerate() {
-                    let r = if *thrown == when { r_on } else { r_off };
-                    let _ = write!(
-                        text,
-                        "
-{name}_{} {} {} {}",
-                        i + 1,
-                        n[a],
-                        n[b],
-                        num(*r)
-                    );
-                }
-                text
-            }
+            } => multi_switch(d, &n, *form, *thrown, *r_on, *r_off),
             K::Switch {
                 closed,
                 r_on,
                 r_off,
                 ..
-            } => {
-                let (r, state) = if *closed {
-                    (r_on, "closed")
-                } else {
-                    (r_off, "open")
-                };
-                format!(
-                    "* switch {d} ({state})\n{} {} {} {}",
-                    element_name('R', d),
-                    n[0],
-                    n[1],
-                    num(*r)
-                )
-            }
-            K::Potentiometer { resistance, wiper } => {
-                let r_aw = (resistance * wiper).max(POT_MIN_SEGMENT);
-                let r_wb = (resistance * (1.0 - wiper)).max(POT_MIN_SEGMENT);
-                let name = element_name('R', d);
-                format!(
-                    "* potentiometer {d} at {:.0}%\n{name}_A {} {} {}\n{name}_B {} {} {}",
-                    wiper * 100.0,
-                    n[0],
-                    n[2],
-                    num(r_aw),
-                    n[2],
-                    n[1],
-                    num(r_wb)
-                )
-            }
+            } => switch(d, &n, *closed, *r_on, *r_off),
+            K::Potentiometer { resistance, wiper } => potentiometer(d, &n, *resistance, *wiper),
             K::Vcvs { gain } => format!(
                 "{} {} {} {} {} {}",
                 element_name('E', d),
@@ -577,23 +374,7 @@ fn write_netlist(
             K::Cccs { gain }
             | K::Ccvs {
                 transresistance: gain,
-            } => {
-                let letter = if matches!(e.kind, K::Cccs { .. }) {
-                    'F'
-                } else {
-                    'H'
-                };
-                let name = element_name(letter, d);
-                let sense = format!("V{}_SENSE", sanitize(d));
-                format!(
-                    "{sense} {} {} DC 0\n{name} {} {} {sense} {}",
-                    n[2],
-                    n[3],
-                    n[0],
-                    n[1],
-                    num(*gain)
-                )
-            }
+            } => current_controlled(d, &n, &e.kind, *gain),
         };
         let _ = writeln!(out, "{line}");
     }
@@ -602,6 +383,17 @@ fn write_netlist(
         out.push_str(text);
     }
 
+    write_models(&mut out, netlist, schematic);
+    for d in directives {
+        let _ = writeln!(out, "{d}");
+    }
+    out.push_str(".end\n");
+    out
+}
+
+/// A `.model` line for each model of the schematic, and for each LED colour
+/// in use.
+fn write_models(out: &mut String, netlist: &Netlist, schematic: &Schematic) {
     // LEDs carry their own models: each colour in use is written once.
     let leds = LedColour::ALL
         .into_iter()
@@ -629,11 +421,278 @@ fn write_netlist(
             params.join(" ")
         );
     }
-    for d in directives {
-        let _ = writeln!(out, "{d}");
+}
+
+/// A coil, after the resistance of its wire if it has any.
+fn inductor(
+    d: &str,
+    n: &[String],
+    names: &[String],
+    inductance: f64,
+    initial_current: Option<f64>,
+    resistance: f64,
+) -> String {
+    let ic = initial_current.map_or(String::new(), |i| format!(" IC={}", num(i)));
+    let name = element_name('L', d);
+    let (mut text, mut from) = (String::new(), n[0].clone());
+    if resistance > 0.0 {
+        // The wire's resistance, then the coil.
+        let inner = unused_net(names, format!("{}_x", sanitize(d)));
+        let r = num(resistance);
+        let _ = writeln!(text, "R{name}_wire {from} {inner} {r}");
+        from = inner;
     }
-    out.push_str(".end\n");
-    out
+    let _ = write!(text, "{name} {from} {} {}{ic}", n[1], num(inductance));
+    text
+}
+
+/// A crystal earphone: a capacitor and its leak.
+fn earphone(d: &str, n: &[String], capacitance: f64) -> String {
+    let name = element_name('C', d);
+    format!(
+        "* crystal earphone {d}\n{name} {} {} {}\nR{}_leak {} {} {}",
+        n[0],
+        n[1],
+        num(capacitance),
+        sanitize(d),
+        n[0],
+        n[1],
+        num(dunbrec_core::EARPHONE_LEAK)
+    )
+}
+
+/// Each station is its carrier and two sidebands, as sources in series from
+/// ground: what amplitude modulation is.
+fn antenna(d: &str, n: &[String], names: &[String], stations: &[Station]) -> String {
+    let name = sanitize(d);
+    let mut text = format!("* antenna {d}: its stations as sine sources");
+    let mut from = "0".to_string();
+    let mut number = 0;
+    for station in stations {
+        let side = station.amplitude * station.depth / 2.0;
+        for (amplitude, frequency, phase) in [
+            (station.amplitude, station.frequency, 0.0),
+            (side, station.frequency - station.tone, 90.0),
+            (side, station.frequency + station.tone, -90.0),
+        ] {
+            number += 1;
+            let to = unused_net(names, format!("{name}_{number}"));
+            let _ = write!(
+                text,
+                "\nV{name}_{number} {to} {from} SIN(0 {} {} 0 0 {})",
+                num(amplitude),
+                num(frequency),
+                num(phase)
+            );
+            from = to;
+        }
+    }
+    let middle = unused_net(names, format!("{name}_x"));
+    let r = num(dunbrec_core::ANTENNA_RESISTANCE);
+    let c = num(dunbrec_core::ANTENNA_CAPACITANCE);
+    let leak = num(dunbrec_core::ANTENNA_LEAK);
+    let _ = write!(text, "\nR{name} {from} {middle} {r}");
+    let _ = write!(text, "\nC{name} {middle} {} {c}", n[0]);
+    let _ = write!(text, "\nR{name}_leak {} 0 {leak}", n[0]);
+    text
+}
+
+/// A transformer: its coils, and how they are coupled.
+fn transformer(
+    d: &str,
+    n: &[String],
+    names: &[String],
+    kind: &K,
+    ratio: f64,
+    coupling: f64,
+) -> String {
+    let name = sanitize(d);
+    let mut text = format!("* transformer {d} ({})", format_ratio(ratio));
+    let mut coils = Vec::new();
+    for w in kind.windings() {
+        let coil = format!("L{name}_{}", w.name);
+        let (mut from, mut to) = (n[w.pins.0].clone(), n[w.pins.1].clone());
+        if w.resistance > 0.0 {
+            // A net between the wire's resistance and its coil.
+            // The resistance is at the winding's outer end, so
+            // that two halves meet at their tap, coil to coil.
+            let inner = unused_net(names, format!("{name}_{}x", w.name));
+            let outer = if w.name == "S2" { &mut to } else { &mut from };
+            let end = std::mem::replace(outer, inner.clone());
+            let r = num(w.resistance);
+            let _ = write!(text, "\nR{name}_{} {end} {inner} {r}", w.name);
+        }
+        let l = num(w.inductance);
+        let _ = write!(text, "\n{coil} {from} {to} {l}");
+        coils.push(coil);
+    }
+    let mut pair = 0;
+    for (i, a) in coils.iter().enumerate() {
+        for b in &coils[i + 1..] {
+            pair += 1;
+            let number = match coils.len() {
+                2 => String::new(),
+                _ => format!("_{pair}"),
+            };
+            let _ = write!(text, "\nK{name}{number} {a} {b} {}", num(coupling));
+        }
+    }
+    text
+}
+
+/// A relay: its coil, and its contacts at rest.
+fn relay(
+    d: &str,
+    n: &[String],
+    names: &[String],
+    form: RelayForm,
+    coil_resistance: f64,
+    coil_inductance: f64,
+) -> String {
+    let inner = unused_net(names, format!("{}_x", sanitize(d)));
+    let name = element_name('R', d);
+    let (wire, loss) = dunbrec_core::relay_coil_resistances(coil_resistance);
+    let mut text =
+        format!("* relay {d}: its coil, and its contacts at rest (they do not move here)");
+    let _ = write!(text, "\n{name} {} {inner} {}", n[0], num(wire));
+    let coil = element_name('L', d);
+    let _ = write!(text, "\n{coil} {inner} {} {}", n[1], num(coil_inductance));
+    let _ = write!(text, "\n{name}_loss {} {} {}", n[0], n[1], num(loss));
+    for (i, (a, b, when)) in form.contacts().enumerate() {
+        let r = if when {
+            dunbrec_core::RELAY_R_OFF
+        } else {
+            dunbrec_core::RELAY_R_ON
+        };
+        let _ = write!(text, "\n{name}_{} {} {} {}", i + 1, n[a], n[b], num(r));
+    }
+    text
+}
+
+/// A loudspeaker, as its coil's resistance and inductance.
+fn speaker(d: &str, n: &[String], names: &[String], impedance: f64) -> String {
+    let inner = unused_net(names, format!("{}_x", sanitize(d)));
+    format!(
+        "{} {} {inner} {}\n{} {inner} {} {}",
+        element_name('R', d),
+        n[0],
+        num(impedance),
+        element_name('L', d),
+        n[1],
+        num(impedance * dunbrec_core::SPEAKER_COIL)
+    )
+}
+
+/// A display, written as its LEDs, one diode each.
+fn display(d: &str, n: &[String], kind: &K, colour: LedColour) -> String {
+    let name = element_name('D', d);
+    let model = colour.model().name;
+    let segments = kind.led_segments().map_or(&[][..], |s| s.1);
+    let lines: Vec<String> = segments
+        .iter()
+        .enumerate()
+        .map(|(i, &(a, k))| {
+            let segment = kind.segment_name(i);
+            format!("{name}_{segment} {} {} {model}", n[a], n[k])
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// A MOSFET, with the size its model gives and its body tied to its source.
+fn mosfet(d: &str, n: &[String], schematic: &Schematic, model: &str) -> String {
+    let mut size = String::new();
+    if let Some(m) = schematic.models.get(model) {
+        for p in ["W", "L"] {
+            if let Some(v) = m.params.get(p) {
+                let _ = write!(size, " {p}={}", num(*v));
+            }
+        }
+    }
+    // Body tied to source.
+    format!(
+        "{} {} {} {} {} {}{size}",
+        element_name('M', d),
+        n[0],
+        n[1],
+        n[2],
+        n[2],
+        sanitize(model)
+    )
+}
+
+/// A switch with more than one contact, as the resistance of each.
+fn multi_switch(
+    d: &str,
+    n: &[String],
+    form: SwitchForm,
+    thrown: bool,
+    r_on: f64,
+    r_off: f64,
+) -> String {
+    let name = element_name('R', d);
+    let mut text = format!(
+        "* {} switch {d} ({})",
+        form.name(),
+        if thrown { "thrown" } else { "rest" }
+    );
+    for (i, &(a, b, when)) in form.contacts().iter().enumerate() {
+        let r = if thrown == when { r_on } else { r_off };
+        let _ = write!(text, "\n{name}_{} {} {} {}", i + 1, n[a], n[b], num(r));
+    }
+    text
+}
+
+/// A switch, as the resistance it has now.
+fn switch(d: &str, n: &[String], closed: bool, r_on: f64, r_off: f64) -> String {
+    let (r, state) = if closed {
+        (r_on, "closed")
+    } else {
+        (r_off, "open")
+    };
+    format!(
+        "* switch {d} ({state})\n{} {} {} {}",
+        element_name('R', d),
+        n[0],
+        n[1],
+        num(r)
+    )
+}
+
+/// A potentiometer, as its two halves.
+fn potentiometer(d: &str, n: &[String], resistance: f64, wiper: f64) -> String {
+    let r_aw = (resistance * wiper).max(POT_MIN_SEGMENT);
+    let r_wb = (resistance * (1.0 - wiper)).max(POT_MIN_SEGMENT);
+    let name = element_name('R', d);
+    format!(
+        "* potentiometer {d} at {:.0}%\n{name}_A {} {} {}\n{name}_B {} {} {}",
+        wiper * 100.0,
+        n[0],
+        n[2],
+        num(r_aw),
+        n[2],
+        n[1],
+        num(r_wb)
+    )
+}
+
+/// A current-controlled source, with the 0 V source that senses the current.
+fn current_controlled(d: &str, n: &[String], kind: &K, gain: f64) -> String {
+    let letter = if matches!(kind, K::Cccs { .. }) {
+        'F'
+    } else {
+        'H'
+    };
+    let name = element_name(letter, d);
+    let sense = format!("V{}_SENSE", sanitize(d));
+    format!(
+        "{sense} {} {} DC 0\n{name} {} {} {sense} {}",
+        n[2],
+        n[3],
+        n[0],
+        n[1],
+        num(gain)
+    )
 }
 
 #[cfg(test)]
