@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 dunbrec-core.workspace = true
+thiserror.workspace = true

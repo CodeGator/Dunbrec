@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 
 use dunbrec_core::files::MOST_SOURCE;
 use dunbrec_core::{ComponentKind, NodeId, SOURCE_PREFIX, SourceFile, SourceLanguage};
-use dunbrec_mcu::firmware::FirmwareFiles;
+use dunbrec_mcu::firmware::{FirmwareError, FirmwareFiles};
 use dunbrec_mcu::{Atmega328p, CpuSnapshot, PIN_COUNT, PinDrive, Stop};
 
 use crate::ac::{AcContext, AcStamper};
@@ -275,9 +275,6 @@ impl Part {
     }
 }
 
-/// The most build errors listed in one message.
-const MAX_BUILD_ERRORS: usize = 5;
-
 /// Load the flash image a firmware reference names: `builtin:<name>`, a
 /// `.hex` file, `source:<name>`, a source file stored inside the schematic,
 /// or the path of a source file (`main.asm`, `fw/blink.ino`; see
@@ -295,7 +292,7 @@ pub fn load_firmware(
     reference: &str,
     files: &dyn FirmwareFiles,
     sources: &BTreeMap<String, SourceFile>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, FirmwareError> {
     match find_source(reference, files, sources) {
         Some(found) => {
             let (name, file) = found?;
@@ -326,53 +323,38 @@ fn find_source<'a>(
     reference: &str,
     files: &dyn FirmwareFiles,
     sources: &'a BTreeMap<String, SourceFile>,
-) -> Option<Result<(String, Cow<'a, SourceFile>), String>> {
+) -> Option<Result<(String, Cow<'a, SourceFile>), FirmwareError>> {
     let trimmed = reference.trim();
     if let Some(name) = trimmed.strip_prefix(SOURCE_PREFIX) {
         let name = name.trim();
         return Some(match sources.get(name) {
             Some(file) => Ok((name.to_string(), Cow::Borrowed(file))),
-            None if name.is_empty() => {
-                Err("no source file selected for this microcontroller".to_string())
-            }
-            None => Err(format!("this schematic has no source file called '{name}'")),
+            None if name.is_empty() => Err(FirmwareError::NoSourceSelected),
+            None => Err(FirmwareError::NoSuchSource(name.to_string())),
         });
     }
     let language = dunbrec_core::source_language_of(trimmed)?;
     if let Some(file) = sources.get(trimmed) {
         return Some(Ok((trimmed.to_string(), Cow::Borrowed(file))));
     }
-    Some(files.read(trimmed, MOST_SOURCE).map(|text| {
+    let read = files.read(trimmed, MOST_SOURCE);
+    Some(read.map_err(FirmwareError::File).map(|text| {
         let file = SourceFile { language, text };
         (trimmed.to_string(), Cow::Owned(file))
     }))
 }
 
 /// Build a source file into a flash image.
-fn build_source(name: &str, file: &SourceFile) -> Result<Vec<u8>, String> {
+fn build_source(name: &str, file: &SourceFile) -> Result<Vec<u8>, FirmwareError> {
     match file.language {
         SourceLanguage::Asm => dunbrec_mcu::asm_text::assemble(&file.text)
             .map(|built| built.image)
-            .map_err(|errors| {
-                let mut lines: Vec<String> = errors
-                    .iter()
-                    .take(MAX_BUILD_ERRORS)
-                    .map(|e| format!("{name}:{}:{}: {}", e.line, e.column, e.message))
-                    .collect();
-                if errors.len() > MAX_BUILD_ERRORS {
-                    lines.push(format!("and {} more", errors.len() - MAX_BUILD_ERRORS));
-                }
-                lines.join(
-                    "
-",
-                )
+            .map_err(|errors| FirmwareError::Assembly {
+                name: name.to_string(),
+                errors,
             }),
-        SourceLanguage::Cpp => dunbrec_mcu::arduino::cached_image(&file.text).ok_or_else(|| {
-            format!(
-                "'{name}' is a C++ sketch that has not been built since it last changed: \
-                 Run builds it, or press Build in its tab"
-            )
-        }),
+        SourceLanguage::Cpp => dunbrec_mcu::arduino::cached_image(&file.text)
+            .ok_or_else(|| FirmwareError::NotBuilt(name.to_string())),
     }
 }
 
@@ -401,12 +383,12 @@ impl McuSystem {
                 let ComponentKind::Mcu { firmware, clock } = &spec.kind else {
                     unreachable!("MCU specs are built for MCU parts");
                 };
-                let err = |message: String| SimError::Firmware {
+                let err = |source: FirmwareError| SimError::Firmware {
                     designator: spec.designator.clone(),
-                    message,
+                    source,
                 };
                 let image = load_firmware(firmware, files, sources).map_err(err)?;
-                let chip = Atmega328p::new(&image).map_err(err)?;
+                let chip = Atmega328p::new(&image).map_err(|e| err(e.into()))?;
                 Ok(Part {
                     spec: spec.clone(),
                     clock: *clock,
@@ -608,7 +590,7 @@ impl McuSystem {
     /// The first chip whose CPU has stopped on a firmware error.
     pub fn fault(&self) -> Option<SimError> {
         self.parts.iter().find_map(|p| {
-            p.chip.fault().map(|m| SimError::Firmware {
+            p.chip.fault().map(|m| SimError::Fault {
                 designator: p.spec.designator.clone(),
                 message: m.to_string(),
             })

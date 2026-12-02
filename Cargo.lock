@@ -865,6 +865,7 @@ name = "dunbrec-mcu"
 version = "0.11.0"
 dependencies = [
  "dunbrec-core",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

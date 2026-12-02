@@ -202,7 +202,7 @@ impl Debugger {
                         clock,
                         lines: Vec::new(),
                         source: None,
-                        error: Some(e),
+                        error: Some(e.to_string()),
                     },
                 }
             })

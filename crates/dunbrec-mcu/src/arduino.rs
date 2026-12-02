@@ -297,7 +297,7 @@ fn build_in(
             e,
         )
     })?;
-    let image = crate::hex::parse(&text).map_err(BuildError::Other)?;
+    let image = crate::hex::parse(&text).map_err(|e| BuildError::Other(e.to_string()))?;
     Ok(BuildOutput {
         image,
         warnings: diagnostics,
