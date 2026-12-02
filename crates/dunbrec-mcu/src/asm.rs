@@ -30,6 +30,17 @@ enum Fix {
     ByteHi,
 }
 
+/// Why a label could not be resolved.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LabelError {
+    #[error("undefined label '{0}'")]
+    Undefined(String),
+    #[error("'{0}' is out of RJMP/RCALL range")]
+    JumpRange(String),
+    #[error("'{0}' is out of branch range")]
+    BranchRange(String),
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct Asm {
     code: Vec<u16>,
@@ -452,24 +463,24 @@ impl Asm {
     ///
     /// If a label is used but not defined, or is too far away for the instruction
     /// that names it.
-    pub fn finish(&self) -> Result<Vec<u8>, String> {
+    pub fn finish(&self) -> Result<Vec<u8>, LabelError> {
         let mut code = self.code.clone();
         for (at, label, kind) in &self.fixups {
             let target = *self
                 .labels
                 .get(label)
-                .ok_or_else(|| format!("undefined label '{label}'"))?;
+                .ok_or_else(|| LabelError::Undefined(label.to_string()))?;
             let rel = target as isize - (*at as isize + 1);
             match kind {
                 Fix::Rel12 => {
                     if !(-2048..2048).contains(&rel) {
-                        return Err(format!("'{label}' is out of RJMP/RCALL range"));
+                        return Err(LabelError::JumpRange(label.to_string()));
                     }
                     code[*at] |= (rel as u16) & 0xFFF;
                 }
                 Fix::Rel7 => {
                     if !(-64..64).contains(&rel) {
-                        return Err(format!("'{label}' is out of branch range"));
+                        return Err(LabelError::BranchRange(label.to_string()));
                     }
                     code[*at] |= ((rel as u16) & 0x7F) << 3;
                 }

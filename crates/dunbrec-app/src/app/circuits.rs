@@ -458,7 +458,7 @@ impl DunbrecApp {
     /// simulation, what was said about it, and a tool in use.
     pub(super) fn leave_active(&mut self) {
         self.stop_sim();
-        self.live_error = None;
+        self.simulation = Simulation::default();
         self.probe_hint = None;
         self.debug_loaded = None;
         self.label_name.clear();

@@ -32,11 +32,14 @@ pub enum DbrError {
     #[error("file version {found} is newer than this Dunbrec supports (up to {supported})")]
     UnsupportedVersion { found: u32, supported: u32 },
     #[error("malformed file: {0}")]
-    Parse(String),
+    Parse(#[source] ron::error::SpannedError),
+    /// An older version number that there never was.
+    #[error("malformed file: unknown file version {0}")]
+    UnknownVersion(u32),
     #[error("the file cannot be used: {0}")]
     Invalid(&'static str),
     #[error("could not serialise schematic: {0}")]
-    Serialise(String),
+    Serialise(#[source] ron::Error),
 }
 
 #[derive(Serialize)]
@@ -71,7 +74,7 @@ pub fn to_string(schematic: &Schematic) -> Result<String, DbrError> {
         schematic,
     };
     let config = ron::ser::PrettyConfig::new().struct_names(false);
-    ron::ser::to_string_pretty(&doc, config).map_err(|e| DbrError::Serialise(e.to_string()))
+    ron::ser::to_string_pretty(&doc, config).map_err(DbrError::Serialise)
 }
 
 /// The circuit that the text of a circuit file holds.
@@ -83,9 +86,7 @@ pub fn to_string(schematic: &Schematic) -> Result<String, DbrError> {
 /// ([`Schematic::check`]).
 pub fn from_str(text: &str) -> Result<Schematic, DbrError> {
     let options = ron::Options::default();
-    let header: HeaderOnly = options
-        .from_str(text)
-        .map_err(|e| DbrError::Parse(e.to_string()))?;
+    let header: HeaderOnly = options.from_str(text).map_err(DbrError::Parse)?;
     let header = header.0;
     if header.format != FORMAT_TAG {
         return Err(DbrError::WrongFormat(header.format));
@@ -97,9 +98,7 @@ pub fn from_str(text: &str) -> Result<Schematic, DbrError> {
         });
     }
     let text = migrate(text, header.version)?;
-    let doc: DbrIn = options
-        .from_str(&text)
-        .map_err(|e| DbrError::Parse(e.to_string()))?;
+    let doc: DbrIn = options.from_str(&text).map_err(DbrError::Parse)?;
     let mut schematic = doc.schematic;
     schematic.check().map_err(DbrError::Invalid)?;
     unfile(&mut schematic);
@@ -175,7 +174,7 @@ pub fn load(path: impl AsRef<Path>) -> Result<Schematic, DbrError> {
 fn migrate(text: &str, version: u32) -> Result<Cow<'_, str>, DbrError> {
     match version {
         CURRENT_VERSION => Ok(Cow::Borrowed(text)),
-        other => Err(DbrError::Parse(format!("unknown file version {other}"))),
+        other => Err(DbrError::UnknownVersion(other)),
     }
 }
 

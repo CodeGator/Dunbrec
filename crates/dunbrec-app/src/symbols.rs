@@ -397,522 +397,637 @@ fn clock_mark(x: f32, y: f32) -> Prim {
 
 pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
     let mut p = Vec::new();
-    let mut label = pos2(0.0, -1.3);
-    match kind {
-        ComponentKind::Ground => {
-            p.push(line(&[(0.0, 0.0), (0.0, 0.6)]));
-            p.push(line(&[(-0.8, 0.6), (0.8, 0.6)]));
-            p.push(line(&[(-0.5, 0.9), (0.5, 0.9)]));
-            p.push(line(&[(-0.2, 1.2), (0.2, 1.2)]));
-            label = pos2(1.0, 0.6);
-        }
-        ComponentKind::Junction => {
-            // A dot. The zero-length line is the lead that ends on the pin.
-            p.push(line(&[(0.0, 0.0), (0.0, 0.0)]));
-            p.push(filled(&dot_points(0.0, 0.0, 0.22)));
-            label = pos2(0.0, -0.8);
-        }
-        ComponentKind::Resistor { .. } => resistor_body(&mut p),
-        ComponentKind::Potentiometer { .. } => {
+    // Where the label goes, unless a part says otherwise.
+    let default_label = pos2(0.0, -1.3);
+    let label_anchor = match kind {
+        ComponentKind::Ground => ground(&mut p),
+        ComponentKind::Junction => junction(&mut p),
+        ComponentKind::Resistor { .. } => {
             resistor_body(&mut p);
-            p.push(line(&[(0.0, -2.0), (0.0, -0.7)]));
-            p.push(arrow_head((0.0, -2.0), (0.0, -0.5), 0.4));
-            label = pos2(0.0, 1.3);
+            default_label
         }
+        ComponentKind::Potentiometer { .. } => potentiometer(&mut p),
         ComponentKind::Capacitor { .. } => {
-            p.push(line(&[(-2.0, 0.0), (-0.25, 0.0)]));
-            p.push(line(&[(0.25, 0.0), (2.0, 0.0)]));
-            p.push(line(&[(-0.25, -0.9), (-0.25, 0.9)]));
-            p.push(line(&[(0.25, -0.9), (0.25, 0.9)]));
+            capacitor_plates(&mut p);
+            default_label
         }
-        ComponentKind::VariableCapacitor { .. } => {
-            p.push(line(&[(-2.0, 0.0), (-0.25, 0.0)]));
-            p.push(line(&[(0.25, 0.0), (2.0, 0.0)]));
-            p.push(line(&[(-0.25, -0.9), (-0.25, 0.9)]));
-            p.push(line(&[(0.25, -0.9), (0.25, 0.9)]));
-            // The arrow through it: it can be turned.
-            p.push(line(&[(-1.1, 1.1), (1.1, -1.1)]));
-            p.push(arrow_head((-1.1, 1.1), (1.2, -1.2), 0.45));
-            label = pos2(0.0, -1.6);
-        }
-        ComponentKind::Antenna { .. } => {
-            p.push(line(&[(0.0, 2.0), (0.0, -2.0)]));
-            p.push(line(&[
-                (-1.3, -2.0),
-                (0.0, -0.4),
-                (1.3, -2.0),
-                (-1.3, -2.0),
-            ]));
-            label = pos2(1.5, -1.0);
-        }
-        ComponentKind::Earphone { .. } => {
-            // The case, and the spout that goes into the ear.
-            p.push(Prim::Circle {
-                center: pos2(0.0, 0.0),
-                radius: 1.5,
-            });
-            p.push(line(&[(1.45, -0.4), (2.5, -0.4), (2.5, 0.4), (1.45, 0.4)]));
-            // The leads meet the circle where y is 1 from its middle.
-            for y in [-1.0, 1.0] {
-                p.push(line(&[(-3.0, y), (-1.12, y)]));
-            }
-            label = pos2(0.0, -2.6);
-        }
-        ComponentKind::Inductor { .. } => {
-            p.push(line(&[(-2.0, 0.0), (-1.2, 0.0)]));
-            p.push(line(&[(1.2, 0.0), (2.0, 0.0)]));
-            for i in 0..4 {
-                let cx = -0.9 + 0.6 * i as f32;
-                p.push(Prim::Line(arc(
-                    (cx, 0.0),
-                    0.3,
-                    std::f32::consts::PI,
-                    2.0 * std::f32::consts::PI,
-                )));
-            }
-            label = pos2(0.0, -0.9);
-        }
-        ComponentKind::Transformer { centre_tapped, .. } => {
-            for side in [-1.0, 1.0] {
-                winding(&mut p, side);
-                // The core.
-                p.push(line(&[(0.2 * side, -2.0), (0.2 * side, 2.0)]));
-                // The dots that mark the ends in phase.
-                p.push(filled(&dot_points(1.5 * side, -1.45, 0.2)));
-            }
-            if *centre_tapped {
-                p.push(line(&[(3.0, 0.0), (1.0, 0.0)]));
-            }
-            label = pos2(0.0, -2.9);
-        }
-        ComponentKind::VoltageSource { waveform } => {
-            source_circle(&mut p);
-            match waveform {
-                Waveform::Sine { .. } => {
-                    let wave: Vec<Pos2> = (0..=16)
-                        .map(|i| {
-                            let x = -0.7 + 1.4 * i as f32 / 16.0;
-                            pos2(x, -0.4 * (std::f32::consts::TAU * i as f32 / 16.0).sin())
-                        })
-                        .collect();
-                    p.push(Prim::Line(wave));
-                    p.push(text(0.0, -0.75, "+", 0.6));
-                }
-                Waveform::Pulse { .. } => {
-                    p.push(line(&[
-                        (-0.7, 0.3),
-                        (-0.3, 0.3),
-                        (-0.3, -0.3),
-                        (0.3, -0.3),
-                        (0.3, 0.3),
-                        (0.7, 0.3),
-                    ]));
-                    p.push(text(0.0, -0.75, "+", 0.6));
-                }
-                _ => {
-                    p.push(text(0.0, -0.5, "+", 0.9));
-                    p.push(text(0.0, 0.5, "−", 0.9));
-                }
-            }
-            label = pos2(1.5, 0.0);
-        }
-        ComponentKind::CurrentSource { .. } => {
-            source_circle(&mut p);
-            // Arrow from "in" (bottom) to "out" (top).
-            p.push(line(&[(0.0, 0.7), (0.0, -0.3)]));
-            p.push(arrow_head((0.0, 0.7), (0.0, -0.75), 0.5));
-            label = pos2(1.5, 0.0);
-        }
-        ComponentKind::Diode { .. } => {
-            p.push(line(&[(-2.0, 0.0), (-0.6, 0.0)]));
-            p.push(line(&[(0.6, 0.0), (2.0, 0.0)]));
-            p.push(filled(&[(-0.6, -0.6), (-0.6, 0.6), (0.6, 0.0)]));
-            if zener {
-                p.push(line(&[
-                    (0.35, -0.75),
-                    (0.6, -0.6),
-                    (0.6, 0.6),
-                    (0.85, 0.75),
-                ]));
-            } else {
-                p.push(line(&[(0.6, -0.6), (0.6, 0.6)]));
-            }
-            label = pos2(0.0, -1.1);
-        }
-        ComponentKind::Led { .. } => {
-            p.push(line(&[(-2.0, 0.0), (-0.8, 0.0)]));
-            p.push(line(&[(0.8, 0.0), (2.0, 0.0)]));
-            // An open triangle: the canvas fills it with the LED's colour.
-            p.push(line(&LED_BODY));
-            p.push(line(&[(0.8, -0.8), (0.8, 0.8)]));
-            for (from, to) in [((0.0, -1.1), (0.7, -1.8)), ((0.8, -0.9), (1.5, -1.6))] {
-                p.push(line(&[from, to]));
-                p.push(arrow_head(from, to, 0.45));
-            }
-            label = pos2(0.0, 1.5);
-        }
-        ComponentKind::LedBar { .. } => {
-            p.push(rect(-3.0, -10.8, 3.0, 10.0));
-            const NUMBERS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
-            for (k, number) in NUMBERS.into_iter().enumerate() {
-                let bar = bar_segment(k);
-                let y = bar.center().y;
-                p.push(line(&[(-4.0, y), (bar.left(), y)]));
-                p.push(line(&[(4.0, y), (bar.right(), y)]));
-                p.push(rect(bar.left(), bar.top(), bar.right(), bar.bottom()));
-                p.push(text(-2.35, y - 0.45, number, 0.6));
-            }
-            // Which side is which.
-            p.push(text(-2.3, -10.2, "A", 0.7));
-            p.push(text(2.3, -10.2, "K", 0.7));
-            label = pos2(0.0, 10.5);
-        }
+        ComponentKind::VariableCapacitor { .. } => variable_capacitor(&mut p),
+        ComponentKind::Antenna { .. } => antenna(&mut p),
+        ComponentKind::Earphone { .. } => earphone(&mut p),
+        ComponentKind::Inductor { .. } => inductor(&mut p),
+        ComponentKind::Transformer { centre_tapped, .. } => transformer(&mut p, *centre_tapped),
+        ComponentKind::VoltageSource { waveform } => voltage_source(&mut p, waveform),
+        ComponentKind::CurrentSource { .. } => current_source(&mut p),
+        ComponentKind::Diode { .. } => diode(&mut p, zener),
+        ComponentKind::Led { .. } => led(&mut p),
+        ComponentKind::LedBar { .. } => led_bar(&mut p),
         // The digit itself is drawn from `segment_area`.
-        ComponentKind::SevenSegment { common, .. } => {
-            p.push(rect(-5.0, -8.5, 5.0, 8.5));
-            for pin in kind.pins() {
-                let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
-                let side = x.signum();
-                p.push(line(&[(x, y), (side * 5.0, y)]));
-                p.push(text(side * 4.15, y, pin.name, 0.6));
-            }
-            p.push(text(0.0, 7.0, common_mark(*common), 0.8));
-            label = pos2(0.0, 9.0);
-        }
-        ComponentKind::FourDigit { common, .. } => {
-            p.push(rect(-16.0, -8.5, 16.0, 8.5));
-            for pin in kind.pins() {
-                let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
-                if x < -16.0 {
-                    p.push(line(&[(x, y), (-16.0, y)]));
-                    p.push(text(-15.15, y, pin.name, 0.6));
-                } else {
-                    // A digit's common pin, under it.
-                    p.push(line(&[(x, y), (x, 8.5)]));
-                    p.push(text(x, 7.7, pin.name, 0.6));
-                }
-            }
-            p.push(text(0.0, -7.0, common_mark(*common), 0.8));
-            label = pos2(16.5, 0.0);
-        }
-        ComponentKind::Bjt { polarity, .. } => {
-            p.push(Prim::Circle {
-                center: pos2(0.2, 0.0),
-                radius: 1.3,
-            });
-            p.push(line(&[(-2.0, 0.0), (-0.5, 0.0)]));
-            p.push(line(&[(-0.5, -0.8), (-0.5, 0.8)]));
-            p.push(line(&[
-                (-0.5, -0.35),
-                (0.8, -1.0),
-                (0.8, -2.0),
-                (2.0, -2.0),
-            ]));
-            p.push(line(&[(-0.5, 0.35), (0.8, 1.0), (0.8, 2.0), (2.0, 2.0)]));
-            p.push(match polarity {
-                Polarity::N => arrow_head((-0.5, 0.35), (0.8, 1.0), 0.45),
-                Polarity::P => arrow_head((0.8, 1.0), (-0.45, 0.38), 0.45),
-            });
-            label = pos2(-1.0, -1.3);
-        }
-        ComponentKind::Mosfet { polarity, .. } => {
-            p.push(line(&[(-2.0, 0.0), (-0.8, 0.0)]));
-            p.push(line(&[(-0.8, -0.8), (-0.8, 0.8)]));
-            for (a, b) in [(-0.9, -0.4), (-0.25, 0.25), (0.4, 0.9)] {
-                p.push(line(&[(-0.4, a), (-0.4, b)]));
-            }
-            p.push(line(&[
-                (-0.4, -0.65),
-                (0.8, -0.65),
-                (0.8, -2.0),
-                (2.0, -2.0),
-            ]));
-            p.push(line(&[(-0.4, 0.65), (0.8, 0.65), (0.8, 2.0), (2.0, 2.0)]));
-            p.push(line(&[(-0.4, 0.0), (0.8, 0.0), (0.8, 0.65)]));
-            p.push(match polarity {
-                Polarity::N => arrow_head((0.8, 0.0), (-0.35, 0.0), 0.45),
-                Polarity::P => arrow_head((-0.4, 0.0), (0.75, 0.0), 0.45),
-            });
-            label = pos2(-1.2, -1.3);
-        }
+        ComponentKind::SevenSegment { common, .. } => seven_segment(&mut p, kind, *common),
+        ComponentKind::FourDigit { common, .. } => four_digit(&mut p, kind, *common),
+        ComponentKind::Bjt { polarity, .. } => bjt(&mut p, *polarity),
+        ComponentKind::Mosfet { polarity, .. } => mosfet(&mut p, *polarity),
         ComponentKind::Switch {
             closed,
             momentary: false,
             ..
         } => {
             switch_pole(&mut p, 0.0, *closed);
+            default_label
         }
-        ComponentKind::Switch { closed, .. } => {
-            // Push button: a bar over the contacts, pushed down by a plunger.
-            p.push(line(&[(-2.0, 0.0), (-1.0, 0.0)]));
-            p.push(line(&[(1.0, 0.0), (2.0, 0.0)]));
-            for x in [-1.0, 1.0] {
-                p.push(Prim::Circle {
-                    center: pos2(x, 0.0),
-                    radius: 0.12,
-                });
-            }
-            let bar = if *closed { -0.25 } else { -0.8 };
-            p.push(line(&[(-1.0, bar), (1.0, bar)]));
-            p.push(line(&[(0.0, bar), (0.0, bar - 0.7)]));
-            p.push(line(&[(-0.5, bar - 0.7), (0.5, bar - 0.7)]));
-            label = pos2(0.0, -2.2);
-        }
-        ComponentKind::MultiSwitch { form, thrown, .. } => match form {
-            SwitchForm::Spdt => {
-                changeover_pole(&mut p, 0.0, -1.0, 1.0, *thrown);
-                label = pos2(0.0, -2.0);
-            }
-            SwitchForm::Dpst => {
-                let a = switch_pole(&mut p, -1.0, *thrown);
-                let b = switch_pole(&mut p, 1.0, *thrown);
-                p.push(line(&[(0.0, a), (0.0, b)]));
-                label = pos2(0.0, -2.2);
-            }
-            SwitchForm::Dpdt => {
-                let a = changeover_pole(&mut p, -2.0, -3.0, -1.0, *thrown);
-                let b = changeover_pole(&mut p, 2.0, 1.0, 3.0, *thrown);
-                p.push(line(&[(0.0, a), (0.0, b)]));
-                label = pos2(0.0, -4.0);
-            }
-        },
+        ComponentKind::Switch { closed, .. } => push_button(&mut p, *closed),
+        ComponentKind::MultiSwitch { form, thrown, .. } => multi_switch(&mut p, *form, *thrown),
         ComponentKind::Relay { form, .. } => return relay(*form, false),
-        ComponentKind::Gate { op, .. } => {
-            gate_symbol(&mut p, *op);
-            label = pos2(0.0, -2.2);
-        }
-        ComponentKind::Inverter { .. } => {
-            p.push(line(&[(-1.5, -1.2), (1.2, 0.0), (-1.5, 1.2), (-1.5, -1.2)]));
-            p.push(bubble(1.7));
-            p.push(line(&[(-3.0, 0.0), (-1.5, 0.0)]));
-            p.push(line(&[(1.7, 0.0), (3.0, 0.0)]));
-            label = pos2(0.0, -1.8);
-        }
-        ComponentKind::DFlipFlop { .. } => {
-            p.push(rect(-2.0, -2.5, 2.0, 2.5));
-            p.push(line(&[(-3.0, -1.0), (-2.0, -1.0)]));
-            p.push(line(&[(-3.0, 1.0), (-2.0, 1.0)]));
-            p.push(line(&[(2.0, -1.0), (3.0, -1.0)]));
-            p.push(line(&[(2.0, 1.0), (3.0, 1.0)]));
-            p.push(clock_mark(-2.0, 1.0));
-            p.push(text(-1.4, -1.0, "D", 0.7));
-            p.push(text(1.3, -1.0, "Q", 0.7));
-            p.push(text(1.3, 1.0, "Q̅", 0.7));
-            label = pos2(0.0, -3.1);
-        }
-        ComponentKind::Counter4 { .. } => {
-            p.push(rect(-2.0, -4.0, 2.0, 4.0));
-            p.push(line(&[(-3.0, 0.0), (-2.0, 0.0)]));
-            p.push(clock_mark(-2.0, 0.0));
-            for (y, name) in [(-3.0, "Q0"), (-1.0, "Q1"), (1.0, "Q2"), (3.0, "Q3")] {
-                p.push(line(&[(2.0, y), (3.0, y)]));
-                p.push(text(1.2, y, name, 0.6));
-            }
-            p.push(text(-0.6, -3.2, "CTR", 0.6));
-            label = pos2(0.0, -4.6);
-        }
-        ComponentKind::Clock { .. } => {
-            p.push(rect(-1.5, -1.0, 1.5, 1.0));
-            p.push(line(&[
-                (-1.1, 0.5),
-                (-0.55, 0.5),
-                (-0.55, -0.5),
-                (0.0, -0.5),
-                (0.0, 0.5),
-                (0.55, 0.5),
-                (0.55, -0.5),
-                (1.1, -0.5),
-            ]));
-            p.push(line(&[(1.5, 0.0), (3.0, 0.0)]));
-            label = pos2(0.0, -1.6);
-        }
-        ComponentKind::LogicSwitch { high } => {
-            p.push(rect(-1.5, -1.0, 1.5, 1.0));
-            p.push(text(0.0, 0.0, if *high { "1" } else { "0" }, 1.4));
-            p.push(line(&[(1.5, 0.0), (3.0, 0.0)]));
-            label = pos2(0.0, -1.6);
-        }
-        ComponentKind::LogicLed => {
-            p.push(line(&[(-3.0, 0.0), (-1.0, 0.0)]));
-            p.push(Prim::Circle {
-                center: pos2(0.0, 0.0),
-                radius: 1.0,
-            });
-            for (dx, dy) in [(0.9, -0.9), (1.3, -0.4)] {
-                p.push(line(&[(dx, dy - 0.3), (dx + 0.5, dy - 0.8)]));
-            }
-            label = pos2(0.0, 1.6);
-        }
-        ComponentKind::Mcu { .. } => {
-            p.push(rect(-4.0, -10.0, 4.0, 10.0));
-            // Pin-1 notch.
-            p.push(Prim::Line(arc(
-                (0.0, -10.0),
-                0.6,
-                0.0,
-                std::f32::consts::PI,
-            )));
-            for pin in kind.pins() {
-                let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
-                let (edge, tx) = if x < 0.0 { (-4.0, -3.0) } else { (4.0, 3.0) };
-                p.push(line(&[(x, y), (edge, y)]));
-                p.push(text(tx, y, pin.name, 0.6));
-            }
-            p.push(text(0.0, -0.5, "ATmega", 0.6));
-            p.push(text(0.0, 0.5, "328P", 0.6));
-            label = pos2(0.0, -10.9);
-        }
-        ComponentKind::OpAmp { .. } => {
-            // Triangle pointing right; inverting input on top.
-            p.push(line(&[(-2.0, -2.5), (2.0, 0.0), (-2.0, 2.5), (-2.0, -2.5)]));
-            p.push(line(&[(-3.0, -1.0), (-2.0, -1.0)]));
-            p.push(line(&[(-3.0, 1.0), (-2.0, 1.0)]));
-            p.push(line(&[(2.0, 0.0), (3.0, 0.0)]));
-            // Supply leads meet the slanted edges (y = ±1.25 at x = 0).
-            p.push(line(&[(0.0, -3.0), (0.0, -1.25)]));
-            p.push(line(&[(0.0, 3.0), (0.0, 1.25)]));
-            p.push(text(-1.45, -1.0, "−", 0.8));
-            p.push(text(-1.45, 1.0, "+", 0.8));
-            p.push(text(0.45, -2.2, "V+", 0.5));
-            p.push(text(0.45, 2.2, "V−", 0.5));
-            label = pos2(2.1, -2.3);
-        }
-        ComponentKind::Microphone { .. } => {
-            // The capsule, and the flat diaphragm on the side it hears from.
-            p.push(Prim::Circle {
-                center: pos2(0.0, 0.0),
-                radius: 1.5,
-            });
-            p.push(line(&[(-1.5, -1.6), (-1.5, 1.6)]));
-            // The leads meet the circle where y is 1 from its middle.
-            for y in [-1.0, 1.0] {
-                p.push(line(&[(1.12, y), (3.0, y)]));
-            }
-            p.push(text(2.4, -1.8, "+", 0.7));
-            p.push(text(2.4, 1.8, "−", 0.7));
-            label = pos2(0.0, -3.2);
-        }
-        ComponentKind::Speaker { .. } => {
-            // The magnet and coil as a box, and the cone opening to the right.
-            p.push(rect(-1.5, -1.5, -0.2, 1.5));
-            p.push(line(&[(-0.2, -1.5), (1.4, -3.0), (1.4, 3.0), (-0.2, 1.5)]));
-            for (y, sign) in [(-1.0, "+"), (1.0, "−")] {
-                p.push(line(&[(-3.0, y), (-1.5, y)]));
-                p.push(text(-2.4, y + y * 0.8, sign, 0.7));
-            }
-            label = pos2(0.0, -4.0);
-        }
-        ComponentKind::Lm7805 | ComponentKind::Lm317 => {
-            // A box: input left, output right, the reference pin below.
-            p.push(rect(-3.5, -2.0, 3.5, 2.0));
-            for pin in kind.pins() {
-                let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
-                let (edge, name_at) = if x < 0.0 {
-                    ((-3.5, y), (-2.5, y))
-                } else if x > 0.0 {
-                    ((3.5, y), (2.4, y))
-                } else {
-                    ((x, 2.0), (x, 1.4))
-                };
-                p.push(line(&[(x, y), edge]));
-                p.push(text(name_at.0, name_at.1, pin.name, 0.6));
-            }
-            let name = match kind {
-                ComponentKind::Lm7805 => "7805",
-                _ => "317",
-            };
-            p.push(text(0.0, -0.6, name, 0.9));
-            label = pos2(0.0, -3.0);
-        }
-        ComponentKind::Lm386 => {
-            // A larger triangle: inputs left, the supply and gain pins above,
-            // ground and bypass below.
-            p.push(line(&[(-3.0, -4.0), (3.0, 0.0), (-3.0, 4.0), (-3.0, -4.0)]));
-            p.push(line(&[(3.0, 0.0), (5.0, 0.0)]));
-            for pin in kind.pins() {
-                let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
-                // How far the slanted edges are from the middle at this x.
-                let edge = 4.0 * (3.0 - x) / 6.0;
-                if x <= -5.0 {
-                    p.push(line(&[(x, y), (-3.0, y)]));
-                } else if y != 0.0 {
-                    p.push(line(&[(x, y), (x, edge * y.signum())]));
-                    let name = match pin.name {
-                        "G1" => "1",
-                        "G8" => "8",
-                        other => other,
-                    };
-                    p.push(text(x + 0.7, y * 0.85, name, 0.5));
-                }
-            }
-            p.push(text(-2.4, -2.0, "−", 0.8));
-            p.push(text(-2.4, 2.0, "+", 0.8));
-            p.push(text(-1.0, 0.0, "386", 0.8));
-            label = pos2(3.6, -3.0);
-        }
-        ComponentKind::Timer555 => {
-            p.push(rect(-3.0, -4.0, 3.0, 4.0));
-            for pin in kind.pins() {
-                let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
-                // Lead from the pin to the box edge, name just inside.
-                let (edge, name_at) = if x <= -5.0 {
-                    ((-3.0, y), (-2.0, y))
-                } else if x >= 5.0 {
-                    ((3.0, y), (2.15, y))
-                } else if y < 0.0 {
-                    ((x, -4.0), (x, -3.45))
-                } else {
-                    ((x, 4.0), (x, 3.45))
-                };
-                p.push(line(&[(x, y), edge]));
-                p.push(text(name_at.0, name_at.1, pin.name, 0.5));
-            }
-            p.push(text(0.2, 0.0, "555", 0.9));
-            label = pos2(2.6, -5.0);
-        }
-        ComponentKind::Cd4066 { .. } => {
-            p.push(rect(-3.0, -7.0, 3.0, 7.0));
-            for pin in kind.pins() {
-                let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
-                let left = x < 0.0;
-                p.push(line(&[(x, y), (if left { -3.0 } else { 3.0 }, y)]));
-                p.push(text(if left { -2.0 } else { 2.0 }, y, pin.name, 0.5));
-            }
-            p.push(text(0.0, 0.0, "4066", 0.9));
-            label = pos2(0.0, -8.0);
-        }
+        ComponentKind::Gate { op, .. } => gate(&mut p, *op),
+        ComponentKind::Inverter { .. } => inverter(&mut p),
+        ComponentKind::DFlipFlop { .. } => d_flip_flop(&mut p),
+        ComponentKind::Counter4 { .. } => counter(&mut p),
+        ComponentKind::Clock { .. } => clock(&mut p),
+        ComponentKind::LogicSwitch { high } => logic_switch(&mut p, *high),
+        ComponentKind::LogicLed => logic_led(&mut p),
+        ComponentKind::Mcu { .. } => microcontroller(&mut p, kind),
+        ComponentKind::OpAmp { .. } => op_amp(&mut p),
+        ComponentKind::Microphone { .. } => microphone(&mut p),
+        ComponentKind::Speaker { .. } => speaker(&mut p),
+        ComponentKind::Lm7805 | ComponentKind::Lm317 => regulator(&mut p, kind),
+        ComponentKind::Lm386 => lm386(&mut p, kind),
+        ComponentKind::Timer555 => timer_555(&mut p, kind),
+        ComponentKind::Cd4066 { .. } => cd4066(&mut p, kind),
         ComponentKind::Vcvs { .. }
         | ComponentKind::Vccs { .. }
         | ComponentKind::Ccvs { .. }
-        | ComponentKind::Cccs { .. } => {
-            let letter = match kind {
-                ComponentKind::Vcvs { .. } => "E",
-                ComponentKind::Vccs { .. } => "G",
-                ComponentKind::Ccvs { .. } => "H",
-                _ => "F",
-            };
-            p.push(line(&[
-                (2.0, -1.0),
-                (2.9, 0.0),
-                (2.0, 1.0),
-                (1.1, 0.0),
-                (2.0, -1.0),
-            ]));
-            p.push(line(&[(2.0, -2.0), (2.0, -1.0)]));
-            p.push(line(&[(2.0, 1.0), (2.0, 2.0)]));
-            p.push(text(2.0, 0.0, letter, 0.7));
-            p.push(line(&[(-2.0, -2.0), (-1.0, -2.0)]));
-            p.push(line(&[(-2.0, 2.0), (-1.0, 2.0)]));
-            p.push(text(-0.7, -2.0, "+", 0.6));
-            p.push(text(-0.7, 2.0, "−", 0.6));
-            p.push(text(2.45, -1.5, "+", 0.6));
-            label = pos2(0.2, 0.0);
-        }
-    }
+        | ComponentKind::Cccs { .. } => controlled_source(&mut p, kind),
+    };
     Symbol {
         prims: p,
-        label_anchor: label,
+        label_anchor,
     }
+}
+
+/// Ground.
+fn ground(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(0.0, 0.0), (0.0, 0.6)]));
+    p.push(line(&[(-0.8, 0.6), (0.8, 0.6)]));
+    p.push(line(&[(-0.5, 0.9), (0.5, 0.9)]));
+    p.push(line(&[(-0.2, 1.2), (0.2, 1.2)]));
+    pos2(1.0, 0.6)
+}
+
+/// A junction of wires.
+fn junction(p: &mut Vec<Prim>) -> Pos2 {
+    // A dot. The zero-length line is the lead that ends on the pin.
+    p.push(line(&[(0.0, 0.0), (0.0, 0.0)]));
+    p.push(filled(&dot_points(0.0, 0.0, 0.22)));
+    pos2(0.0, -0.8)
+}
+
+/// A potentiometer.
+fn potentiometer(p: &mut Vec<Prim>) -> Pos2 {
+    resistor_body(p);
+    p.push(line(&[(0.0, -2.0), (0.0, -0.7)]));
+    p.push(arrow_head((0.0, -2.0), (0.0, -0.5), 0.4));
+    pos2(0.0, 1.3)
+}
+
+/// The leads and plates of a capacitor.
+fn capacitor_plates(p: &mut Vec<Prim>) {
+    p.push(line(&[(-2.0, 0.0), (-0.25, 0.0)]));
+    p.push(line(&[(0.25, 0.0), (2.0, 0.0)]));
+    p.push(line(&[(-0.25, -0.9), (-0.25, 0.9)]));
+    p.push(line(&[(0.25, -0.9), (0.25, 0.9)]));
+}
+
+/// A variable capacitor.
+fn variable_capacitor(p: &mut Vec<Prim>) -> Pos2 {
+    capacitor_plates(p);
+    // The arrow through it: it can be turned.
+    p.push(line(&[(-1.1, 1.1), (1.1, -1.1)]));
+    p.push(arrow_head((-1.1, 1.1), (1.2, -1.2), 0.45));
+    pos2(0.0, -1.6)
+}
+
+/// An aerial.
+fn antenna(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(0.0, 2.0), (0.0, -2.0)]));
+    p.push(line(&[
+        (-1.3, -2.0),
+        (0.0, -0.4),
+        (1.3, -2.0),
+        (-1.3, -2.0),
+    ]));
+    pos2(1.5, -1.0)
+}
+
+/// A crystal earphone.
+fn earphone(p: &mut Vec<Prim>) -> Pos2 {
+    // The case, and the spout that goes into the ear.
+    p.push(Prim::Circle {
+        center: pos2(0.0, 0.0),
+        radius: 1.5,
+    });
+    p.push(line(&[(1.45, -0.4), (2.5, -0.4), (2.5, 0.4), (1.45, 0.4)]));
+    // The leads meet the circle where y is 1 from its middle.
+    for y in [-1.0, 1.0] {
+        p.push(line(&[(-3.0, y), (-1.12, y)]));
+    }
+    pos2(0.0, -2.6)
+}
+
+/// A coil.
+fn inductor(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-1.2, 0.0)]));
+    p.push(line(&[(1.2, 0.0), (2.0, 0.0)]));
+    for i in 0..4 {
+        let cx = -0.9 + 0.6 * i as f32;
+        p.push(Prim::Line(arc(
+            (cx, 0.0),
+            0.3,
+            std::f32::consts::PI,
+            2.0 * std::f32::consts::PI,
+        )));
+    }
+    pos2(0.0, -0.9)
+}
+
+/// A transformer.
+fn transformer(p: &mut Vec<Prim>, centre_tapped: bool) -> Pos2 {
+    for side in [-1.0, 1.0] {
+        winding(p, side);
+        // The core.
+        p.push(line(&[(0.2 * side, -2.0), (0.2 * side, 2.0)]));
+        // The dots that mark the ends in phase.
+        p.push(filled(&dot_points(1.5 * side, -1.45, 0.2)));
+    }
+    if centre_tapped {
+        p.push(line(&[(3.0, 0.0), (1.0, 0.0)]));
+    }
+    pos2(0.0, -2.9)
+}
+
+/// A voltage source, marked with the shape of its voltage.
+fn voltage_source(p: &mut Vec<Prim>, waveform: &Waveform) -> Pos2 {
+    source_circle(p);
+    match waveform {
+        Waveform::Sine { .. } => {
+            let wave: Vec<Pos2> = (0..=16)
+                .map(|i| {
+                    let x = -0.7 + 1.4 * i as f32 / 16.0;
+                    pos2(x, -0.4 * (std::f32::consts::TAU * i as f32 / 16.0).sin())
+                })
+                .collect();
+            p.push(Prim::Line(wave));
+            p.push(text(0.0, -0.75, "+", 0.6));
+        }
+        Waveform::Pulse { .. } => {
+            p.push(line(&[
+                (-0.7, 0.3),
+                (-0.3, 0.3),
+                (-0.3, -0.3),
+                (0.3, -0.3),
+                (0.3, 0.3),
+                (0.7, 0.3),
+            ]));
+            p.push(text(0.0, -0.75, "+", 0.6));
+        }
+        _ => {
+            p.push(text(0.0, -0.5, "+", 0.9));
+            p.push(text(0.0, 0.5, "−", 0.9));
+        }
+    }
+    pos2(1.5, 0.0)
+}
+
+/// A current source.
+fn current_source(p: &mut Vec<Prim>) -> Pos2 {
+    source_circle(p);
+    // Arrow from "in" (bottom) to "out" (top).
+    p.push(line(&[(0.0, 0.7), (0.0, -0.3)]));
+    p.push(arrow_head((0.0, 0.7), (0.0, -0.75), 0.5));
+    pos2(1.5, 0.0)
+}
+
+/// A diode or zener diode.
+fn diode(p: &mut Vec<Prim>, zener: bool) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-0.6, 0.0)]));
+    p.push(line(&[(0.6, 0.0), (2.0, 0.0)]));
+    p.push(filled(&[(-0.6, -0.6), (-0.6, 0.6), (0.6, 0.0)]));
+    if zener {
+        p.push(line(&[
+            (0.35, -0.75),
+            (0.6, -0.6),
+            (0.6, 0.6),
+            (0.85, 0.75),
+        ]));
+    } else {
+        p.push(line(&[(0.6, -0.6), (0.6, 0.6)]));
+    }
+    pos2(0.0, -1.1)
+}
+
+/// An LED.
+fn led(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-0.8, 0.0)]));
+    p.push(line(&[(0.8, 0.0), (2.0, 0.0)]));
+    // An open triangle: the canvas fills it with the LED's colour.
+    p.push(line(&LED_BODY));
+    p.push(line(&[(0.8, -0.8), (0.8, 0.8)]));
+    for (from, to) in [((0.0, -1.1), (0.7, -1.8)), ((0.8, -0.9), (1.5, -1.6))] {
+        p.push(line(&[from, to]));
+        p.push(arrow_head(from, to, 0.45));
+    }
+    pos2(0.0, 1.5)
+}
+
+/// A bar of ten LEDs.
+fn led_bar(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(rect(-3.0, -10.8, 3.0, 10.0));
+    const NUMBERS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+    for (k, number) in NUMBERS.into_iter().enumerate() {
+        let bar = bar_segment(k);
+        let y = bar.center().y;
+        p.push(line(&[(-4.0, y), (bar.left(), y)]));
+        p.push(line(&[(4.0, y), (bar.right(), y)]));
+        p.push(rect(bar.left(), bar.top(), bar.right(), bar.bottom()));
+        p.push(text(-2.35, y - 0.45, number, 0.6));
+    }
+    // Which side is which.
+    p.push(text(-2.3, -10.2, "A", 0.7));
+    p.push(text(2.3, -10.2, "K", 0.7));
+    pos2(0.0, 10.5)
+}
+
+/// A 7-segment display.
+fn seven_segment(p: &mut Vec<Prim>, kind: &ComponentKind, common: CommonPin) -> Pos2 {
+    p.push(rect(-5.0, -8.5, 5.0, 8.5));
+    for pin in kind.pins() {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        let side = x.signum();
+        p.push(line(&[(x, y), (side * 5.0, y)]));
+        p.push(text(side * 4.15, y, pin.name, 0.6));
+    }
+    p.push(text(0.0, 7.0, common_mark(common), 0.8));
+    pos2(0.0, 9.0)
+}
+
+/// A 4-digit display.
+fn four_digit(p: &mut Vec<Prim>, kind: &ComponentKind, common: CommonPin) -> Pos2 {
+    p.push(rect(-16.0, -8.5, 16.0, 8.5));
+    for pin in kind.pins() {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        if x < -16.0 {
+            p.push(line(&[(x, y), (-16.0, y)]));
+            p.push(text(-15.15, y, pin.name, 0.6));
+        } else {
+            // A digit's common pin, under it.
+            p.push(line(&[(x, y), (x, 8.5)]));
+            p.push(text(x, 7.7, pin.name, 0.6));
+        }
+    }
+    p.push(text(0.0, -7.0, common_mark(common), 0.8));
+    pos2(16.5, 0.0)
+}
+
+/// A bipolar transistor.
+fn bjt(p: &mut Vec<Prim>, polarity: Polarity) -> Pos2 {
+    p.push(Prim::Circle {
+        center: pos2(0.2, 0.0),
+        radius: 1.3,
+    });
+    p.push(line(&[(-2.0, 0.0), (-0.5, 0.0)]));
+    p.push(line(&[(-0.5, -0.8), (-0.5, 0.8)]));
+    p.push(line(&[
+        (-0.5, -0.35),
+        (0.8, -1.0),
+        (0.8, -2.0),
+        (2.0, -2.0),
+    ]));
+    p.push(line(&[(-0.5, 0.35), (0.8, 1.0), (0.8, 2.0), (2.0, 2.0)]));
+    p.push(match polarity {
+        Polarity::N => arrow_head((-0.5, 0.35), (0.8, 1.0), 0.45),
+        Polarity::P => arrow_head((0.8, 1.0), (-0.45, 0.38), 0.45),
+    });
+    pos2(-1.0, -1.3)
+}
+
+/// A MOSFET.
+fn mosfet(p: &mut Vec<Prim>, polarity: Polarity) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-0.8, 0.0)]));
+    p.push(line(&[(-0.8, -0.8), (-0.8, 0.8)]));
+    for (a, b) in [(-0.9, -0.4), (-0.25, 0.25), (0.4, 0.9)] {
+        p.push(line(&[(-0.4, a), (-0.4, b)]));
+    }
+    p.push(line(&[
+        (-0.4, -0.65),
+        (0.8, -0.65),
+        (0.8, -2.0),
+        (2.0, -2.0),
+    ]));
+    p.push(line(&[(-0.4, 0.65), (0.8, 0.65), (0.8, 2.0), (2.0, 2.0)]));
+    p.push(line(&[(-0.4, 0.0), (0.8, 0.0), (0.8, 0.65)]));
+    p.push(match polarity {
+        Polarity::N => arrow_head((0.8, 0.0), (-0.35, 0.0), 0.45),
+        Polarity::P => arrow_head((-0.4, 0.0), (0.75, 0.0), 0.45),
+    });
+    pos2(-1.2, -1.3)
+}
+
+/// A push button.
+fn push_button(p: &mut Vec<Prim>, closed: bool) -> Pos2 {
+    // Push button: a bar over the contacts, pushed down by a plunger.
+    p.push(line(&[(-2.0, 0.0), (-1.0, 0.0)]));
+    p.push(line(&[(1.0, 0.0), (2.0, 0.0)]));
+    for x in [-1.0, 1.0] {
+        p.push(Prim::Circle {
+            center: pos2(x, 0.0),
+            radius: 0.12,
+        });
+    }
+    let bar = if closed { -0.25 } else { -0.8 };
+    p.push(line(&[(-1.0, bar), (1.0, bar)]));
+    p.push(line(&[(0.0, bar), (0.0, bar - 0.7)]));
+    p.push(line(&[(-0.5, bar - 0.7), (0.5, bar - 0.7)]));
+    pos2(0.0, -2.2)
+}
+
+/// A switch with more than one contact.
+fn multi_switch(p: &mut Vec<Prim>, form: SwitchForm, thrown: bool) -> Pos2 {
+    match form {
+        SwitchForm::Spdt => {
+            changeover_pole(p, 0.0, -1.0, 1.0, thrown);
+            pos2(0.0, -2.0)
+        }
+        SwitchForm::Dpst => {
+            let a = switch_pole(p, -1.0, thrown);
+            let b = switch_pole(p, 1.0, thrown);
+            p.push(line(&[(0.0, a), (0.0, b)]));
+            pos2(0.0, -2.2)
+        }
+        SwitchForm::Dpdt => {
+            let a = changeover_pole(p, -2.0, -3.0, -1.0, thrown);
+            let b = changeover_pole(p, 2.0, 1.0, 3.0, thrown);
+            p.push(line(&[(0.0, a), (0.0, b)]));
+            pos2(0.0, -4.0)
+        }
+    }
+}
+
+/// A logic gate.
+fn gate(p: &mut Vec<Prim>, op: GateOp) -> Pos2 {
+    gate_symbol(p, op);
+    pos2(0.0, -2.2)
+}
+
+/// An inverter.
+fn inverter(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-1.5, -1.2), (1.2, 0.0), (-1.5, 1.2), (-1.5, -1.2)]));
+    p.push(bubble(1.7));
+    p.push(line(&[(-3.0, 0.0), (-1.5, 0.0)]));
+    p.push(line(&[(1.7, 0.0), (3.0, 0.0)]));
+    pos2(0.0, -1.8)
+}
+
+/// A D flip-flop.
+fn d_flip_flop(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(rect(-2.0, -2.5, 2.0, 2.5));
+    p.push(line(&[(-3.0, -1.0), (-2.0, -1.0)]));
+    p.push(line(&[(-3.0, 1.0), (-2.0, 1.0)]));
+    p.push(line(&[(2.0, -1.0), (3.0, -1.0)]));
+    p.push(line(&[(2.0, 1.0), (3.0, 1.0)]));
+    p.push(clock_mark(-2.0, 1.0));
+    p.push(text(-1.4, -1.0, "D", 0.7));
+    p.push(text(1.3, -1.0, "Q", 0.7));
+    p.push(text(1.3, 1.0, "Q̅", 0.7));
+    pos2(0.0, -3.1)
+}
+
+/// A 4-bit counter.
+fn counter(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(rect(-2.0, -4.0, 2.0, 4.0));
+    p.push(line(&[(-3.0, 0.0), (-2.0, 0.0)]));
+    p.push(clock_mark(-2.0, 0.0));
+    for (y, name) in [(-3.0, "Q0"), (-1.0, "Q1"), (1.0, "Q2"), (3.0, "Q3")] {
+        p.push(line(&[(2.0, y), (3.0, y)]));
+        p.push(text(1.2, y, name, 0.6));
+    }
+    p.push(text(-0.6, -3.2, "CTR", 0.6));
+    pos2(0.0, -4.6)
+}
+
+/// A logic clock.
+fn clock(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(rect(-1.5, -1.0, 1.5, 1.0));
+    p.push(line(&[
+        (-1.1, 0.5),
+        (-0.55, 0.5),
+        (-0.55, -0.5),
+        (0.0, -0.5),
+        (0.0, 0.5),
+        (0.55, 0.5),
+        (0.55, -0.5),
+        (1.1, -0.5),
+    ]));
+    p.push(line(&[(1.5, 0.0), (3.0, 0.0)]));
+    pos2(0.0, -1.6)
+}
+
+/// A logic switch.
+fn logic_switch(p: &mut Vec<Prim>, high: bool) -> Pos2 {
+    p.push(rect(-1.5, -1.0, 1.5, 1.0));
+    p.push(text(0.0, 0.0, if high { "1" } else { "0" }, 1.4));
+    p.push(line(&[(1.5, 0.0), (3.0, 0.0)]));
+    pos2(0.0, -1.6)
+}
+
+/// A logic LED.
+fn logic_led(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-3.0, 0.0), (-1.0, 0.0)]));
+    p.push(Prim::Circle {
+        center: pos2(0.0, 0.0),
+        radius: 1.0,
+    });
+    for (dx, dy) in [(0.9, -0.9), (1.3, -0.4)] {
+        p.push(line(&[(dx, dy - 0.3), (dx + 0.5, dy - 0.8)]));
+    }
+    pos2(0.0, 1.6)
+}
+
+/// The ATmega328P.
+fn microcontroller(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
+    p.push(rect(-4.0, -10.0, 4.0, 10.0));
+    // Pin-1 notch.
+    p.push(Prim::Line(arc(
+        (0.0, -10.0),
+        0.6,
+        0.0,
+        std::f32::consts::PI,
+    )));
+    for pin in kind.pins() {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        let (edge, tx) = if x < 0.0 { (-4.0, -3.0) } else { (4.0, 3.0) };
+        p.push(line(&[(x, y), (edge, y)]));
+        p.push(text(tx, y, pin.name, 0.6));
+    }
+    p.push(text(0.0, -0.5, "ATmega", 0.6));
+    p.push(text(0.0, 0.5, "328P", 0.6));
+    pos2(0.0, -10.9)
+}
+
+/// An op-amp.
+fn op_amp(p: &mut Vec<Prim>) -> Pos2 {
+    // Triangle pointing right; inverting input on top.
+    p.push(line(&[(-2.0, -2.5), (2.0, 0.0), (-2.0, 2.5), (-2.0, -2.5)]));
+    p.push(line(&[(-3.0, -1.0), (-2.0, -1.0)]));
+    p.push(line(&[(-3.0, 1.0), (-2.0, 1.0)]));
+    p.push(line(&[(2.0, 0.0), (3.0, 0.0)]));
+    // Supply leads meet the slanted edges (y = ±1.25 at x = 0).
+    p.push(line(&[(0.0, -3.0), (0.0, -1.25)]));
+    p.push(line(&[(0.0, 3.0), (0.0, 1.25)]));
+    p.push(text(-1.45, -1.0, "−", 0.8));
+    p.push(text(-1.45, 1.0, "+", 0.8));
+    p.push(text(0.45, -2.2, "V+", 0.5));
+    p.push(text(0.45, 2.2, "V−", 0.5));
+    pos2(2.1, -2.3)
+}
+
+/// An electret microphone.
+fn microphone(p: &mut Vec<Prim>) -> Pos2 {
+    // The capsule, and the flat diaphragm on the side it hears from.
+    p.push(Prim::Circle {
+        center: pos2(0.0, 0.0),
+        radius: 1.5,
+    });
+    p.push(line(&[(-1.5, -1.6), (-1.5, 1.6)]));
+    // The leads meet the circle where y is 1 from its middle.
+    for y in [-1.0, 1.0] {
+        p.push(line(&[(1.12, y), (3.0, y)]));
+    }
+    p.push(text(2.4, -1.8, "+", 0.7));
+    p.push(text(2.4, 1.8, "−", 0.7));
+    pos2(0.0, -3.2)
+}
+
+/// A loudspeaker.
+fn speaker(p: &mut Vec<Prim>) -> Pos2 {
+    // The magnet and coil as a box, and the cone opening to the right.
+    p.push(rect(-1.5, -1.5, -0.2, 1.5));
+    p.push(line(&[(-0.2, -1.5), (1.4, -3.0), (1.4, 3.0), (-0.2, 1.5)]));
+    for (y, sign) in [(-1.0, "+"), (1.0, "−")] {
+        p.push(line(&[(-3.0, y), (-1.5, y)]));
+        p.push(text(-2.4, y + y * 0.8, sign, 0.7));
+    }
+    pos2(0.0, -4.0)
+}
+
+/// A voltage regulator.
+fn regulator(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
+    // A box: input left, output right, the reference pin below.
+    p.push(rect(-3.5, -2.0, 3.5, 2.0));
+    for pin in kind.pins() {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        let (edge, name_at) = if x < 0.0 {
+            ((-3.5, y), (-2.5, y))
+        } else if x > 0.0 {
+            ((3.5, y), (2.4, y))
+        } else {
+            ((x, 2.0), (x, 1.4))
+        };
+        p.push(line(&[(x, y), edge]));
+        p.push(text(name_at.0, name_at.1, pin.name, 0.6));
+    }
+    let name = match kind {
+        ComponentKind::Lm7805 => "7805",
+        _ => "317",
+    };
+    p.push(text(0.0, -0.6, name, 0.9));
+    pos2(0.0, -3.0)
+}
+
+/// The LM386 amplifier.
+fn lm386(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
+    // A larger triangle: inputs left, the supply and gain pins above,
+    // ground and bypass below.
+    p.push(line(&[(-3.0, -4.0), (3.0, 0.0), (-3.0, 4.0), (-3.0, -4.0)]));
+    p.push(line(&[(3.0, 0.0), (5.0, 0.0)]));
+    for pin in kind.pins() {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        // How far the slanted edges are from the middle at this x.
+        let edge = 4.0 * (3.0 - x) / 6.0;
+        if x <= -5.0 {
+            p.push(line(&[(x, y), (-3.0, y)]));
+        } else if y != 0.0 {
+            p.push(line(&[(x, y), (x, edge * y.signum())]));
+            let name = match pin.name {
+                "G1" => "1",
+                "G8" => "8",
+                other => other,
+            };
+            p.push(text(x + 0.7, y * 0.85, name, 0.5));
+        }
+    }
+    p.push(text(-2.4, -2.0, "−", 0.8));
+    p.push(text(-2.4, 2.0, "+", 0.8));
+    p.push(text(-1.0, 0.0, "386", 0.8));
+    pos2(3.6, -3.0)
+}
+
+/// The 555 timer.
+fn timer_555(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
+    p.push(rect(-3.0, -4.0, 3.0, 4.0));
+    for pin in kind.pins() {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        // Lead from the pin to the box edge, name just inside.
+        let (edge, name_at) = if x <= -5.0 {
+            ((-3.0, y), (-2.0, y))
+        } else if x >= 5.0 {
+            ((3.0, y), (2.15, y))
+        } else if y < 0.0 {
+            ((x, -4.0), (x, -3.45))
+        } else {
+            ((x, 4.0), (x, 3.45))
+        };
+        p.push(line(&[(x, y), edge]));
+        p.push(text(name_at.0, name_at.1, pin.name, 0.5));
+    }
+    p.push(text(0.2, 0.0, "555", 0.9));
+    pos2(2.6, -5.0)
+}
+
+/// The CD4066.
+fn cd4066(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
+    p.push(rect(-3.0, -7.0, 3.0, 7.0));
+    for pin in kind.pins() {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        let left = x < 0.0;
+        p.push(line(&[(x, y), (if left { -3.0 } else { 3.0 }, y)]));
+        p.push(text(if left { -2.0 } else { 2.0 }, y, pin.name, 0.5));
+    }
+    p.push(text(0.0, 0.0, "4066", 0.9));
+    pos2(0.0, -8.0)
+}
+
+/// A controlled source, marked with its SPICE letter.
+fn controlled_source(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
+    let letter = match kind {
+        ComponentKind::Vcvs { .. } => "E",
+        ComponentKind::Vccs { .. } => "G",
+        ComponentKind::Ccvs { .. } => "H",
+        _ => "F",
+    };
+    p.push(line(&[
+        (2.0, -1.0),
+        (2.9, 0.0),
+        (2.0, 1.0),
+        (1.1, 0.0),
+        (2.0, -1.0),
+    ]));
+    p.push(line(&[(2.0, -2.0), (2.0, -1.0)]));
+    p.push(line(&[(2.0, 1.0), (2.0, 2.0)]));
+    p.push(text(2.0, 0.0, letter, 0.7));
+    p.push(line(&[(-2.0, -2.0), (-1.0, -2.0)]));
+    p.push(line(&[(-2.0, 2.0), (-1.0, 2.0)]));
+    p.push(text(-0.7, -2.0, "+", 0.6));
+    p.push(text(-0.7, 2.0, "−", 0.6));
+    p.push(text(2.45, -1.5, "+", 0.6));
+    pos2(0.2, 0.0)
 }
 
 /// Apply a component's mirror, rotation and position to a local point.

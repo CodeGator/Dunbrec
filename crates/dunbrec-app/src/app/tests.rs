@@ -208,8 +208,12 @@ fn choosing_a_demo_adds_a_file_to_the_project_and_it_runs_in_real_time() {
     // On "Auto" it runs as a board would: the light changes every half
     // second of real time (later, on a busy machine).
     rig.click(" Run");
-    assert!(rig.app.live.is_some(), "{:?}", rig.app.live_error);
-    assert_eq!(rig.app.live_speed, 1.0);
+    assert!(
+        rig.app.simulation.run().is_some(),
+        "{:?}",
+        rig.app.simulation.error()
+    );
+    assert_eq!(rig.app.simulation.run().unwrap().speed, 1.0);
     let mut states = Vec::new();
     let started = std::time::Instant::now();
     // Far sooner than the 12 s a change would take at four scope screens
@@ -226,10 +230,10 @@ fn choosing_a_demo_adds_a_file_to_the_project_and_it_runs_in_real_time() {
     // Opening the oscilloscope slows it, and closing it speeds it up.
     rig.app.bench.show_scope = true;
     rig.settle();
-    assert!(rig.app.live_speed < 0.1);
+    assert!(rig.app.simulation.run().unwrap().speed < 0.1);
     rig.app.bench.show_scope = false;
     rig.settle();
-    assert_eq!(rig.app.live_speed, 1.0);
+    assert_eq!(rig.app.simulation.run().unwrap().speed, 1.0);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -410,15 +414,19 @@ fn only_the_active_circuit_runs() {
     f.open_both();
     f.rig.click_circuit("Blink");
     f.rig.click(" Run");
-    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+    assert!(
+        f.rig.app.simulation.run().is_some(),
+        "{:?}",
+        f.rig.app.simulation.error()
+    );
     // Its own tabs do not stop it.
     let at = f.rig.file_tab(&DocTab::Schematic);
     f.rig.click_at(at, egui::PointerButton::Primary);
-    assert!(f.rig.app.live.is_some());
+    assert!(f.rig.app.simulation.run().is_some());
     f.rig.click_circuit("Divider");
-    assert!(f.rig.app.live.is_none(), "stopped on leaving");
+    assert!(f.rig.app.simulation.run().is_none(), "stopped on leaving");
     f.rig.click_circuit("Blink");
-    assert!(f.rig.app.live.is_none(), "and stays stopped");
+    assert!(f.rig.app.simulation.run().is_none(), "and stays stopped");
 }
 
 #[test]
@@ -462,7 +470,7 @@ fn closing_a_tab_asks_only_about_that_circuit() {
     let middle = egui::PointerButton::Middle;
     f.rig.click_at(f.rig.circuit_tab("Divider"), middle);
     assert_eq!(f.rig.open_names(), ["Blink"]);
-    assert!(f.rig.app.pending.is_none() && f.rig.app.live.is_some());
+    assert!(f.rig.app.pending.is_none() && f.rig.app.simulation.run().is_some());
     // An unsaved one is brought to the front to be asked about.
     f.open(&f.divider.clone());
     f.add_a_resistor();
@@ -618,7 +626,7 @@ fn two_circuits_never_share_a_source_file() {
 /// Draw frames until the run that is waiting has started or given up.
 fn wait_for_the_build(rig: &mut Rig) {
     let started = std::time::Instant::now();
-    while rig.app.run_after_build.is_some() {
+    while rig.app.simulation.is_building() {
         assert!(started.elapsed().as_secs() < 180, "the build never ended");
         std::thread::sleep(std::time::Duration::from_millis(50));
         rig.frame(vec![]);
@@ -657,10 +665,17 @@ fn run_builds_a_changed_sketch_before_it_starts() {
     // A change, then straight to Run (a time no other test builds).
     set(&mut f, "ON_MS = 500", "ON_MS = 137");
     f.rig.click(" Run");
-    assert!(f.rig.app.live.is_none(), "not before it is built");
-    assert!(f.rig.app.run_after_build.is_some());
+    assert!(
+        f.rig.app.simulation.run().is_none(),
+        "not before it is built"
+    );
+    assert!(f.rig.app.simulation.is_building());
     wait_for_the_build(&mut f.rig);
-    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+    assert!(
+        f.rig.app.simulation.run().is_some(),
+        "{:?}",
+        f.rig.app.simulation.error()
+    );
 
     // A mistake: nothing starts, and the file with it is shown.
     f.rig.app.stop_sim();
@@ -669,8 +684,14 @@ fn run_builds_a_changed_sketch_before_it_starts() {
     f.rig.click_at(at, egui::PointerButton::Primary);
     f.rig.click(" Run");
     wait_for_the_build(&mut f.rig);
-    assert!(f.rig.app.live.is_none());
-    let why = f.rig.app.live_error.clone().expect("said");
+    assert!(f.rig.app.simulation.run().is_none());
+    let why = f
+        .rig
+        .app
+        .simulation
+        .error()
+        .map(str::to_string)
+        .expect("said");
     assert!(
         why.contains("blink.ino did not build") && why.contains("oops"),
         "{why}"
@@ -684,16 +705,24 @@ fn run_builds_a_changed_sketch_before_it_starts() {
     assert!(f.rig.app.message.is_some());
     f.rig.click("OK");
 
+    // Stopping when nothing runs does not take back why it did not start.
+    f.rig.app.stop_sim();
+    assert!(f.rig.app.simulation.error().is_some());
+
     // Corrected, and Run again; then a run that is called off.
     set(&mut f, "oops();", "digitalWrite(LED_PIN, HIGH);");
     set(&mut f, "ON_MS = 137", "ON_MS = 139");
     f.rig.click(" Run");
-    assert!(f.rig.app.run_after_build.is_some());
+    assert!(f.rig.app.simulation.is_building());
     f.rig.click(" Stop");
-    assert!(f.rig.app.run_after_build.is_none() && f.rig.app.live.is_none());
+    assert!(!f.rig.app.simulation.is_building() && f.rig.app.simulation.run().is_none());
     f.rig.click(" Run");
     wait_for_the_build(&mut f.rig);
-    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+    assert!(
+        f.rig.app.simulation.run().is_some(),
+        "{:?}",
+        f.rig.app.simulation.error()
+    );
 }
 
 /// Whether some label on screen is exactly `label`.
@@ -800,12 +829,12 @@ fn a_spare_file_is_given_to_the_chip_the_user_picks() {
     f.rig.settle();
     // No circuit is open: choosing one opens it.
     menu_of(&mut f, "📝 spare.asm");
-    f.rig.click("Give to a chip…");
+    f.rig.click("Assign to a chip…");
     assert!(f.rig.app.assign_ask.is_some());
     f.rig.click("Cancel");
     assert!(f.rig.app.assign_ask.is_none() && !f.rig.app.circuit_open);
     menu_of(&mut f, "📝 spare.asm");
-    f.rig.click("Give to a chip…");
+    f.rig.click("Assign to a chip…");
     f.rig.click("Use it");
     assert_eq!(f.rig.open_names(), ["Blink"]);
     assert_eq!(firmware_of(&f), "spare.asm");
@@ -1275,9 +1304,13 @@ fn ctrl_tab_leaves_the_text_alone_stops_the_run_and_waits_for_questions() {
         text
     );
     f.rig.click(" Run");
-    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+    assert!(
+        f.rig.app.simulation.run().is_some(),
+        "{:?}",
+        f.rig.app.simulation.error()
+    );
     ctrl_tab(&mut f.rig, false);
-    assert!(f.rig.app.live.is_none());
+    assert!(f.rig.app.simulation.run().is_none());
     // Not while a question is up.
     f.add_a_resistor();
     f.rig.app.request(Pending::Quit);
@@ -1599,7 +1632,16 @@ fn an_led_is_lit_by_its_current_stopped_and_running() {
 
     f.rig.app.run_pressed(false);
     let started = std::time::Instant::now();
-    while f.rig.app.led_meter.currents().is_empty() {
+    while f
+        .rig
+        .app
+        .simulation
+        .run()
+        .unwrap()
+        .led_meter
+        .currents()
+        .is_empty()
+    {
         assert!(started.elapsed().as_secs() < 30, "no current arrived");
         std::thread::sleep(std::time::Duration::from_millis(20));
         f.rig.frame(vec![]);
@@ -1888,7 +1930,7 @@ fn a_circuit_cannot_use_a_program_outside_the_project() {
     assert!(f.rig.app.message.is_some(), "the user is told");
     f.rig.app.message = None;
     f.rig.app.run_pressed(false);
-    assert!(f.rig.app.live.is_none());
+    assert!(f.rig.app.simulation.run().is_none());
     f.add_a_resistor();
     ctrl_s(&mut f.rig);
     assert!(!f.rig.app.active().doc.is_dirty(), "the circuit is saved");
@@ -2033,7 +2075,11 @@ fn run_saves_the_circuit_and_its_files_first() {
     type_into(&mut f, "blink.asm", "; typed\n");
     assert!(f.rig.app.active().doc.is_dirty());
     f.rig.click(" Run");
-    assert!(f.rig.app.live.is_some(), "{:?}", f.rig.app.live_error);
+    assert!(
+        f.rig.app.simulation.run().is_some(),
+        "{:?}",
+        f.rig.app.simulation.error()
+    );
     assert!(!f.rig.app.active().doc.is_dirty());
     let file = f.root.join("blink.asm");
     let on_disk = || std::fs::read_to_string(&file).unwrap();
@@ -2092,7 +2138,7 @@ fn nothing_runs_if_the_circuit_cannot_be_saved() {
     let nowhere = f.root.join("no such folder").join("x.dbr");
     f.rig.app.active_mut().doc.set_path(nowhere);
     f.rig.app.run_pressed(false);
-    assert!(f.rig.app.live.is_none());
+    assert!(f.rig.app.simulation.run().is_none());
     assert!(f.rig.app.message.is_some());
 }
 
@@ -2333,7 +2379,7 @@ fn a_circuits_commands_leave_a_program_file_alone() {
     let mut f = with_a_spare_file("spare-commands");
     double_click(&mut f.rig, "📝 spare.asm");
     f.rig.click("▶ Run");
-    assert!(f.rig.app.live.is_none() && f.rig.app.run_after_build.is_none());
+    assert!(f.rig.app.simulation.run().is_none() && !f.rig.app.simulation.is_building());
     // "Save as" saves it where it is: a dialog here would hang.
     type_in_the_file(&mut f, "; mine");
     let index = f.rig.app.active;
@@ -2378,7 +2424,7 @@ fn a_program_file_changed_both_ways_is_asked_about() {
 fn giving_a_program_file_to_a_chip_moves_it_with_unsaved_text() {
     let mut f = typing_in_a_spare_file("spare-give");
     menu_of(&mut f, "📝 spare.asm");
-    f.rig.click("Give to a chip…");
+    f.rig.click("Assign to a chip…");
     f.rig.click("Use it");
     assert_eq!(f.rig.open_names(), ["Blink"]);
     assert_eq!(firmware_of(&f), "spare.asm");
@@ -2658,7 +2704,7 @@ fn a_running_speaker_shows_the_power_reaching_it() {
             started.elapsed().as_secs() < 60,
             "{:?} {:?}",
             f.rig.app.speaker_powers(),
-            f.rig.app.live_error
+            f.rig.app.simulation.error()
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
         f.rig.frame(vec![]);
@@ -2693,7 +2739,7 @@ fn a_relay_is_shown_pulled_in_while_its_coil_holds_it() {
         assert!(
             started.elapsed().as_secs() < 60,
             "{:?}",
-            f.rig.app.live_error
+            f.rig.app.simulation.error()
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
         f.rig.frame(vec![]);

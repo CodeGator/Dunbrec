@@ -438,7 +438,7 @@ impl ProjectPanel {
                 }
                 ui.separator();
                 if ui
-                    .button("Give to a chip…")
+                    .button("Assign to a chip…")
                     .on_hover_text("Choose a microcontroller to run it")
                     .clicked()
                 {

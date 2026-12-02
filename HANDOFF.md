@@ -8,20 +8,20 @@ quotes; git has those.
 
 ## Status (2026-12-02)
 
-- **0.9.0** is released and published. **0.10.0** is on branch `0.10.0`.
+- **0.10.0** is released and published. **0.11.0** is on branch `0.11.0`.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes). Not yet tried with a request from an outside fork.
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
-- On `0.10.0` the user has also tried, and found working (2 December): the project panel after a
+- In 0.10.0 the user has also tried, and found working (2 December): the project panel after a
   change of program, breakpoints, a rename to a taken name, re-importing a SPICE export that
   holds a chip, and running a program file from the project.
 - The relays' 12 and 24 V coil resistances, inductances and switching times were not checked
   against a maker's data sheet.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
   this file and commit messages). The user asked for the fixes to be made for them: most are
-  done and released in 0.9.0; the larger reorganisations are not done. The report records the
+  done and released in 0.9.0 and 0.10.0; the larger reorganisations are not done. The report records the
   state of each item.
-- 811 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 816 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -162,8 +162,10 @@ cargo fmt --all
    same-named open files may share a cursor and undo (untested).
 9. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
    it did not happen again. If it does, record the file's changes while repeating the steps.
-10. **Responsiveness:** the DC operating point and the project's files are read on the interface
-    thread. Moving them off it is a redesign: only if sluggishness shows, and agreed first.
+10. **Responsiveness:** the DC operating point is calculated on its own thread
+    (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
+    first solve and reading the project's files are still on the interface thread: move them
+    only if sluggishness shows, and agreed first.
 11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
     as "singular", as transformers did before they were guarded (see the development notes).
     A relay's coil with its diode is guarded and tested.
@@ -172,8 +174,6 @@ cargo fmt --all
 13. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
     one end of the jump may end the run as "timestep too small" (see Relays in the
     development notes).
-14. **Properties descriptions cut off** in a narrow panel for the 555, CD4066, displays and other
-    older parts; the speaker, LM386 and op-amps use `help_row`, which wraps.
 
 ## Offered, not agreed (ask first)
 

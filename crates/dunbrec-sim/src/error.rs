@@ -1,4 +1,5 @@
 use dunbrec_core::Diagnostic;
+use dunbrec_mcu::firmware::FirmwareError;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -35,8 +36,16 @@ pub enum SimError {
     #[error("invalid analysis settings: {0}")]
     InvalidOptions(String),
 
+    /// A microcontroller could not be given its program.
+    #[error("{designator}: {source}")]
+    Firmware {
+        designator: String,
+        source: FirmwareError,
+    },
+
+    /// A microcontroller's program did something the chip cannot carry on from.
     #[error("{designator}: {message}")]
-    Firmware { designator: String, message: String },
+    Fault { designator: String, message: String },
 
     #[error(
         "the time step became too small at t = {time} s; the circuit may be changing too abruptly"

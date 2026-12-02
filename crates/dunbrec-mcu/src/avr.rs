@@ -122,6 +122,14 @@ pub struct Atmega328p {
     armed: bool,
 }
 
+/// A program that does not fit in the chip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the firmware is {bytes} bytes, more than the ATmega328P's 32 KB of flash")]
+pub struct TooLarge {
+    /// The size of the program.
+    pub bytes: usize,
+}
+
 impl std::fmt::Debug for Atmega328p {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Atmega328p")
@@ -143,12 +151,9 @@ impl Atmega328p {
     /// # Errors
     ///
     /// If `image` is larger than the chip's flash.
-    pub fn new(image: &[u8]) -> Result<Self, String> {
+    pub fn new(image: &[u8]) -> Result<Self, TooLarge> {
         if image.len() > FLASH_BYTES {
-            return Err(format!(
-                "the firmware is {} bytes, more than the ATmega328P's 32 KB of flash",
-                image.len()
-            ));
+            return Err(TooLarge { bytes: image.len() });
         }
         let mut flash = vec![0xFFFFu16; FLASH_WORDS];
         for (i, pair) in image.chunks(2).enumerate() {

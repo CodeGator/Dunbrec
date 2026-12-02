@@ -10,7 +10,7 @@ use crate::{
     Circuit, HaltReason, McuHalt, SimError, Transient, TransientOptions, TransientResult,
     operating_point, transient,
 };
-use crate::{FirmwareFiles, McuIndex, NoFiles};
+use crate::{FileError, FirmwareError, FirmwareFiles, McuIndex, NoFiles};
 
 fn r(ohms: f64) -> K {
     K::Resistor { resistance: ohms }
@@ -55,9 +55,14 @@ fn circuit(b: NetlistBuilder) -> Circuit {
 struct Folder(std::path::PathBuf);
 
 impl FirmwareFiles for Folder {
-    fn read(&self, name: &str, limit: u64) -> Result<String, String> {
-        dunbrec_core::files::read_text(self.0.join(name), limit)
-            .map_err(|e| format!("cannot read {name}: {e}"))
+    fn read(&self, name: &str, limit: u64) -> Result<String, FileError> {
+        dunbrec_core::files::read_text(self.0.join(name), limit).map_err(|e| {
+            FileError::Unreadable {
+                name: name.to_string(),
+                kind: e.kind(),
+                why: e.to_string(),
+            }
+        })
     }
 }
 
@@ -295,8 +300,8 @@ fn firmware_problems_are_reported() {
     .err()
     .unwrap();
     assert!(
-        matches!(&err, SimError::Firmware { designator, message }
-            if designator == "U1" && message.contains("cannot read")),
+        matches!(&err, SimError::Firmware { designator, source: FirmwareError::File(_) }
+            if designator == "U1"),
         "{err}"
     );
 
@@ -914,12 +919,34 @@ fn a_source_file_is_named_by_its_path() {
     // Errors name the file.
     std::fs::write(dir.join("bad.asm"), "bogus r1\n").unwrap();
     let err = crate::load_firmware("bad.asm", &Folder(dir.clone()), &none).unwrap_err();
-    assert!(err.contains("bad.asm:1:1:"), "{err}");
+    assert!(
+        matches!(&err, FirmwareError::Assembly { name, .. } if name == "bad.asm"),
+        "{err}"
+    );
+    assert!(err.to_string().starts_with("bad.asm:1:1:"), "{err}");
     // A missing file is explained, and a hex path still works as before.
     let err = crate::load_firmware("gone.asm", &Folder(dir.clone()), &none).unwrap_err();
-    assert!(err.contains("cannot read"), "{err}");
+    assert!(
+        matches!(
+            &err,
+            FirmwareError::File(FileError::Unreadable {
+                kind: std::io::ErrorKind::NotFound,
+                ..
+            })
+        ),
+        "{err}"
+    );
     let err = crate::load_firmware("gone.hex", &Folder(dir.clone()), &none).unwrap_err();
-    assert!(err.contains("cannot read"), "{err}");
+    assert!(
+        matches!(
+            &err,
+            FirmwareError::File(FileError::Unreadable {
+                kind: std::io::ErrorKind::NotFound,
+                ..
+            })
+        ),
+        "{err}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

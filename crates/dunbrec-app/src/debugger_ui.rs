@@ -105,8 +105,11 @@ pub(crate) struct Debugger {
     /// The simulation ran since the last snapshot: ask for a new one when
     /// it pauses.
     stale: bool,
-    /// Scroll the listing to the program counter on the next frame.
+    /// Bring the program counter into the listing's view on the next frame.
     scroll_to_pc: bool,
+    /// How far down the listing was scrolled when last drawn, and its
+    /// height.
+    listing_view: (f32, f32),
 }
 
 // ------------------------------------------------------- pure helpers ---
@@ -202,7 +205,7 @@ impl Debugger {
                         clock,
                         lines: Vec::new(),
                         source: None,
-                        error: Some(e),
+                        error: Some(e.to_string()),
                     },
                 }
             })
@@ -268,7 +271,7 @@ impl Debugger {
     /// The selected microcontroller's number in the running simulation, or
     /// in the one that would start now if none runs. `None` if the running
     /// simulation does not have it (the circuit changed since it started).
-    fn part(&self, live: &Option<LiveSim>) -> Option<McuIndex> {
+    fn part(&self, live: Option<&LiveSim>) -> Option<McuIndex> {
         let designator = &self.mcus.get(self.selected)?.designator;
         match live {
             Some(l) => l
@@ -298,7 +301,7 @@ impl Debugger {
 
     /// Clear every breakpoint, on every microcontroller, including in a
     /// running simulation.
-    fn clear_breakpoints(&mut self, live: &mut Option<LiveSim>) {
+    fn clear_breakpoints(&mut self, live: Option<&mut LiveSim>) {
         let cleared: Vec<String> = self
             .breakpoints
             .iter()
@@ -323,7 +326,7 @@ impl Debugger {
         }
     }
 
-    fn toggle_breakpoint(&mut self, live: &mut Option<LiveSim>, word: usize) {
+    fn toggle_breakpoint(&mut self, live: Option<&mut LiveSim>, word: usize) {
         let Some(mcu) = self.mcus.get(self.selected) else {
             return;
         };
@@ -332,7 +335,7 @@ impl Debugger {
             set.insert(word);
         }
         let words: Vec<usize> = set.iter().copied().collect();
-        if let (Some(part), Some(live)) = (self.part(live), live.as_mut()) {
+        if let (Some(part), Some(live)) = (self.part(live.as_deref()), live) {
             live.send(Command::SetBreakpoints { part, words });
         }
     }
@@ -356,7 +359,7 @@ impl Debugger {
         &self,
         name: &str,
         text: &str,
-        live: &Option<LiveSim>,
+        live: Option<&LiveSim>,
     ) -> SourceMarks {
         let mut marks = SourceMarks::default();
         let Some(index) = self.source_mcu(name, text) else {
@@ -383,7 +386,7 @@ impl Debugger {
     /// if the line has no instruction (or the listing is out of date).
     pub(crate) fn toggle_source_line(
         &mut self,
-        live: &mut Option<LiveSim>,
+        live: Option<&mut LiveSim>,
         name: &str,
         text: &str,
         line: usize,
@@ -447,7 +450,7 @@ impl Debugger {
     // ------------------------------------------------------------ window ---
 
     /// Draw the window if it is open.
-    pub(crate) fn window(&mut self, ctx: &egui::Context, live: &mut Option<LiveSim>) -> Action {
+    pub(crate) fn window(&mut self, ctx: &egui::Context, live: Option<&mut LiveSim>) -> Action {
         if !self.show {
             return Action::None;
         }
@@ -466,7 +469,7 @@ impl Debugger {
         action
     }
 
-    fn contents(&mut self, ui: &mut Ui, live: &mut Option<LiveSim>) -> Action {
+    fn contents(&mut self, ui: &mut Ui, mut live: Option<&mut LiveSim>) -> Action {
         let mut action = Action::None;
         if self.mcus.is_empty() {
             ui.label("This circuit has no microcontroller.");
@@ -474,10 +477,10 @@ impl Debugger {
         }
 
         // The running simulation's number for this microcontroller.
-        let part = self.part(live);
+        let part = self.part(live.as_deref());
 
         // A paused simulation shows its state: ask for it once.
-        match (live.as_mut(), part) {
+        match (live.as_deref_mut(), part) {
             (Some(l), Some(part)) if l.paused && self.stale => {
                 l.send(Command::Snapshot { part });
                 self.stale = false;
@@ -503,7 +506,7 @@ impl Debugger {
             } else {
                 ui.label(RichText::new(&self.mcus[self.selected].designator).strong());
             }
-            match live {
+            match live.as_deref_mut() {
                 None => {
                     if ui
                         .button("⏯ Start paused at reset")
@@ -587,7 +590,7 @@ impl Debugger {
                 .on_hover_text("Remove the breakpoints on every microcontroller")
                 .clicked()
             {
-                self.clear_breakpoints(live);
+                self.clear_breakpoints(live.as_deref_mut());
             }
         });
         self.listing(ui, live);
@@ -647,7 +650,7 @@ impl Debugger {
         });
     }
 
-    fn listing(&mut self, ui: &mut Ui, live: &mut Option<LiveSim>) {
+    fn listing(&mut self, ui: &mut Ui, live: Option<&mut LiveSim>) {
         let pc = self
             .stopped
             .as_ref()
@@ -663,19 +666,28 @@ impl Debugger {
             .get(&mcu.designator)
             .cloned()
             .unwrap_or_default();
-        let row_height = ui.text_style_height(&egui::TextStyle::Monospace) + 2.0;
+        // A row is never lower than the row of widgets that draws it, and
+        // rows have a gap between them.
+        let row_height = (ui.text_style_height(&egui::TextStyle::Monospace) + 2.0)
+            .max(ui.spacing().interact_size.y);
+        let pitch = row_height + ui.spacing().item_spacing.y;
         let mut area = ScrollArea::vertical()
             .id_salt("debug_listing")
             .max_height(260.0)
             .auto_shrink([false, false]);
-        if self.scroll_to_pc {
+        if self.scroll_to_pc
+            && let Some(row) = pc.and_then(|pc| row_of(&mcu.lines, pc))
+        {
             self.scroll_to_pc = false;
-            if let Some(row) = pc.and_then(|pc| row_of(&mcu.lines, pc)) {
-                area = area.vertical_scroll_offset((row as f32 - 4.0).max(0.0) * row_height);
+            let (offset, height) = self.listing_view;
+            let top = row as f32 * pitch;
+            // One already in view stays where it is.
+            if top < offset || top + row_height > offset + height {
+                area = area.vertical_scroll_offset((row as f32 - 4.0).max(0.0) * pitch);
             }
         }
         let mut toggled = None;
-        area.show_rows(ui, row_height, mcu.lines.len(), |ui, range| {
+        let shown = area.show_rows(ui, row_height, mcu.lines.len(), |ui, range| {
             for line in &mcu.lines[range] {
                 let here = Some(line.address) == pc;
                 ui.horizontal(|ui| {
@@ -718,6 +730,7 @@ impl Debugger {
                 });
             }
         });
+        self.listing_view = (shown.state.offset.y, shown.inner_rect.height());
         if let Some(word) = toggled {
             self.toggle_breakpoint(live, word);
         }
@@ -785,6 +798,48 @@ mod tests {
         b.build()
     }
 
+    /// Whether the listing's line for the program counter was drawn where it
+    /// can be seen.
+    fn pc_in_view(output: &egui::FullOutput) -> bool {
+        output.shapes.iter().any(|s| match &s.shape {
+            egui::Shape::Text(t) => {
+                t.galley.text().starts_with('▶')
+                    && s.clip_rect
+                        .contains_rect(t.galley.rect.translate(t.pos.to_vec2()))
+            }
+            _ => false,
+        })
+    }
+
+    #[test]
+    fn stopping_brings_the_line_into_view_only_if_it_is_not() {
+        let n = netlist(&["builtin:blink"]);
+        let mut d = Debugger::default();
+        d.load(&n, &dunbrec_sim::NoFiles);
+        d.mcus[0].lines = program_lines(&[0; 600]);
+        let mut live = LiveSim::start(n, dunbrec_core::ModelLibrary::new(), 1e-5, 0.01).unwrap();
+        live.paused = true;
+        let context = egui::Context::default();
+        let mut stop_at = |pc: usize| {
+            d.store(snapshot(pc, [0; 32]), Some(HaltReason::Breakpoint));
+            let mut output = Default::default();
+            for _ in 0..3 {
+                output = context.run(egui::RawInput::default(), |context| {
+                    egui::CentralPanel::default().show(context, |ui| {
+                        d.listing(ui, Some(&mut live));
+                    });
+                });
+            }
+            assert!(pc_in_view(&output), "word {pc} is not in view");
+            d.listing_view.0
+        };
+        let far = stop_at(400);
+        assert!(far > 0.0);
+        assert_eq!(stop_at(402), far, "it was in view already");
+        assert!(stop_at(590) > far);
+        assert!(stop_at(10) < far);
+    }
+
     #[test]
     fn firmware_built_from_source_shows_its_lines() {
         let mut nl = netlist(&["source:main", "builtin:blink", "source:gone"]);
@@ -828,31 +883,27 @@ loop: rjmp loop
         );
         let mut dbg = Debugger::default();
         dbg.load(&nl, &dunbrec_sim::NoFiles);
-        let mut live = None;
-        assert_eq!(
-            dbg.source_marks("main", text, &live),
-            SourceMarks::default()
-        );
+        assert_eq!(dbg.source_marks("main", text, None), SourceMarks::default());
         // Line 3 is `rjmp`, at word 1; a comment line has no instruction.
-        assert!(dbg.toggle_source_line(&mut live, "main", text, 3));
-        assert!(!dbg.toggle_source_line(&mut live, "main", text, 1));
+        assert!(dbg.toggle_source_line(None, "main", text, 3));
+        assert!(!dbg.toggle_source_line(None, "main", text, 1));
         assert_eq!(dbg.breakpoints["U1"], BTreeSet::from([1]));
         assert_eq!(
-            dbg.source_marks("main", text, &live).breakpoints,
+            dbg.source_marks("main", text, None).breakpoints,
             BTreeSet::from([3])
         );
         // The listing's own gutter and the source gutter share breakpoints.
-        dbg.toggle_breakpoint(&mut live, 0);
+        dbg.toggle_breakpoint(None, 0);
         assert_eq!(
-            dbg.source_marks("main", text, &live).breakpoints,
+            dbg.source_marks("main", text, None).breakpoints,
             BTreeSet::from([2, 3])
         );
-        assert!(dbg.toggle_source_line(&mut live, "main", text, 3));
+        assert!(dbg.toggle_source_line(None, "main", text, 3));
         // After an edit the old listing no longer matches the text.
         let edited = format!("{text}nop\n");
-        assert!(!dbg.toggle_source_line(&mut live, "main", &edited, 2));
+        assert!(!dbg.toggle_source_line(None, "main", &edited, 2));
         assert_eq!(
-            dbg.source_marks("main", &edited, &live),
+            dbg.source_marks("main", &edited, None),
             SourceMarks::default()
         );
     }
@@ -926,9 +977,9 @@ loop: rjmp loop
         // Set a breakpoint on the second microcontroller, with no
         // simulation running.
         d.selected = 1;
-        d.toggle_breakpoint(&mut None, 5);
-        d.toggle_breakpoint(&mut None, 9);
-        d.toggle_breakpoint(&mut None, 5); // cleared again
+        d.toggle_breakpoint(None, 5);
+        d.toggle_breakpoint(None, 9);
+        d.toggle_breakpoint(None, 5); // cleared again
         let setup = d.setup(&n, true);
         assert!(setup.start_paused);
         assert_eq!(setup.breakpoints, vec![(McuIndex(1), vec![9])]);
@@ -946,16 +997,16 @@ loop: rjmp loop
         let n = netlist(&["builtin:blink", "builtin:fade"]);
         let mut d = Debugger::default();
         d.load(&n, &dunbrec_sim::NoFiles);
-        d.toggle_breakpoint(&mut None, 3);
+        d.toggle_breakpoint(None, 3);
         d.selected = 1;
-        d.toggle_breakpoint(&mut None, 8);
-        d.toggle_breakpoint(&mut None, 9);
+        d.toggle_breakpoint(None, 8);
+        d.toggle_breakpoint(None, 9);
         assert_eq!(d.breakpoint_count(), 3);
-        d.clear_breakpoints(&mut None);
+        d.clear_breakpoints(None);
         assert_eq!(d.breakpoint_count(), 0);
         assert!(d.setup(&n, false).breakpoints.is_empty());
         // Clearing with nothing set is harmless.
-        d.clear_breakpoints(&mut None);
+        d.clear_breakpoints(None);
         assert_eq!(d.breakpoint_count(), 0);
     }
 
@@ -1008,11 +1059,11 @@ loop: rjmp loop
         let ctx = egui::Context::default();
         let frame = |d: &mut Debugger| {
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                d.window(ctx, &mut None);
+                d.window(ctx, None);
             });
         };
         // Not running, with a breakpoint set and one halt on record.
-        d.toggle_breakpoint(&mut None, 0);
+        d.toggle_breakpoint(None, 0);
         frame(&mut d);
         d.on_halt(
             McuHalt {

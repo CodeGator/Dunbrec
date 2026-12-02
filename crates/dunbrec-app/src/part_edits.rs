@@ -323,18 +323,141 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
     } else {
         value
     };
-    let number = || parse_eng(value).map_err(|e| e.to_string());
-    let positive = || {
-        number().and_then(|v| {
-            if v > 0.0 && v.is_finite() {
-                Ok(v)
-            } else {
-                Err("the value must be above zero.".to_string())
-            }
-        })
-    };
-    // Words a model often uses for the kinds listed in KINDS.
-    let word = match word {
+    let word = usual_word(word);
+    Ok(match word {
+        "resistor" => resistor(value)?,
+        "capacitor" => capacitor(value)?,
+        "inductor" => inductor(value)?,
+        "potentiometer" => potentiometer(value)?,
+        "microphone" => microphone(value)?,
+        "speaker" => speaker(value)?,
+        "transformer" | "transformer-ct" => transformer(word, value)?,
+        "relay" | "relay-dpdt" => relay(word, value)?,
+        "varcap" => variable_capacitor(value)?,
+        "antenna" => (K::antenna(), "antenna".to_string()),
+        "earphone" => (
+            K::Earphone {
+                capacitance: EARPHONE_CAPACITANCE,
+            },
+            "crystal earphone".to_string(),
+        ),
+        "switch" => switch(value)?,
+        "vsource" => voltage_source(value)?,
+        "vsine" => sine_source(value)?,
+        "isource" => current_source(value)?,
+        "diode" => diode(value)?,
+        "npn" | "pnp" => bipolar(word, value)?,
+        "nmos" | "pmos" => mosfet(word, value)?,
+        "opamp" => op_amp(value)?,
+        "timer555" => (K::Timer555, "555 timer".to_string()),
+        "lm386" => (K::Lm386, "LM386 audio amplifier".to_string()),
+        "lm7805" => (K::Lm7805, "7805 regulator".to_string()),
+        "lm317" => (K::Lm317, "LM317 regulator".to_string()),
+        "and" | "or" | "nand" | "nor" | "xor" | "xnor" => gate(word, value)?,
+        "not" => (
+            K::Inverter {
+                delay: logic_delay(value)?,
+            },
+            "inverter".to_string(),
+        ),
+        "dff" => (
+            K::DFlipFlop {
+                delay: logic_delay(value)?,
+            },
+            "D flip-flop".to_string(),
+        ),
+        "counter4" => (
+            K::Counter4 {
+                delay: logic_delay(value)?,
+            },
+            "4-bit counter".to_string(),
+        ),
+        "clock" => clock(value)?,
+        "logicswitch" => logic_switch(value)?,
+        "logicled" => (K::LogicLed, "logic LED".to_string()),
+        "vpulse" => pulse_source(value)?,
+        "vcvs" => {
+            let gain = number(value)?;
+            (
+                K::Vcvs { gain },
+                format!("voltage-controlled voltage source ×{gain}"),
+            )
+        }
+        "vccs" => {
+            let g = number(value)?;
+            (
+                K::Vccs {
+                    transconductance: g,
+                },
+                format!("voltage-controlled current source {}", format_value(g, "S")),
+            )
+        }
+        "ccvs" => {
+            let r = number(value)?;
+            (
+                K::Ccvs { transresistance: r },
+                format!("current-controlled voltage source {}", format_value(r, "Ω")),
+            )
+        }
+        "cccs" => {
+            let gain = number(value)?;
+            (
+                K::Cccs { gain },
+                format!("current-controlled current source ×{gain}"),
+            )
+        }
+        "spdt" | "dpst" | "dpdt" => multi_switch(word, value)?,
+        "button" => push_button(value)?,
+        "cd4066" => (
+            K::Cd4066 {
+                r_on: CD4066_DEFAULT_R_ON,
+            },
+            "CD4066 analog switch".to_string(),
+        ),
+        "led" => {
+            let colour = led_colour(value)?;
+            (K::Led { colour }, format!("{} LED", colour.name()))
+        }
+        "ledbar" => {
+            let colour = led_colour(value)?;
+            (
+                K::LedBar { colour },
+                format!("{} 10-segment LED bar", colour.name()),
+            )
+        }
+        "7seg-cathode" | "7seg-anode" | "4digit-cathode" | "4digit-anode" => {
+            digit_display(word, value)?
+        }
+        "atmega328p" => microcontroller(value)?,
+        other => {
+            let words: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
+            return Err(format!(
+                "“{other}” is not a part I can add. Use: {}.",
+                words.join(", ")
+            ));
+        }
+    })
+}
+
+/// The value as a number, written such as 4k7.
+fn number(value: &str) -> Result<f64, String> {
+    parse_eng(value).map_err(|e| e.to_string())
+}
+
+/// [`number`], which must be above zero.
+fn positive(value: &str) -> Result<f64, String> {
+    number(value).and_then(|v| {
+        if v > 0.0 && v.is_finite() {
+            Ok(v)
+        } else {
+            Err("the value must be above zero.".to_string())
+        }
+    })
+}
+
+/// The word in KINDS for one a model often uses instead; others as they are.
+fn usual_word(word: &str) -> &str {
+    match word {
         "voltage" | "battery" | "dc" | "supply" | "vdc" | "voltagesource" => "vsource",
         "current" | "currentsource" => "isource",
         "sine" | "ac" | "vac" | "vsin" | "sinesource" | "signal" => "vsine",
@@ -365,463 +488,423 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "4digit_cathode" | "4digit-cc" => "4digit-cathode",
         "4digit_anode" | "4digit-ca" => "4digit-anode",
         other => other,
+    }
+}
+
+/// A resistor.
+fn resistor(value: &str) -> Result<(K, String), String> {
+    let v = positive(value)?;
+    Ok((
+        K::Resistor { resistance: v },
+        format!("resistor {}", format_value(v, "Ω")),
+    ))
+}
+
+/// A capacitor.
+fn capacitor(value: &str) -> Result<(K, String), String> {
+    let v = positive(value)?;
+    Ok((
+        K::Capacitor {
+            capacitance: v,
+            initial_voltage: None,
+        },
+        format!("capacitor {}", format_value(v, "F")),
+    ))
+}
+
+/// An inductor.
+fn inductor(value: &str) -> Result<(K, String), String> {
+    let v = positive(value)?;
+    Ok((
+        K::Inductor {
+            inductance: v,
+            initial_current: None,
+            resistance: 0.0,
+        },
+        format!("inductor {}", format_value(v, "H")),
+    ))
+}
+
+/// A potentiometer.
+fn potentiometer(value: &str) -> Result<(K, String), String> {
+    let v = positive(value)?;
+    Ok((
+        K::Potentiometer {
+            resistance: v,
+            wiper: 0.5,
+        },
+        format!("potentiometer {}", format_value(v, "Ω")),
+    ))
+}
+
+/// An electret microphone.
+fn microphone(value: &str) -> Result<(K, String), String> {
+    let value = if value.eq_ignore_ascii_case("default") {
+        "10u@1k"
+    } else {
+        value
     };
-    Ok(match word {
-        "resistor" => {
-            let v = positive()?;
-            (
-                K::Resistor { resistance: v },
-                format!("resistor {}", format_value(v, "Ω")),
-            )
-        }
-        "capacitor" => {
-            let v = positive()?;
-            (
-                K::Capacitor {
-                    capacitance: v,
-                    initial_voltage: None,
-                },
-                format!("capacitor {}", format_value(v, "F")),
-            )
-        }
-        "inductor" => {
-            let v = positive()?;
-            (
-                K::Inductor {
-                    inductance: v,
-                    initial_current: None,
-                    resistance: 0.0,
-                },
-                format!("inductor {}", format_value(v, "H")),
-            )
-        }
-        "potentiometer" => {
-            let v = positive()?;
-            (
-                K::Potentiometer {
-                    resistance: v,
-                    wiper: 0.5,
-                },
-                format!("potentiometer {}", format_value(v, "Ω")),
-            )
-        }
-        "microphone" => {
-            let value = if value.eq_ignore_ascii_case("default") {
-                "10u@1k"
-            } else {
-                value
-            };
-            let (amp, freq) = value
-                .split_once('@')
-                .ok_or("write the value as amps@frequency, such as 10u@1k.")?;
-            let amplitude = parse_eng(amp).map_err(|e| e.to_string())?;
-            let frequency = parse_eng(freq).map_err(|e| e.to_string())?;
-            if !((0.0..=MICROPHONE_CURRENT).contains(&amplitude)
-                && frequency > 0.0
-                && frequency.is_finite())
-            {
-                return Err("the signal is 0 to 400u amps and the frequency above zero.".into());
-            }
-            (
-                K::Microphone {
-                    amplitude,
-                    frequency,
-                },
-                format!(
-                    "microphone, {} at {}",
-                    format_value(amplitude, "A"),
-                    format_value(frequency, "Hz")
-                ),
-            )
-        }
-        "speaker" => {
-            let v = if value.eq_ignore_ascii_case("default") {
-                8.0
-            } else {
-                positive()?
-            };
-            (
-                K::Speaker { impedance: v },
-                format!("{} speaker", format_value(v, "Ω")),
-            )
-        }
-        "transformer" | "transformer-ct" => {
-            let tapped = word == "transformer-ct";
-            let mut kind = K::transformer(tapped);
-            if let K::Transformer { ratio, .. } = &mut kind
-                && !value.eq_ignore_ascii_case("default")
-            {
-                *ratio = parse_ratio(value).ok_or("write the turns ratio such as 10:1.")?;
-            }
-            let summary = transformer_summary(&kind);
-            (kind, summary)
-        }
-        "relay" | "relay-dpdt" => {
-            let form = if word == "relay" {
-                RelayForm::Spdt
-            } else {
-                RelayForm::Dpdt
-            };
-            let volts = if value.eq_ignore_ascii_case("default") {
-                5.0
-            } else {
-                crate::edits::coil_voltage(value)?
-            };
-            (
-                K::relay(form, volts),
-                format!("{} relay, {} coil", form.name(), format_value(volts, "V")),
-            )
-        }
-        "varcap" => {
-            let mut kind = K::variable_capacitor();
-            if !value.eq_ignore_ascii_case("default") {
-                let most = positive()?;
-                if let K::VariableCapacitor {
-                    minimum, maximum, ..
-                } = &mut kind
-                {
-                    // A small one has a small least value too.
-                    *minimum = minimum.min(most / 20.0);
-                    *maximum = most;
-                }
-            }
-            let most = match kind {
-                K::VariableCapacitor { maximum, .. } => maximum,
-                _ => 0.0,
-            };
-            let summary = format!("variable capacitor, up to {}", format_value(most, "F"));
-            (kind, summary)
-        }
-        "antenna" => (K::antenna(), "antenna".to_string()),
-        "earphone" => (
-            K::Earphone {
-                capacitance: EARPHONE_CAPACITANCE,
-            },
-            "crystal earphone".to_string(),
+    let (amp, freq) = value
+        .split_once('@')
+        .ok_or("write the value as amps@frequency, such as 10u@1k.")?;
+    let amplitude = parse_eng(amp).map_err(|e| e.to_string())?;
+    let frequency = parse_eng(freq).map_err(|e| e.to_string())?;
+    if !((0.0..=MICROPHONE_CURRENT).contains(&amplitude)
+        && frequency > 0.0
+        && frequency.is_finite())
+    {
+        return Err("the signal is 0 to 400u amps and the frequency above zero.".into());
+    }
+    Ok((
+        K::Microphone {
+            amplitude,
+            frequency,
+        },
+        format!(
+            "microphone, {} at {}",
+            format_value(amplitude, "A"),
+            format_value(frequency, "Hz")
         ),
-        "switch" => {
-            let closed = match value.to_ascii_lowercase().as_str() {
-                "closed" => true,
-                "open" => false,
-                _ => return Err("a switch is either open or closed.".into()),
-            };
-            (
-                K::Switch {
-                    closed,
-                    r_on: SWITCH_R_ON,
-                    r_off: SWITCH_R_OFF,
-                    momentary: false,
-                },
-                format!("switch, {}", value.to_ascii_lowercase()),
-            )
+    ))
+}
+
+/// A loudspeaker.
+fn speaker(value: &str) -> Result<(K, String), String> {
+    let v = if value.eq_ignore_ascii_case("default") {
+        8.0
+    } else {
+        positive(value)?
+    };
+    Ok((
+        K::Speaker { impedance: v },
+        format!("{} speaker", format_value(v, "Ω")),
+    ))
+}
+
+/// A transformer.
+fn transformer(word: &str, value: &str) -> Result<(K, String), String> {
+    let tapped = word == "transformer-ct";
+    let mut kind = K::transformer(tapped);
+    if let K::Transformer { ratio, .. } = &mut kind
+        && !value.eq_ignore_ascii_case("default")
+    {
+        *ratio = parse_ratio(value).ok_or("write the turns ratio such as 10:1.")?;
+    }
+    let summary = transformer_summary(&kind);
+    Ok((kind, summary))
+}
+
+/// A relay.
+fn relay(word: &str, value: &str) -> Result<(K, String), String> {
+    let form = if word == "relay" {
+        RelayForm::Spdt
+    } else {
+        RelayForm::Dpdt
+    };
+    let volts = if value.eq_ignore_ascii_case("default") {
+        5.0
+    } else {
+        crate::edits::coil_voltage(value)?
+    };
+    Ok((
+        K::relay(form, volts),
+        format!("{} relay, {} coil", form.name(), format_value(volts, "V")),
+    ))
+}
+
+/// A variable capacitor.
+fn variable_capacitor(value: &str) -> Result<(K, String), String> {
+    let mut kind = K::variable_capacitor();
+    if !value.eq_ignore_ascii_case("default") {
+        let most = positive(value)?;
+        if let K::VariableCapacitor {
+            minimum, maximum, ..
+        } = &mut kind
+        {
+            // A small one has a small least value too.
+            *minimum = minimum.min(most / 20.0);
+            *maximum = most;
         }
-        "vsource" => {
-            let v = number()?;
-            (
-                K::VoltageSource {
-                    waveform: Waveform::Dc(v),
-                },
-                format!("DC voltage source {}", format_value(v, "V")),
-            )
-        }
-        "vsine" => {
-            let (amp, freq) = value
-                .split_once('@')
-                .ok_or("write the value as amplitude@frequency, such as 0.1@1k.")?;
-            let amplitude = parse_eng(amp).map_err(|e| e.to_string())?;
-            let frequency = parse_eng(freq).map_err(|e| e.to_string())?;
-            if !(amplitude.is_finite() && frequency > 0.0 && frequency.is_finite()) {
-                return Err("the amplitude must be a number and the frequency above zero.".into());
-            }
-            (
-                K::VoltageSource {
-                    waveform: Waveform::Sine {
-                        offset: 0.0,
-                        amplitude,
-                        frequency,
-                        delay: 0.0,
-                        damping: 0.0,
-                        phase: 0.0,
-                    },
-                },
-                format!(
-                    "sine source {} peak at {}",
-                    format_value(amplitude, "V"),
-                    format_value(frequency, "Hz")
-                ),
-            )
-        }
-        "isource" => {
-            let v = number()?;
-            (
-                K::CurrentSource {
-                    waveform: Waveform::Dc(v),
-                },
-                format!("DC current source {}", format_value(v, "A")),
-            )
-        }
-        "diode" => {
-            let value = if value.eq_ignore_ascii_case("zener") {
-                GENERIC_ZENER
-            } else {
-                value
-            };
-            let model = model_name(value, ModelKind::Diode, GENERIC_DIODE, |m| K::Diode {
-                model: m,
-            })?;
-            (
-                K::Diode {
-                    model: model.clone(),
-                },
-                format!("diode {model}"),
-            )
-        }
-        "npn" | "pnp" => {
-            let (polarity, expected, generic) = if word == "npn" {
-                (Polarity::N, ModelKind::Npn, GENERIC_NPN)
-            } else {
-                (Polarity::P, ModelKind::Pnp, GENERIC_PNP)
-            };
-            let model = model_name(value, expected, generic, |m| K::Bjt { polarity, model: m })?;
-            (
-                K::Bjt {
-                    polarity,
-                    model: model.clone(),
-                },
-                format!("{word} transistor {model}"),
-            )
-        }
-        "nmos" | "pmos" => {
-            let (polarity, expected, generic) = if word == "nmos" {
-                (Polarity::N, ModelKind::Nmos, GENERIC_NMOS)
-            } else {
-                (Polarity::P, ModelKind::Pmos, GENERIC_PMOS)
-            };
-            let model = model_name(value, expected, generic, |m| K::Mosfet {
-                polarity,
-                model: m,
-            })?;
-            (
-                K::Mosfet {
-                    polarity,
-                    model: model.clone(),
-                },
-                format!("{word} {model}"),
-            )
-        }
-        "opamp" => {
-            let canonical = dunbrec_core::schematic::opamp_subckt(value).map(|(name, _)| name);
-            let part = OPAMP_PARTS
-                .iter()
-                .find(|p| {
-                    canonical.is_some()
-                        && dunbrec_core::schematic::opamp_subckt(p).map(|(name, _)| name)
-                            == canonical
-                })
-                .ok_or_else(|| {
-                    format!(
-                        "there is no op-amp called {value}; use one of {}.",
-                        OPAMP_PARTS.join(", ")
-                    )
-                })?;
-            (
-                K::OpAmp {
-                    part: part.to_string(),
-                },
-                format!("op-amp {part}"),
-            )
-        }
-        "timer555" => (K::Timer555, "555 timer".to_string()),
-        "lm386" => (K::Lm386, "LM386 audio amplifier".to_string()),
-        "lm7805" => (K::Lm7805, "7805 regulator".to_string()),
-        "lm317" => (K::Lm317, "LM317 regulator".to_string()),
-        "and" | "or" | "nand" | "nor" | "xor" | "xnor" => {
-            let op = match word {
-                "and" => GateOp::And,
-                "or" => GateOp::Or,
-                "nand" => GateOp::Nand,
-                "nor" => GateOp::Nor,
-                "xor" => GateOp::Xor,
-                _ => GateOp::Xnor,
-            };
-            (
-                K::Gate {
-                    op,
-                    delay: logic_delay(value)?,
-                },
-                format!("{} gate", word.to_ascii_uppercase()),
-            )
-        }
-        "not" => (
-            K::Inverter {
-                delay: logic_delay(value)?,
+    }
+    let most = match kind {
+        K::VariableCapacitor { maximum, .. } => maximum,
+        _ => 0.0,
+    };
+    let summary = format!("variable capacitor, up to {}", format_value(most, "F"));
+    Ok((kind, summary))
+}
+
+/// A switch.
+fn switch(value: &str) -> Result<(K, String), String> {
+    let closed = match value.to_ascii_lowercase().as_str() {
+        "closed" => true,
+        "open" => false,
+        _ => return Err("a switch is either open or closed.".into()),
+    };
+    Ok((
+        K::Switch {
+            closed,
+            r_on: SWITCH_R_ON,
+            r_off: SWITCH_R_OFF,
+            momentary: false,
+        },
+        format!("switch, {}", value.to_ascii_lowercase()),
+    ))
+}
+
+/// A DC voltage source.
+fn voltage_source(value: &str) -> Result<(K, String), String> {
+    let v = number(value)?;
+    Ok((
+        K::VoltageSource {
+            waveform: Waveform::Dc(v),
+        },
+        format!("DC voltage source {}", format_value(v, "V")),
+    ))
+}
+
+/// A sine source.
+fn sine_source(value: &str) -> Result<(K, String), String> {
+    let (amp, freq) = value
+        .split_once('@')
+        .ok_or("write the value as amplitude@frequency, such as 0.1@1k.")?;
+    let amplitude = parse_eng(amp).map_err(|e| e.to_string())?;
+    let frequency = parse_eng(freq).map_err(|e| e.to_string())?;
+    if !(amplitude.is_finite() && frequency > 0.0 && frequency.is_finite()) {
+        return Err("the amplitude must be a number and the frequency above zero.".into());
+    }
+    Ok((
+        K::VoltageSource {
+            waveform: Waveform::Sine {
+                offset: 0.0,
+                amplitude,
+                frequency,
+                delay: 0.0,
+                damping: 0.0,
+                phase: 0.0,
             },
-            "inverter".to_string(),
+        },
+        format!(
+            "sine source {} peak at {}",
+            format_value(amplitude, "V"),
+            format_value(frequency, "Hz")
         ),
-        "dff" => (
-            K::DFlipFlop {
-                delay: logic_delay(value)?,
-            },
-            "D flip-flop".to_string(),
+    ))
+}
+
+/// A DC current source.
+fn current_source(value: &str) -> Result<(K, String), String> {
+    let v = number(value)?;
+    Ok((
+        K::CurrentSource {
+            waveform: Waveform::Dc(v),
+        },
+        format!("DC current source {}", format_value(v, "A")),
+    ))
+}
+
+/// A diode.
+fn diode(value: &str) -> Result<(K, String), String> {
+    let value = if value.eq_ignore_ascii_case("zener") {
+        GENERIC_ZENER
+    } else {
+        value
+    };
+    let model = model_name(value, ModelKind::Diode, GENERIC_DIODE, |m| K::Diode {
+        model: m,
+    })?;
+    Ok((
+        K::Diode {
+            model: model.clone(),
+        },
+        format!("diode {model}"),
+    ))
+}
+
+/// A bipolar transistor.
+fn bipolar(word: &str, value: &str) -> Result<(K, String), String> {
+    let (polarity, expected, generic) = if word == "npn" {
+        (Polarity::N, ModelKind::Npn, GENERIC_NPN)
+    } else {
+        (Polarity::P, ModelKind::Pnp, GENERIC_PNP)
+    };
+    let model = model_name(value, expected, generic, |m| K::Bjt { polarity, model: m })?;
+    Ok((
+        K::Bjt {
+            polarity,
+            model: model.clone(),
+        },
+        format!("{word} transistor {model}"),
+    ))
+}
+
+/// A MOSFET.
+fn mosfet(word: &str, value: &str) -> Result<(K, String), String> {
+    let (polarity, expected, generic) = if word == "nmos" {
+        (Polarity::N, ModelKind::Nmos, GENERIC_NMOS)
+    } else {
+        (Polarity::P, ModelKind::Pmos, GENERIC_PMOS)
+    };
+    let model = model_name(value, expected, generic, |m| K::Mosfet {
+        polarity,
+        model: m,
+    })?;
+    Ok((
+        K::Mosfet {
+            polarity,
+            model: model.clone(),
+        },
+        format!("{word} {model}"),
+    ))
+}
+
+/// An op-amp.
+fn op_amp(value: &str) -> Result<(K, String), String> {
+    let canonical = dunbrec_core::schematic::opamp_subckt(value).map(|(name, _)| name);
+    let part = OPAMP_PARTS
+        .iter()
+        .find(|p| {
+            canonical.is_some()
+                && dunbrec_core::schematic::opamp_subckt(p).map(|(name, _)| name) == canonical
+        })
+        .ok_or_else(|| {
+            format!(
+                "there is no op-amp called {value}; use one of {}.",
+                OPAMP_PARTS.join(", ")
+            )
+        })?;
+    Ok((
+        K::OpAmp {
+            part: part.to_string(),
+        },
+        format!("op-amp {part}"),
+    ))
+}
+
+/// A logic gate.
+fn gate(word: &str, value: &str) -> Result<(K, String), String> {
+    let op = match word {
+        "and" => GateOp::And,
+        "or" => GateOp::Or,
+        "nand" => GateOp::Nand,
+        "nor" => GateOp::Nor,
+        "xor" => GateOp::Xor,
+        _ => GateOp::Xnor,
+    };
+    Ok((
+        K::Gate {
+            op,
+            delay: logic_delay(value)?,
+        },
+        format!("{} gate", word.to_ascii_uppercase()),
+    ))
+}
+
+/// A logic clock.
+fn clock(value: &str) -> Result<(K, String), String> {
+    let f = positive(value)?;
+    Ok((
+        K::Clock {
+            frequency: f,
+            duty: 0.5,
+        },
+        format!("clock {}", format_value(f, "Hz")),
+    ))
+}
+
+/// A logic switch.
+fn logic_switch(value: &str) -> Result<(K, String), String> {
+    let high = match value.to_ascii_lowercase().as_str() {
+        "high" => true,
+        "low" => false,
+        _ => return Err("a logic switch is either low or high.".into()),
+    };
+    Ok((
+        K::LogicSwitch { high },
+        format!("logic switch, {}", value.to_ascii_lowercase()),
+    ))
+}
+
+/// A switch with more than one contact.
+fn multi_switch(word: &str, value: &str) -> Result<(K, String), String> {
+    let form = match word {
+        "spdt" => SwitchForm::Spdt,
+        "dpst" => SwitchForm::Dpst,
+        _ => SwitchForm::Dpdt,
+    };
+    let thrown = match value.to_ascii_lowercase().as_str() {
+        "rest" => false,
+        "thrown" => true,
+        _ => return Err("the switch is either rest or thrown.".into()),
+    };
+    Ok((
+        K::MultiSwitch {
+            form,
+            thrown,
+            r_on: SWITCH_R_ON,
+            r_off: SWITCH_R_OFF,
+        },
+        format!("{} switch", form.name()),
+    ))
+}
+
+/// A push button.
+fn push_button(value: &str) -> Result<(K, String), String> {
+    let closed = match value.to_ascii_lowercase().as_str() {
+        "closed" => true,
+        "open" => false,
+        _ => return Err("a push button rests either open or closed.".into()),
+    };
+    Ok((
+        K::Switch {
+            closed,
+            r_on: SWITCH_R_ON,
+            r_off: SWITCH_R_OFF,
+            momentary: true,
+        },
+        format!(
+            "push button, normally {}",
+            if closed { "closed" } else { "open" }
         ),
-        "counter4" => (
-            K::Counter4 {
-                delay: logic_delay(value)?,
-            },
-            "4-bit counter".to_string(),
-        ),
-        "clock" => {
-            let f = positive()?;
-            (
-                K::Clock {
-                    frequency: f,
-                    duty: 0.5,
-                },
-                format!("clock {}", format_value(f, "Hz")),
-            )
-        }
-        "logicswitch" => {
-            let high = match value.to_ascii_lowercase().as_str() {
-                "high" => true,
-                "low" => false,
-                _ => return Err("a logic switch is either low or high.".into()),
-            };
-            (
-                K::LogicSwitch { high },
-                format!("logic switch, {}", value.to_ascii_lowercase()),
-            )
-        }
-        "logicled" => (K::LogicLed, "logic LED".to_string()),
-        "vpulse" => pulse_source(value)?,
-        "vcvs" => {
-            let gain = number()?;
-            (
-                K::Vcvs { gain },
-                format!("voltage-controlled voltage source ×{gain}"),
-            )
-        }
-        "vccs" => {
-            let g = number()?;
-            (
-                K::Vccs {
-                    transconductance: g,
-                },
-                format!("voltage-controlled current source {}", format_value(g, "S")),
-            )
-        }
-        "ccvs" => {
-            let r = number()?;
-            (
-                K::Ccvs { transresistance: r },
-                format!("current-controlled voltage source {}", format_value(r, "Ω")),
-            )
-        }
-        "cccs" => {
-            let gain = number()?;
-            (
-                K::Cccs { gain },
-                format!("current-controlled current source ×{gain}"),
-            )
-        }
-        "spdt" | "dpst" | "dpdt" => {
-            let form = match word {
-                "spdt" => SwitchForm::Spdt,
-                "dpst" => SwitchForm::Dpst,
-                _ => SwitchForm::Dpdt,
-            };
-            let thrown = match value.to_ascii_lowercase().as_str() {
-                "rest" => false,
-                "thrown" => true,
-                _ => return Err("the switch is either rest or thrown.".into()),
-            };
-            (
-                K::MultiSwitch {
-                    form,
-                    thrown,
-                    r_on: SWITCH_R_ON,
-                    r_off: SWITCH_R_OFF,
-                },
-                format!("{} switch", form.name()),
-            )
-        }
-        "button" => {
-            let closed = match value.to_ascii_lowercase().as_str() {
-                "closed" => true,
-                "open" => false,
-                _ => return Err("a push button rests either open or closed.".into()),
-            };
-            (
-                K::Switch {
-                    closed,
-                    r_on: SWITCH_R_ON,
-                    r_off: SWITCH_R_OFF,
-                    momentary: true,
-                },
-                format!(
-                    "push button, normally {}",
-                    if closed { "closed" } else { "open" }
-                ),
-            )
-        }
-        "cd4066" => (
-            K::Cd4066 {
-                r_on: CD4066_DEFAULT_R_ON,
-            },
-            "CD4066 analog switch".to_string(),
-        ),
-        "led" => {
-            let colour = led_colour(value)?;
-            (K::Led { colour }, format!("{} LED", colour.name()))
-        }
-        "ledbar" => {
-            let colour = led_colour(value)?;
-            (
-                K::LedBar { colour },
-                format!("{} 10-segment LED bar", colour.name()),
-            )
-        }
-        "7seg-cathode" | "7seg-anode" | "4digit-cathode" | "4digit-anode" => {
-            let colour = led_colour(value)?;
-            let common = if word.ends_with("cathode") {
-                CommonPin::Cathode
-            } else {
-                CommonPin::Anode
-            };
-            let (kind, what) = if word.starts_with('7') {
-                (K::SevenSegment { colour, common }, "7-segment display")
-            } else {
-                (K::FourDigit { colour, common }, "4-digit display")
-            };
-            (kind, format!("{} {what}, {}", colour.name(), common.name()))
-        }
-        "atmega328p" => {
-            let firmware = if value.eq_ignore_ascii_case("none") {
-                String::new()
-            } else {
-                value.to_string()
-            };
-            let program = if firmware.is_empty() {
-                "no program yet"
-            } else {
-                value
-            };
-            let summary = format!("ATmega328P microcontroller, {program}");
-            (
-                K::Mcu {
-                    firmware,
-                    clock: DEFAULT_MCU_CLOCK,
-                },
-                summary,
-            )
-        }
-        other => {
-            let words: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
-            return Err(format!(
-                "“{other}” is not a part I can add. Use: {}.",
-                words.join(", ")
-            ));
-        }
-    })
+    ))
+}
+
+/// A 7-segment display of one digit or four.
+fn digit_display(word: &str, value: &str) -> Result<(K, String), String> {
+    let colour = led_colour(value)?;
+    let common = if word.ends_with("cathode") {
+        CommonPin::Cathode
+    } else {
+        CommonPin::Anode
+    };
+    let (kind, what) = if word.starts_with('7') {
+        (K::SevenSegment { colour, common }, "7-segment display")
+    } else {
+        (K::FourDigit { colour, common }, "4-digit display")
+    };
+    Ok((kind, format!("{} {what}, {}", colour.name(), common.name())))
+}
+
+/// A microcontroller and its program.
+fn microcontroller(value: &str) -> Result<(K, String), String> {
+    let firmware = if value.eq_ignore_ascii_case("none") {
+        String::new()
+    } else {
+        value.to_string()
+    };
+    let program = if firmware.is_empty() {
+        "no program yet"
+    } else {
+        value
+    };
+    let summary = format!("ATmega328P microcontroller, {program}");
+    Ok((
+        K::Mcu {
+            firmware,
+            clock: DEFAULT_MCU_CLOCK,
+        },
+        summary,
+    ))
 }
 
 /// "transformer 10:1", for the card.

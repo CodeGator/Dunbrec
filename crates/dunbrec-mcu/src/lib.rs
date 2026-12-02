@@ -37,7 +37,7 @@ pub mod programs;
 
 pub use avr::{
     ARDUINO_NAMES, Atmega328p, CpuSnapshot, DEFAULT_CLOCK, FLASH_BYTES, PIN_COUNT, PIN_NAMES,
-    PinDrive, Stop,
+    PinDrive, Stop, TooLarge,
 };
 
 #[cfg(test)]

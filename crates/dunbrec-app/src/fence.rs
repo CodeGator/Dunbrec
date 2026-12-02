@@ -23,7 +23,7 @@ use dunbrec_core::files::read_text;
 use dunbrec_core::{
     ComponentKind, Diagnostic, Netlist, SOURCE_PREFIX, SourceFile, source_language_of,
 };
-use dunbrec_mcu::firmware::{BUILTIN_PREFIX, FirmwareFiles};
+use dunbrec_mcu::firmware::{BUILTIN_PREFIX, FileError, FirmwareFiles};
 
 use crate::project::{normalize, strip_prefix_ci};
 
@@ -135,16 +135,15 @@ impl Files {
 }
 
 impl FirmwareFiles for Files {
-    fn read(&self, name: &str, limit: u64) -> Result<String, String> {
+    fn read(&self, name: &str, limit: u64) -> Result<String, FileError> {
         let (name, dir) = (name.trim(), self.dir.as_deref());
         // What the circuit holds in memory is not asked for here.
         if let Some(remote) = refusal(name, &self.root, dir, &BTreeMap::new()) {
-            let why = if remote {
-                "is on another computer or a device"
+            return Err(if remote {
+                FileError::Remote(name.to_string())
             } else {
-                "is outside the project folder"
-            };
-            return Err(format!("“{name}” {why}, so it was not used."));
+                FileError::Outside(name.to_string())
+            });
         }
         let path = dir.map_or_else(|| PathBuf::from(name), |dir| dir.join(name));
         // A source file is read where it was judged to be.
@@ -153,7 +152,11 @@ impl FirmwareFiles for Files {
         } else {
             path
         };
-        read_text(&path, limit).map_err(|e| format!("cannot read {}: {e}", path.display()))
+        read_text(&path, limit).map_err(|e| FileError::Unreadable {
+            name: path.display().to_string(),
+            kind: e.kind(),
+            why: e.to_string(),
+        })
     }
 }
 
@@ -244,17 +247,27 @@ mod tests {
         assert_eq!(files.read("in.asm", 100).unwrap(), "nop");
         // There is a file there, and it is not given.
         let refused = |name: &str| files.read(name, 100).unwrap_err();
-        assert!(refused("../out.asm").contains("outside the project"));
+        assert_eq!(
+            refused("../out.asm"),
+            FileError::Outside("../out.asm".into())
+        );
         let absolute = base.join("out.asm");
-        assert!(refused(absolute.to_str().unwrap()).contains("outside the project"));
-        assert!(refused(r"\\server\share\x.hex").contains("another computer"));
-        assert!(refused(r"\\server\share\x.ino").contains("another computer"));
+        assert!(matches!(
+            refused(absolute.to_str().unwrap()),
+            FileError::Outside(_)
+        ));
+        for name in [r"\\server\share\x.hex", r"\\server\share\x.ino"] {
+            assert_eq!(refused(name), FileError::Remote(name.into()));
+        }
         // A compiled image from elsewhere on this computer is fine.
         assert!(files.read("../out.hex", 100).is_ok());
         // With no project and no file, no source is read at all.
         let nowhere = Files::default();
         assert!(nowhere.read("in.asm", 100).is_err());
-        assert!(files.read("in.asm", 2).unwrap_err().contains("cannot read"));
+        assert!(matches!(
+            files.read("in.asm", 2),
+            Err(FileError::Unreadable { .. })
+        ));
         std::fs::remove_dir_all(&base).unwrap();
     }
 

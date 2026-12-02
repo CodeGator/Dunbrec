@@ -28,11 +28,13 @@ pub(super) struct PaneViewer<'a> {
     pub(super) properties: &'a mut Properties,
     pub(super) code: &'a mut CodeEditor,
     pub(super) debugger: &'a mut Debugger,
-    pub(super) live: &'a mut Option<LiveSim>,
+    pub(super) live: Option<&'a mut LiveSim>,
     pub(super) palette_search: &'a mut String,
     pub(super) netlist: &'a Netlist,
     pub(super) dc: &'a Option<DcResults>,
-    pub(super) latest: &'a Option<Sample>,
+    /// Whether the DC operating point is still being calculated.
+    pub(super) dc_pending: bool,
+    pub(super) latest: Option<&'a Sample>,
     /// What the assistant is told the circuit is doing.
     pub(super) readings: &'a dyn Fn() -> crate::assistant::Readings,
     pub(super) running: bool,
@@ -82,8 +84,13 @@ impl TabViewer for PaneViewer<'_> {
             Pane::Circuit(_) if self.program.is_some() => {
                 let name = self.program.unwrap_or_default();
                 egui::Frame::new().inner_margin(6).show(ui, |ui| {
-                    self.code
-                        .show_file(ui, self.doc, self.debugger, self.live, name);
+                    self.code.show_file(
+                        ui,
+                        self.doc,
+                        self.debugger,
+                        self.live.as_deref_mut(),
+                        name,
+                    );
                 });
             }
             Pane::Circuit(id) => {
@@ -94,7 +101,7 @@ impl TabViewer for PaneViewer<'_> {
                     canvas: &mut *self.canvas,
                     code: &mut *self.code,
                     debugger: &mut *self.debugger,
-                    live: &mut *self.live,
+                    live: self.live.as_deref_mut(),
                     hidden: &mut *self.hidden,
                     netlist: self.netlist,
                     annotations: self.annotations,
@@ -131,7 +138,14 @@ impl TabViewer for PaneViewer<'_> {
                 });
             }
             Pane::Checks => checks_ui(ui, self.netlist, self.doc.schematic()),
-            Pane::Values => values_ui(ui, self.netlist, self.running, self.latest, self.dc),
+            Pane::Values => values_ui(
+                ui,
+                self.netlist,
+                self.running,
+                self.latest,
+                self.dc,
+                self.dc_pending,
+            ),
             Pane::Project => {
                 let embedded = if self.doc.path().is_some() {
                     project::embedded_count(self.doc.schematic())
@@ -276,7 +290,7 @@ struct DocViewer<'a> {
     canvas: &'a mut Canvas,
     code: &'a mut CodeEditor,
     debugger: &'a mut Debugger,
-    live: &'a mut Option<LiveSim>,
+    live: Option<&'a mut LiveSim>,
     /// Source files whose tabs are closed.
     hidden: &'a mut std::collections::BTreeSet<String>,
     netlist: &'a Netlist,
@@ -314,7 +328,7 @@ impl TabViewer for DocViewer<'_> {
             ),
             DocTab::Source(name) => {
                 self.code
-                    .show_file(ui, self.doc, self.debugger, self.live, name);
+                    .show_file(ui, self.doc, self.debugger, self.live.as_deref_mut(), name);
             }
         }
     }
