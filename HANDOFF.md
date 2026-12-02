@@ -8,18 +8,18 @@ quotes; git has those.
 
 ## Status (2026-12-02)
 
-- **0.9.0** is released and published. **0.10.0** is on branch `0.10.0`.
+- **0.10.0** is released and published. **0.11.0** is on branch `0.11.0`.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes). Not yet tried with a request from an outside fork.
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
-- On `0.10.0` the user has also tried, and found working (2 December): the project panel after a
+- In 0.10.0 the user has also tried, and found working (2 December): the project panel after a
   change of program, breakpoints, a rename to a taken name, re-importing a SPICE export that
   holds a chip, and running a program file from the project.
 - The relays' 12 and 24 V coil resistances, inductances and switching times were not checked
   against a maker's data sheet.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
   this file and commit messages). The user asked for the fixes to be made for them: most are
-  done and released in 0.9.0; the larger reorganisations are not done. The report records the
+  done and released in 0.9.0 and 0.10.0; the larger reorganisations are not done. The report records the
   state of each item.
 - 811 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
