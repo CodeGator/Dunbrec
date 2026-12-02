@@ -102,500 +102,16 @@ impl Properties {
     ) -> Option<Edit> {
         let id = c.id;
         let mut edit: Option<Edit> = None;
-        let set_kind = |kind: ComponentKind| -> Option<Edit> {
-            Some(Box::new(move |s: &mut Schematic| {
-                // A model picked from the library is copied into the schematic.
-                crate::library::ensure_model(s, &kind);
-                if let Some(c) = s.component_mut(id) {
-                    c.kind = kind;
-                }
-            }))
-        };
 
         ui.heading(kind_name(&c.kind));
         egui::Grid::new("props")
             .num_columns(2)
             .spacing([8.0, 6.0])
             .show(ui, |ui| {
-                if !matches!(c.kind, ComponentKind::Ground | ComponentKind::Junction)
-                    && let Some(d) =
-                        self.text_field(ui, &key(id, "des"), "Designator", &c.designator)
-                {
-                    let d = d.trim().to_string();
-                    if !d.is_empty() {
-                        edit = Some(Box::new(move |s| {
-                            if let Some(c) = s.component_mut(id) {
-                                c.designator = d;
-                            }
-                        }));
-                    }
-                }
-
-                let mut k = c.kind.clone();
-                let changed = match &mut k {
-                    ComponentKind::Ground | ComponentKind::Junction => false,
-                    ComponentKind::Resistor { resistance } => {
-                        self.value(ui, id, "Resistance", "Ω", resistance)
-                    }
-                    ComponentKind::Capacitor {
-                        capacitance,
-                        initial_voltage,
-                    } => {
-                        self.value(ui, id, "Capacitance", "F", capacitance)
-                            | self.optional_value(ui, id, "Initial voltage", "V", initial_voltage)
-                    }
-                    ComponentKind::Inductor {
-                        inductance,
-                        initial_current,
-                        resistance,
-                    } => {
-                        let mut changed = self.value(ui, id, "Inductance", "H", inductance);
-                        changed |= self.value(ui, id, "Resistance", "Ω", resistance);
-                        changed |=
-                            self.optional_value(ui, id, "Initial current", "A", initial_current);
-                        help_row(
-                            ui,
-                            "Resistance is that of the coil's wire. In a tuned circuit, \
-                             more resistance makes the tuning less sharp: Q = 6.28 × \
-                             frequency × inductance ÷ resistance. A medium wave coil has a \
-                             few ohms.",
-                        );
-                        changed
-                    }
-                    kind @ ComponentKind::VariableCapacitor { .. } => {
-                        self.variable_capacitor(ui, id, kind)
-                    }
-                    ComponentKind::Antenna { stations } => self.antenna(ui, id, stations),
-                    ComponentKind::Earphone { capacitance } => {
-                        let changed = self.value(ui, id, "Capacitance", "F", capacitance);
-                        help_row(
-                            ui,
-                            "A crystal earphone draws almost no current, which suits a \
-                             crystal radio. Connect about 47 kΩ across it to give the \
-                             detector a discharge path.\n\n\
-                             It makes no sound. While the circuit runs, the frequency and \
-                             voltage of the signal are shown beside it.",
-                        );
-                        changed
-                    }
-                    ComponentKind::Transformer {
-                        ratio,
-                        primary_inductance,
-                        coupling,
-                        primary_resistance,
-                        secondary_resistance,
-                        ..
-                    } => {
-                        self.ratio(ui, id, ratio)
-                            | self.value(ui, id, "Primary inductance", "H", primary_inductance)
-                            | self.number(ui, id, "Coupling", coupling)
-                            | self.value(ui, id, "Primary resistance", "Ω", primary_resistance)
-                            | self.value(ui, id, "Secondary resistance", "Ω", secondary_resistance)
-                    }
-                    ComponentKind::VoltageSource { waveform } => {
-                        self.waveform(ui, id, "V", waveform)
-                    }
-                    ComponentKind::CurrentSource { waveform } => {
-                        self.waveform(ui, id, "A", waveform)
-                    }
-                    ComponentKind::Diode { model } => {
-                        self.model_choice(ui, id, schematic, ModelKind::Diode, model)
-                    }
-                    ComponentKind::Bjt { polarity, model } => {
-                        let mk = if *polarity == Polarity::N {
-                            ModelKind::Npn
-                        } else {
-                            ModelKind::Pnp
-                        };
-                        self.model_choice(ui, id, schematic, mk, model)
-                    }
-                    ComponentKind::Mosfet { polarity, model } => {
-                        let mk = if *polarity == Polarity::N {
-                            ModelKind::Nmos
-                        } else {
-                            ModelKind::Pmos
-                        };
-                        self.model_choice(ui, id, schematic, mk, model)
-                    }
-                    ComponentKind::Switch {
-                        closed,
-                        r_on,
-                        r_off,
-                        momentary,
-                    } => {
-                        ui.label("Closed");
-                        let a = ui.checkbox(closed, "").changed();
-                        ui.end_row();
-                        ui.label("Push button");
-                        let b = ui.checkbox(momentary, "").changed();
-                        ui.end_row();
-                        a | b
-                            | self.value(ui, id, "On resistance", "Ω", r_on)
-                            | self.value(ui, id, "Off resistance", "Ω", r_off)
-                    }
-                    ComponentKind::MultiSwitch {
-                        thrown,
-                        r_on,
-                        r_off,
-                        ..
-                    } => {
-                        ui.label("Thrown");
-                        let a = ui.checkbox(thrown, "").changed();
-                        ui.end_row();
-                        a | self.value(ui, id, "On resistance", "Ω", r_on)
-                            | self.value(ui, id, "Off resistance", "Ω", r_off)
-                    }
-                    kind @ ComponentKind::Relay { .. } => self.relay(ui, id, kind),
-                    ComponentKind::Potentiometer { resistance, wiper } => {
-                        let a = self.value(ui, id, "Resistance", "Ω", resistance);
-                        ui.label("Wiper");
-                        let slider = ui.add(egui::Slider::new(wiper, 0.0..=1.0).fixed_decimals(2));
-                        ui.end_row();
-                        if slider.dragged() && !slider.drag_started() {
-                            self.continuous = true;
-                        }
-                        a | slider.changed()
-                    }
-                    ComponentKind::Vcvs { gain } => self.value(ui, id, "Gain", "V/V", gain),
-                    ComponentKind::Vccs { transconductance } => {
-                        self.value(ui, id, "Transconductance", "S", transconductance)
-                    }
-                    ComponentKind::Ccvs { transresistance } => {
-                        self.value(ui, id, "Transresistance", "Ω", transresistance)
-                    }
-                    ComponentKind::Cccs { gain } => self.value(ui, id, "Gain", "A/A", gain),
-                    ComponentKind::Gate { op, delay } => {
-                        ui.label("Function");
-                        let before = *op;
-                        egui::ComboBox::from_id_salt(("gate", id))
-                            .selected_text(op.name())
-                            .show_ui(ui, |ui| {
-                                for o in dunbrec_core::GateOp::ALL {
-                                    ui.selectable_value(op, o, o.name());
-                                }
-                            });
-                        ui.end_row();
-                        (*op != before) | self.value(ui, id, "Delay", "s", delay)
-                    }
-                    ComponentKind::Inverter { delay }
-                    | ComponentKind::DFlipFlop { delay }
-                    | ComponentKind::Counter4 { delay } => self.value(ui, id, "Delay", "s", delay),
-                    ComponentKind::Clock { frequency, duty } => {
-                        let a = self.value(ui, id, "Frequency", "Hz", frequency);
-                        ui.label("Duty cycle");
-                        let slider = ui.add(egui::Slider::new(duty, 0.05..=0.95).fixed_decimals(2));
-                        ui.end_row();
-                        if slider.dragged() && !slider.drag_started() {
-                            self.continuous = true;
-                        }
-                        a | slider.changed()
-                    }
-                    ComponentKind::LogicSwitch { high } => {
-                        ui.label("Output");
-                        let r = ui.checkbox(high, "high").changed();
-                        ui.end_row();
-                        r
-                    }
-                    ComponentKind::LogicLed => false,
-                    ComponentKind::Led { colour } | ComponentKind::LedBar { colour } => {
-                        led_colour(ui, id, colour)
-                    }
-                    kind @ (ComponentKind::SevenSegment { .. }
-                    | ComponentKind::FourDigit { .. }) => {
-                        let digits = kind.digit_count();
-                        let (ComponentKind::SevenSegment { colour, common }
-                        | ComponentKind::FourDigit { colour, common }) = kind
-                        else {
-                            unreachable!("a digit display")
-                        };
-                        let recoloured = led_colour(ui, id, colour);
-                        ui.label(if digits == 1 {
-                            "Common pin"
-                        } else {
-                            "Common pins"
-                        });
-                        let before = *common;
-                        egui::ComboBox::from_id_salt(("common", id))
-                            .selected_text(common.name())
-                            .show_ui(ui, |ui| {
-                                for c in CommonPin::ALL {
-                                    ui.selectable_value(common, c, c.name());
-                                }
-                            });
-                        ui.end_row();
-                        help_row(
-                            ui,
-                            match (digits, *common) {
-                                (1, CommonPin::Cathode) => {
-                                    "Connect COM to ground. To light a segment, drive its \
-                                     pin high through a resistor."
-                                }
-                                (1, CommonPin::Anode) => {
-                                    "Connect COM to the supply. To light a segment, pull \
-                                     its pin low through a resistor."
-                                }
-                                (_, CommonPin::Cathode) => {
-                                    "To light a digit, pull its pin (D1 to D4) to ground. \
-                                     Drive the segments high through resistors, and light \
-                                     one digit at a time in turn. A digit pin carries the \
-                                     current of all its segments, so switch it with a \
-                                     transistor."
-                                }
-                                (_, CommonPin::Anode) => {
-                                    "To light a digit, connect its pin (D1 to D4) to the \
-                                     supply. Pull the segments low through resistors, and \
-                                     light one digit at a time in turn. A digit pin carries \
-                                     the current of all its segments, so switch it with a \
-                                     transistor."
-                                }
-                            },
-                        );
-                        recoloured || *common != before
-                    }
-                    ComponentKind::OpAmp { part } => {
-                        ui.label("Part");
-                        let before = part.clone();
-                        egui::ComboBox::from_id_salt(("opamp", id))
-                            .selected_text(part.as_str())
-                            .show_ui(ui, |ui| {
-                                for p in dunbrec_core::OPAMP_PARTS {
-                                    ui.selectable_value(part, p.to_string(), *p);
-                                }
-                            });
-                        ui.end_row();
-                        help_row(ui, &opamp_help(part));
-                        *part != before
-                    }
-                    ComponentKind::Cd4066 { r_on } => {
-                        let changed = self.value(ui, id, "On resistance", "Ω", r_on);
-                        help_row(
-                            ui,
-                            "CD4066B: four analog switches, 3 to 18 V supply.\n\n\
-                             A switch is on when its control pin is above half of VDD, \
-                             and off when it is below. When on, it passes signals \
-                             either way between its two pins. Signals must stay between \
-                             VSS and VDD.\n\n\
-                             The on resistance depends on the supply: typically 470 Ω \
-                             at 5 V, 180 Ω at 10 V and 125 Ω at 15 V. Connect unused \
-                             control pins to VSS.",
-                        );
-                        changed
-                    }
-                    ComponentKind::Microphone {
-                        amplitude,
-                        frequency,
-                    } => {
-                        let mut changed = self.value(ui, id, "Frequency", "Hz", frequency);
-                        changed |= self.value(ui, id, "Signal", "A", amplitude);
-                        help_row(
-                            ui,
-                            "Connect a resistor, usually 2.2 kΩ, from + to a 3 to 10 V \
-                             supply, and connect − to ground. Take the audio from + through \
-                             a capacitor. The microphone draws about 0.4 mA.\n\n\
-                             It produces a sine wave at the set Frequency. Signal is the \
-                             peak change in its current: 10 µA gives 22 mV peak across 2.2 \
-                             kΩ. Set Signal to 0 for silence.",
-                        );
-                        changed
-                    }
-                    ComponentKind::Speaker { impedance } => {
-                        ui.label("Impedance");
-                        let before = *impedance;
-                        egui::ComboBox::from_id_salt(("speaker", id))
-                            .selected_text(format_value(*impedance, "Ω"))
-                            .show_ui(ui, |ui| {
-                                for z in dunbrec_core::SPEAKER_IMPEDANCES {
-                                    ui.selectable_value(impedance, z, format_value(z, "Ω"));
-                                }
-                            });
-                        ui.end_row();
-                        help_row(
-                            ui,
-                            "A loudspeaker, simulated as a resistance and a small coil \
-                             inductance. While the circuit runs, the power it receives is \
-                             shown beside it.\n\n\
-                             A real speaker should not have DC across it. If there is a DC \
-                             voltage, connect the speaker through a capacitor.",
-                        );
-                        *impedance != before
-                    }
-                    ComponentKind::Lm7805 => {
-                        help_row(
-                            ui,
-                            "7805: holds OUT at 5 V above GND and supplies up to about 1.5 \
-                             A. IN must be 7 to 35 V.\n\n\
-                             The output current is limited, and the limit is lower when \
-                             there is a large voltage across the chip. Heating is not \
-                             simulated.\n\n\
-                             Add 330 nF at IN and 100 nF at OUT.",
-                        );
-                        false
-                    }
-                    ComponentKind::Lm317 => {
-                        help_row(
-                            ui,
-                            "LM317: holds OUT at 1.25 V above ADJ. Connect R1 from OUT to \
-                             ADJ, and R2 from ADJ to ground. The output is then 1.25 V × (1 \
-                             + R2 / R1) + 50 µA × R2.\n\n\
-                             R1 is usually 240 Ω, which also draws the 4 mA the chip needs \
-                             in order to regulate. IN must be about 2 V above OUT. Heating \
-                             is not simulated.",
-                        );
-                        false
-                    }
-                    ComponentKind::Lm386 => {
-                        help_row(
-                            ui,
-                            "LM386 audio power amplifier, with a single 4 to 12 V supply.\n\n\
-                             The gain is 20. Connect 10 µF between pins G1 and G8 to raise \
-                             it to 200. For a gain in between, add a resistor in series \
-                             with that capacitor.\n\n\
-                             The output rests at half the supply voltage, so connect the \
-                             speaker through a capacitor (e.g. 220 µF). Input signals are \
-                             measured from ground. A capacitor from BYP to ground keeps out \
-                             supply noise.",
-                        );
-                        false
-                    }
-                    ComponentKind::Timer555 => {
-                        help_row(
-                            ui,
-                            "Bipolar NE555, 4.5 to 16 V supply.\n\n\
-                             The output goes high (VCC − 1.4 V) when TRIG falls below \
-                             1/3 VCC. It goes low when THR rises above CTRL, which sits \
-                             at 2/3 VCC. While the output is low, DIS is shorted to \
-                             GND.\n\n\
-                             RESET below 0.7 V forces the output low. If you do not use \
-                             RESET, connect it to VCC.",
-                        );
-                        false
-                    }
-                    ComponentKind::Mcu { firmware, clock } => {
-                        let mut changed = false;
-                        if let Some(f) =
-                            self.text_field(ui, &key(id, "firmware"), "Firmware", firmware)
-                        {
-                            *firmware = f.trim().to_string();
-                            changed = true;
-                        }
-                        // One control to a row, so that none is cut off in
-                        // a narrow panel.
-                        ui.label("");
-                        if ui
-                            .button("Browse…")
-                            .on_hover_text("Choose an Intel HEX file")
-                            .clicked()
-                            && let Some(path) = rfd::FileDialog::new()
-                                .add_filter("Intel HEX", &["hex", "ihx"])
-                                .add_filter("All files", &["*"])
-                                .pick_file()
-                        {
-                            *firmware = path.display().to_string();
-                            changed = true;
-                        }
-                        ui.end_row();
-                        let builtin = builtin_demo(firmware).map(str::to_string);
-                        ui.label("Demo");
-                        egui::ComboBox::from_id_salt(("demo", id))
-                            .width(CONTROL_WIDTH)
-                            // The built-in program the chip runs, if it runs one.
-                            .selected_text(builtin.as_deref().unwrap_or("Choose…"))
-                            .show_ui(ui, |ui| {
-                                for (name, about) in dunbrec_mcu::programs::BUILTIN {
-                                    for &(language, label) in DEMO_LANGUAGES {
-                                        let hint = format!(
-                                            "{about}.\nMakes a copy of the program in \
-                                             a file that you can edit."
-                                        );
-                                        if ui
-                                            .selectable_label(false, format!("{name} ({label})"))
-                                            .on_hover_text(hint)
-                                            .clicked()
-                                        {
-                                            self.demo = Some(DemoRequest {
-                                                chip: id,
-                                                demo: name,
-                                                language,
-                                            });
-                                        }
-                                    }
-                                }
-                            });
-                        ui.end_row();
-                        ui.label("");
-                        egui::ComboBox::from_id_salt(("source", id))
-                            .width(CONTROL_WIDTH)
-                            .selected_text("Source file")
-                            .show_ui(ui, |ui| {
-                                for name in schematic.sources.keys() {
-                                    let reference = source_reference(name);
-                                    if ui.selectable_label(*firmware == reference, name).clicked() {
-                                        *firmware = reference;
-                                        changed = true;
-                                    }
-                                }
-                                for (language, label) in [
-                                    (SourceLanguage::Cpp, "New Arduino sketch…"),
-                                    (SourceLanguage::Asm, "New assembly file…"),
-                                ] {
-                                    if ui.selectable_label(false, label).clicked() {
-                                        self.new_file = Some((id, language));
-                                    }
-                                }
-                            });
-                        ui.end_row();
-                        if let Some(name) = source_name(firmware) {
-                            ui.label("");
-                            if ui
-                                .button("Edit code")
-                                .on_hover_text("Show this source file's tab")
-                                .clicked()
-                            {
-                                self.open_code = Some(name);
-                            }
-                            ui.end_row();
-                        } else if let Some(demo) =
-                            builtin.as_deref().and_then(dunbrec_mcu::demos::demo)
-                        {
-                            ui.label("");
-                            ui.menu_button("Edit code", |ui| {
-                                for &(language, label) in DEMO_LANGUAGES {
-                                    if ui.button(format!("Copy as {label}")).clicked() {
-                                        self.demo = Some(DemoRequest {
-                                            chip: id,
-                                            demo: demo.name,
-                                            language,
-                                        });
-                                        ui.close();
-                                    }
-                                }
-                            })
-                            .response
-                            .on_hover_text(
-                                "A built-in demo has no file: make your own copy to change",
-                            );
-                            ui.end_row();
-                        }
-                        let clock_changed = self.value(ui, id, "Clock", "Hz", clock);
-                        ui.label("");
-                        ui.vertical(|ui| {
-                            ui.set_max_width(CONTROL_WIDTH);
-                            let help = "A source file is a separate file, normally in the \
-                                        same folder as this circuit. Pressing Run builds \
-                                        assembly (.asm) files, and also sketches (.ino) \
-                                        that have changed.\n\n\
-                                        To use a program compiled elsewhere, choose Sketch \
-                                        > Export Compiled Binary in the Arduino IDE. Then \
-                                        pick the .hex file without \"with_bootloader\" in \
-                                        its name.";
-                            ui.add(egui::Label::new(RichText::new(help).small().weak()).wrap());
-                        });
-                        ui.end_row();
-                        changed | clock_changed
-                    }
-                };
-                if changed {
-                    edit = set_kind(k);
+                edit = self.designator(ui, c);
+                let mut kind = c.kind.clone();
+                if self.kind_rows(ui, schematic, id, &mut kind) {
+                    edit = set_kind(id, kind);
                 }
             });
 
@@ -633,6 +149,441 @@ impl Properties {
             }
         }
         edit
+    }
+
+    /// The designator field, which all but ground and junctions have.
+    fn designator(&mut self, ui: &mut Ui, c: &dunbrec_core::Component) -> Option<Edit> {
+        let id = c.id;
+        if !matches!(c.kind, ComponentKind::Ground | ComponentKind::Junction)
+            && let Some(d) = self.text_field(ui, &key(id, "des"), "Designator", &c.designator)
+        {
+            let d = d.trim().to_string();
+            if !d.is_empty() {
+                return Some(Box::new(move |s| {
+                    if let Some(c) = s.component_mut(id) {
+                        c.designator = d;
+                    }
+                }));
+            }
+        }
+        None
+    }
+
+    /// The rows for what `kind` is, below the designator. True if one of them
+    /// changed it.
+    fn kind_rows(
+        &mut self,
+        ui: &mut Ui,
+        schematic: &Schematic,
+        id: ComponentId,
+        kind: &mut ComponentKind,
+    ) -> bool {
+        match kind {
+            ComponentKind::Ground | ComponentKind::Junction => false,
+            ComponentKind::Resistor { resistance } => {
+                self.value(ui, id, "Resistance", "Ω", resistance)
+            }
+            ComponentKind::Capacitor {
+                capacitance,
+                initial_voltage,
+            } => {
+                self.value(ui, id, "Capacitance", "F", capacitance)
+                    | self.optional_value(ui, id, "Initial voltage", "V", initial_voltage)
+            }
+            ComponentKind::Inductor {
+                inductance,
+                initial_current,
+                resistance,
+            } => self.inductor(ui, id, inductance, initial_current, resistance),
+            kind @ ComponentKind::VariableCapacitor { .. } => self.variable_capacitor(ui, id, kind),
+            ComponentKind::Antenna { stations } => self.antenna(ui, id, stations),
+            ComponentKind::Earphone { capacitance } => self.earphone(ui, id, capacitance),
+            ComponentKind::Transformer {
+                ratio,
+                primary_inductance,
+                coupling,
+                primary_resistance,
+                secondary_resistance,
+                ..
+            } => {
+                self.ratio(ui, id, ratio)
+                    | self.value(ui, id, "Primary inductance", "H", primary_inductance)
+                    | self.number(ui, id, "Coupling", coupling)
+                    | self.value(ui, id, "Primary resistance", "Ω", primary_resistance)
+                    | self.value(ui, id, "Secondary resistance", "Ω", secondary_resistance)
+            }
+            ComponentKind::VoltageSource { waveform } => self.waveform(ui, id, "V", waveform),
+            ComponentKind::CurrentSource { waveform } => self.waveform(ui, id, "A", waveform),
+            ComponentKind::Diode { model } => {
+                self.model_choice(ui, id, schematic, ModelKind::Diode, model)
+            }
+            ComponentKind::Bjt { polarity, model } => {
+                let mk = if *polarity == Polarity::N {
+                    ModelKind::Npn
+                } else {
+                    ModelKind::Pnp
+                };
+                self.model_choice(ui, id, schematic, mk, model)
+            }
+            ComponentKind::Mosfet { polarity, model } => {
+                let mk = if *polarity == Polarity::N {
+                    ModelKind::Nmos
+                } else {
+                    ModelKind::Pmos
+                };
+                self.model_choice(ui, id, schematic, mk, model)
+            }
+            ComponentKind::Switch {
+                closed,
+                r_on,
+                r_off,
+                momentary,
+            } => self.switch(ui, id, [closed, momentary], [r_on, r_off]),
+            ComponentKind::MultiSwitch {
+                thrown,
+                r_on,
+                r_off,
+                ..
+            } => self.multi_switch(ui, id, thrown, [r_on, r_off]),
+            kind @ ComponentKind::Relay { .. } => self.relay(ui, id, kind),
+            ComponentKind::Potentiometer { resistance, wiper } => {
+                self.potentiometer(ui, id, resistance, wiper)
+            }
+            ComponentKind::Vcvs { gain } => self.value(ui, id, "Gain", "V/V", gain),
+            ComponentKind::Vccs { transconductance } => {
+                self.value(ui, id, "Transconductance", "S", transconductance)
+            }
+            ComponentKind::Ccvs { transresistance } => {
+                self.value(ui, id, "Transresistance", "Ω", transresistance)
+            }
+            ComponentKind::Cccs { gain } => self.value(ui, id, "Gain", "A/A", gain),
+            ComponentKind::Gate { op, delay } => self.gate(ui, id, op, delay),
+            ComponentKind::Inverter { delay }
+            | ComponentKind::DFlipFlop { delay }
+            | ComponentKind::Counter4 { delay } => self.value(ui, id, "Delay", "s", delay),
+            ComponentKind::Clock { frequency, duty } => self.clock(ui, id, frequency, duty),
+            ComponentKind::LogicSwitch { high } => {
+                ui.label("Output");
+                let r = ui.checkbox(high, "high").changed();
+                ui.end_row();
+                r
+            }
+            ComponentKind::LogicLed => false,
+            ComponentKind::Led { colour } | ComponentKind::LedBar { colour } => {
+                led_colour(ui, id, colour)
+            }
+            kind @ (ComponentKind::SevenSegment { .. } | ComponentKind::FourDigit { .. }) => {
+                digit_display(ui, id, kind)
+            }
+            ComponentKind::OpAmp { part } => opamp(ui, id, part),
+            ComponentKind::Cd4066 { r_on } => self.cd4066(ui, id, r_on),
+            ComponentKind::Microphone {
+                amplitude,
+                frequency,
+            } => self.microphone(ui, id, amplitude, frequency),
+            ComponentKind::Speaker { impedance } => speaker(ui, id, impedance),
+            ComponentKind::Lm7805 => description(ui, ABOUT_7805),
+            ComponentKind::Lm317 => description(ui, ABOUT_LM317),
+            ComponentKind::Lm386 => description(ui, ABOUT_LM386),
+            ComponentKind::Timer555 => description(ui, ABOUT_555),
+            ComponentKind::Mcu { firmware, clock } => {
+                self.microcontroller(ui, schematic, id, firmware, clock)
+            }
+        }
+    }
+
+    /// A coil, and the wire it is wound from.
+    fn inductor(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        inductance: &mut f64,
+        initial_current: &mut Option<f64>,
+        resistance: &mut f64,
+    ) -> bool {
+        let mut changed = self.value(ui, id, "Inductance", "H", inductance);
+        changed |= self.value(ui, id, "Resistance", "Ω", resistance);
+        changed |= self.optional_value(ui, id, "Initial current", "A", initial_current);
+        help_row(
+            ui,
+            "Resistance is that of the coil's wire. In a tuned circuit, \
+             more resistance makes the tuning less sharp: Q = 6.28 × \
+             frequency × inductance ÷ resistance. A medium wave coil has a \
+             few ohms.",
+        );
+        changed
+    }
+
+    /// A crystal earphone.
+    fn earphone(&mut self, ui: &mut Ui, id: ComponentId, capacitance: &mut f64) -> bool {
+        let changed = self.value(ui, id, "Capacitance", "F", capacitance);
+        help_row(
+            ui,
+            "A crystal earphone draws almost no current, which suits a \
+             crystal radio. Connect about 47 kΩ across it to give the \
+             detector a discharge path.\n\n\
+             It makes no sound. While the circuit runs, the frequency and \
+             voltage of the signal are shown beside it.",
+        );
+        changed
+    }
+
+    /// A switch or push button.
+    fn switch(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        [closed, momentary]: [&mut bool; 2],
+        [r_on, r_off]: [&mut f64; 2],
+    ) -> bool {
+        ui.label("Closed");
+        let a = ui.checkbox(closed, "").changed();
+        ui.end_row();
+        ui.label("Push button");
+        let b = ui.checkbox(momentary, "").changed();
+        ui.end_row();
+        a | b
+            | self.value(ui, id, "On resistance", "Ω", r_on)
+            | self.value(ui, id, "Off resistance", "Ω", r_off)
+    }
+
+    /// A switch with more than one contact.
+    fn multi_switch(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        thrown: &mut bool,
+        [r_on, r_off]: [&mut f64; 2],
+    ) -> bool {
+        ui.label("Thrown");
+        let a = ui.checkbox(thrown, "").changed();
+        ui.end_row();
+        a | self.value(ui, id, "On resistance", "Ω", r_on)
+            | self.value(ui, id, "Off resistance", "Ω", r_off)
+    }
+
+    /// A potentiometer.
+    fn potentiometer(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        resistance: &mut f64,
+        wiper: &mut f64,
+    ) -> bool {
+        let a = self.value(ui, id, "Resistance", "Ω", resistance);
+        ui.label("Wiper");
+        let slider = ui.add(egui::Slider::new(wiper, 0.0..=1.0).fixed_decimals(2));
+        ui.end_row();
+        if slider.dragged() && !slider.drag_started() {
+            self.continuous = true;
+        }
+        a | slider.changed()
+    }
+
+    /// A logic gate.
+    fn gate(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        op: &mut dunbrec_core::GateOp,
+        delay: &mut f64,
+    ) -> bool {
+        ui.label("Function");
+        let before = *op;
+        egui::ComboBox::from_id_salt(("gate", id))
+            .selected_text(op.name())
+            .show_ui(ui, |ui| {
+                for o in dunbrec_core::GateOp::ALL {
+                    ui.selectable_value(op, o, o.name());
+                }
+            });
+        ui.end_row();
+        (*op != before) | self.value(ui, id, "Delay", "s", delay)
+    }
+
+    /// A logic clock.
+    fn clock(&mut self, ui: &mut Ui, id: ComponentId, frequency: &mut f64, duty: &mut f64) -> bool {
+        let a = self.value(ui, id, "Frequency", "Hz", frequency);
+        ui.label("Duty cycle");
+        let slider = ui.add(egui::Slider::new(duty, 0.05..=0.95).fixed_decimals(2));
+        ui.end_row();
+        if slider.dragged() && !slider.drag_started() {
+            self.continuous = true;
+        }
+        a | slider.changed()
+    }
+
+    /// A CD4066.
+    fn cd4066(&mut self, ui: &mut Ui, id: ComponentId, r_on: &mut f64) -> bool {
+        let changed = self.value(ui, id, "On resistance", "Ω", r_on);
+        help_row(
+            ui,
+            "CD4066B: four analog switches, 3 to 18 V supply.\n\n\
+             A switch is on when its control pin is above half of VDD, \
+             and off when it is below. When on, it passes signals \
+             either way between its two pins. Signals must stay between \
+             VSS and VDD.\n\n\
+             The on resistance depends on the supply: typically 470 Ω \
+             at 5 V, 180 Ω at 10 V and 125 Ω at 15 V. Connect unused \
+             control pins to VSS.",
+        );
+        changed
+    }
+
+    /// An electret microphone.
+    fn microphone(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        amplitude: &mut f64,
+        frequency: &mut f64,
+    ) -> bool {
+        let mut changed = self.value(ui, id, "Frequency", "Hz", frequency);
+        changed |= self.value(ui, id, "Signal", "A", amplitude);
+        help_row(
+            ui,
+            "Connect a resistor, usually 2.2 kΩ, from + to a 3 to 10 V \
+             supply, and connect − to ground. Take the audio from + through \
+             a capacitor. The microphone draws about 0.4 mA.\n\n\
+             It produces a sine wave at the set Frequency. Signal is the \
+             peak change in its current: 10 µA gives 22 mV peak across 2.2 \
+             kΩ. Set Signal to 0 for silence.",
+        );
+        changed
+    }
+
+    /// A microcontroller: where its program comes from, and its clock.
+    fn microcontroller(
+        &mut self,
+        ui: &mut Ui,
+        schematic: &Schematic,
+        id: ComponentId,
+        firmware: &mut String,
+        clock: &mut f64,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(f) = self.text_field(ui, &key(id, "firmware"), "Firmware", firmware) {
+            *firmware = f.trim().to_string();
+            changed = true;
+        }
+        changed |= browse_for_hex(ui, firmware);
+        let builtin = builtin_demo(firmware).map(str::to_string);
+        self.demo_choice(ui, id, builtin.as_deref());
+        changed |= self.source_choice(ui, schematic, id, firmware);
+        self.edit_code(ui, id, firmware, builtin.as_deref());
+        let clock_changed = self.value(ui, id, "Clock", "Hz", clock);
+        ui.label("");
+        ui.vertical(|ui| {
+            ui.set_max_width(CONTROL_WIDTH);
+            let help = "A source file is a separate file, normally in the \
+                        same folder as this circuit. Pressing Run builds \
+                        assembly (.asm) files, and also sketches (.ino) \
+                        that have changed.\n\n\
+                        To use a program compiled elsewhere, choose Sketch \
+                        > Export Compiled Binary in the Arduino IDE. Then \
+                        pick the .hex file without \"with_bootloader\" in \
+                        its name.";
+            ui.add(egui::Label::new(RichText::new(help).small().weak()).wrap());
+        });
+        ui.end_row();
+        changed | clock_changed
+    }
+
+    /// The built-in programs, to make a copy of one.
+    fn demo_choice(&mut self, ui: &mut Ui, id: ComponentId, builtin: Option<&str>) {
+        ui.label("Demo");
+        egui::ComboBox::from_id_salt(("demo", id))
+            .width(CONTROL_WIDTH)
+            // The built-in program the chip runs, if it runs one.
+            .selected_text(builtin.unwrap_or("Choose…"))
+            .show_ui(ui, |ui| {
+                for (name, about) in dunbrec_mcu::programs::BUILTIN {
+                    for &(language, label) in DEMO_LANGUAGES {
+                        let hint = format!(
+                            "{about}.\nMakes a copy of the program in \
+                             a file that you can edit."
+                        );
+                        if ui
+                            .selectable_label(false, format!("{name} ({label})"))
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            self.demo = Some(DemoRequest {
+                                chip: id,
+                                demo: name,
+                                language,
+                            });
+                        }
+                    }
+                }
+            });
+        ui.end_row();
+    }
+
+    /// The source files the chip can run. True if another was chosen.
+    fn source_choice(
+        &mut self,
+        ui: &mut Ui,
+        schematic: &Schematic,
+        id: ComponentId,
+        firmware: &mut String,
+    ) -> bool {
+        let mut changed = false;
+        ui.label("");
+        egui::ComboBox::from_id_salt(("source", id))
+            .width(CONTROL_WIDTH)
+            .selected_text("Source file")
+            .show_ui(ui, |ui| {
+                for name in schematic.sources.keys() {
+                    let reference = source_reference(name);
+                    if ui.selectable_label(*firmware == reference, name).clicked() {
+                        *firmware = reference;
+                        changed = true;
+                    }
+                }
+                for (language, label) in [
+                    (SourceLanguage::Cpp, "New Arduino sketch…"),
+                    (SourceLanguage::Asm, "New assembly file…"),
+                ] {
+                    if ui.selectable_label(false, label).clicked() {
+                        self.new_file = Some((id, language));
+                    }
+                }
+            });
+        ui.end_row();
+        changed
+    }
+
+    /// The button that shows or makes the code of the program chosen.
+    fn edit_code(&mut self, ui: &mut Ui, id: ComponentId, firmware: &str, builtin: Option<&str>) {
+        if let Some(name) = source_name(firmware) {
+            ui.label("");
+            if ui
+                .button("Edit code")
+                .on_hover_text("Show this source file's tab")
+                .clicked()
+            {
+                self.open_code = Some(name);
+            }
+            ui.end_row();
+        } else if let Some(demo) = builtin.and_then(dunbrec_mcu::demos::demo) {
+            ui.label("");
+            ui.menu_button("Edit code", |ui| {
+                for &(language, label) in DEMO_LANGUAGES {
+                    if ui.button(format!("Copy as {label}")).clicked() {
+                        self.demo = Some(DemoRequest {
+                            chip: id,
+                            demo: demo.name,
+                            language,
+                        });
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .on_hover_text("A built-in demo has no file: make your own copy to change");
+            ui.end_row();
+        }
     }
 
     /// A single-line text field; returns the new text when committed.
@@ -1128,6 +1079,169 @@ impl Properties {
         edit
     }
 }
+
+/// Make the part `id` into `kind`.
+fn set_kind(id: ComponentId, kind: ComponentKind) -> Option<Edit> {
+    Some(Box::new(move |s: &mut Schematic| {
+        // A model picked from the library is copied into the schematic.
+        crate::library::ensure_model(s, &kind);
+        if let Some(c) = s.component_mut(id) {
+            c.kind = kind;
+        }
+    }))
+}
+
+/// A part with nothing to set: only what there is to know about it. It never
+/// changes.
+fn description(ui: &mut Ui, text: &str) -> bool {
+    help_row(ui, text);
+    false
+}
+
+/// A 7-segment display of one digit or four.
+fn digit_display(ui: &mut Ui, id: ComponentId, kind: &mut ComponentKind) -> bool {
+    let digits = kind.digit_count();
+    let (ComponentKind::SevenSegment { colour, common }
+    | ComponentKind::FourDigit { colour, common }) = kind
+    else {
+        unreachable!("a digit display")
+    };
+    let recoloured = led_colour(ui, id, colour);
+    ui.label(if digits == 1 {
+        "Common pin"
+    } else {
+        "Common pins"
+    });
+    let before = *common;
+    egui::ComboBox::from_id_salt(("common", id))
+        .selected_text(common.name())
+        .show_ui(ui, |ui| {
+            for c in CommonPin::ALL {
+                ui.selectable_value(common, c, c.name());
+            }
+        });
+    ui.end_row();
+    help_row(
+        ui,
+        match (digits, *common) {
+            (1, CommonPin::Cathode) => {
+                "Connect COM to ground. To light a segment, drive its \
+                 pin high through a resistor."
+            }
+            (1, CommonPin::Anode) => {
+                "Connect COM to the supply. To light a segment, pull \
+                 its pin low through a resistor."
+            }
+            (_, CommonPin::Cathode) => {
+                "To light a digit, pull its pin (D1 to D4) to ground. \
+                 Drive the segments high through resistors, and light \
+                 one digit at a time in turn. A digit pin carries the \
+                 current of all its segments, so switch it with a \
+                 transistor."
+            }
+            (_, CommonPin::Anode) => {
+                "To light a digit, connect its pin (D1 to D4) to the \
+                 supply. Pull the segments low through resistors, and \
+                 light one digit at a time in turn. A digit pin carries \
+                 the current of all its segments, so switch it with a \
+                 transistor."
+            }
+        },
+    );
+    recoloured || *common != before
+}
+
+/// An op-amp and which one it is.
+fn opamp(ui: &mut Ui, id: ComponentId, part: &mut String) -> bool {
+    ui.label("Part");
+    let before = part.clone();
+    egui::ComboBox::from_id_salt(("opamp", id))
+        .selected_text(part.as_str())
+        .show_ui(ui, |ui| {
+            for p in dunbrec_core::OPAMP_PARTS {
+                ui.selectable_value(part, p.to_string(), *p);
+            }
+        });
+    ui.end_row();
+    help_row(ui, &opamp_help(part));
+    *part != before
+}
+
+/// A loudspeaker.
+fn speaker(ui: &mut Ui, id: ComponentId, impedance: &mut f64) -> bool {
+    ui.label("Impedance");
+    let before = *impedance;
+    egui::ComboBox::from_id_salt(("speaker", id))
+        .selected_text(format_value(*impedance, "Ω"))
+        .show_ui(ui, |ui| {
+            for z in dunbrec_core::SPEAKER_IMPEDANCES {
+                ui.selectable_value(impedance, z, format_value(z, "Ω"));
+            }
+        });
+    ui.end_row();
+    help_row(
+        ui,
+        "A loudspeaker, simulated as a resistance and a small coil \
+         inductance. While the circuit runs, the power it receives is \
+         shown beside it.\n\n\
+         A real speaker should not have DC across it. If there is a DC \
+         voltage, connect the speaker through a capacitor.",
+    );
+    *impedance != before
+}
+
+/// The button that picks a compiled program. True if one was picked.
+fn browse_for_hex(ui: &mut Ui, firmware: &mut String) -> bool {
+    let mut changed = false;
+    // One control to a row, so that none is cut off in
+    // a narrow panel.
+    ui.label("");
+    if ui
+        .button("Browse…")
+        .on_hover_text("Choose an Intel HEX file")
+        .clicked()
+        && let Some(path) = rfd::FileDialog::new()
+            .add_filter("Intel HEX", &["hex", "ihx"])
+            .add_filter("All files", &["*"])
+            .pick_file()
+    {
+        *firmware = path.display().to_string();
+        changed = true;
+    }
+    ui.end_row();
+    changed
+}
+
+const ABOUT_7805: &str = "7805: holds OUT at 5 V above GND and supplies up to about 1.5 \
+     A. IN must be 7 to 35 V.\n\n\
+     The output current is limited, and the limit is lower when \
+     there is a large voltage across the chip. Heating is not \
+     simulated.\n\n\
+     Add 330 nF at IN and 100 nF at OUT.";
+
+const ABOUT_LM317: &str = "LM317: holds OUT at 1.25 V above ADJ. Connect R1 from OUT to \
+     ADJ, and R2 from ADJ to ground. The output is then 1.25 V × (1 \
+     + R2 / R1) + 50 µA × R2.\n\n\
+     R1 is usually 240 Ω, which also draws the 4 mA the chip needs \
+     in order to regulate. IN must be about 2 V above OUT. Heating \
+     is not simulated.";
+
+const ABOUT_LM386: &str = "LM386 audio power amplifier, with a single 4 to 12 V supply.\n\n\
+     The gain is 20. Connect 10 µF between pins G1 and G8 to raise \
+     it to 200. For a gain in between, add a resistor in series \
+     with that capacitor.\n\n\
+     The output rests at half the supply voltage, so connect the \
+     speaker through a capacitor (e.g. 220 µF). Input signals are \
+     measured from ground. A capacitor from BYP to ground keeps out \
+     supply noise.";
+
+const ABOUT_555: &str = "Bipolar NE555, 4.5 to 16 V supply.\n\n\
+     The output goes high (VCC − 1.4 V) when TRIG falls below \
+     1/3 VCC. It goes low when THR rises above CTRL, which sits \
+     at 2/3 VCC. While the output is low, DIS is shorted to \
+     GND.\n\n\
+     RESET below 0.7 V forces the output low. If you do not use \
+     RESET, connect it to VCC.";
 
 fn key(id: ComponentId, field: &str) -> String {
     format!("{}:{field}", id.0)
