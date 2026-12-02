@@ -486,6 +486,11 @@ impl OpenCircuit {
             .map(|d| d.to_path_buf())
     }
 
+    /// What reads the files the circuit's chips run.
+    pub fn firmware_files(&self) -> fence::Files {
+        fence::Files::new(self.root.clone(), self.firmware_dir())
+    }
+
     // --------------------------------------------------------- the tabs ---
 
     /// Make the row of tabs match the circuit: the schematic, then one tab

@@ -21,10 +21,10 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use dunbrec_core::files::{MOST_SOURCE, read_text};
+use dunbrec_core::files::MOST_SOURCE;
 use dunbrec_core::{ComponentKind, NodeId, SOURCE_PREFIX, SourceFile, SourceLanguage};
+use dunbrec_mcu::firmware::FirmwareFiles;
 use dunbrec_mcu::{Atmega328p, CpuSnapshot, PIN_COUNT, PinDrive, Stop};
 
 use crate::ac::{AcContext, AcStamper};
@@ -278,20 +278,20 @@ const MAX_BUILD_ERRORS: usize = 5;
 /// or the path of a source file (`main.asm`, `fw/blink.ino`; see
 /// [`dunbrec_core::source_language_of`]), which is built here. A file that
 /// is open in the schematic (`sources`) is built from that text, and
-/// otherwise it is read from disk, relative to `base_dir`. Build errors
+/// otherwise it is had from `files`, as a `.hex` file is. Build errors
 /// come back as one message, a line each, as `<name>:<line>:<column>:
 /// <problem>`.
 pub fn load_firmware(
     reference: &str,
-    base_dir: Option<&Path>,
+    files: &dyn FirmwareFiles,
     sources: &BTreeMap<String, SourceFile>,
 ) -> Result<Vec<u8>, String> {
-    match find_source(reference, base_dir, sources) {
+    match find_source(reference, files, sources) {
         Some(found) => {
             let (name, file) = found?;
             build_source(&name, &file)
         }
-        None => dunbrec_mcu::firmware::load(reference, base_dir),
+        None => dunbrec_mcu::firmware::load(reference, files),
     }
 }
 
@@ -301,10 +301,10 @@ pub fn load_firmware(
 /// References are resolved as `load_firmware` does.
 pub fn unbuilt_sketch(
     reference: &str,
-    base_dir: Option<&Path>,
+    files: &dyn FirmwareFiles,
     sources: &BTreeMap<String, SourceFile>,
 ) -> Option<(String, String)> {
-    let (name, file) = find_source(reference, base_dir, sources)?.ok()?;
+    let (name, file) = find_source(reference, files, sources)?.ok()?;
     let unbuilt = file.language == SourceLanguage::Cpp
         && dunbrec_mcu::arduino::cached_image(&file.text).is_none();
     unbuilt.then(|| (name, file.into_owned().text))
@@ -314,7 +314,7 @@ pub fn unbuilt_sketch(
 /// names something else (a built-in program or a `.hex` file).
 fn find_source<'a>(
     reference: &str,
-    base_dir: Option<&Path>,
+    files: &dyn FirmwareFiles,
     sources: &'a BTreeMap<String, SourceFile>,
 ) -> Option<Result<(String, Cow<'a, SourceFile>), String>> {
     let trimmed = reference.trim();
@@ -332,15 +332,10 @@ fn find_source<'a>(
     if let Some(file) = sources.get(trimmed) {
         return Some(Ok((trimmed.to_string(), Cow::Borrowed(file))));
     }
-    let path = dunbrec_mcu::firmware::resolve(trimmed, base_dir).expect("not a built-in");
-    Some(
-        read_text(&path, MOST_SOURCE)
-            .map(|text| {
-                let file = SourceFile { language, text };
-                (trimmed.to_string(), Cow::Owned(file))
-            })
-            .map_err(|e| format!("cannot read {}: {e}", path.display())),
-    )
+    Some(files.read(trimmed, MOST_SOURCE).map(|text| {
+        let file = SourceFile { language, text };
+        (trimmed.to_string(), Cow::Owned(file))
+    }))
 }
 
 /// Build a source file into a flash image.
@@ -379,11 +374,11 @@ pub struct McuSystem {
 }
 
 impl McuSystem {
-    /// Load each part's firmware (relative paths against `base_dir`,
-    /// `source:` references from `sources`).
+    /// Load each part's firmware (files through `files`, `source:`
+    /// references from `sources`).
     pub fn new(
         specs: &[McuSpec],
-        base_dir: Option<&Path>,
+        files: &dyn FirmwareFiles,
         sources: &BTreeMap<String, SourceFile>,
     ) -> Result<Self, SimError> {
         let parts = specs
@@ -396,7 +391,7 @@ impl McuSystem {
                     designator: spec.designator.clone(),
                     message,
                 };
-                let image = load_firmware(firmware, base_dir, sources).map_err(err)?;
+                let image = load_firmware(firmware, files, sources).map_err(err)?;
                 let chip = Atmega328p::new(&image).map_err(err)?;
                 Ok(Part {
                     spec: spec.clone(),

@@ -285,7 +285,7 @@ impl DunbrecApp {
         }
         // Sketches that have changed are built first; the simulation starts
         // once they all have (see `continue_run`).
-        let sketches = unbuilt_sketches(&netlist, self.firmware_dir().as_deref());
+        let sketches = unbuilt_sketches(&netlist, &self.active().firmware_files());
         if !sketches.is_empty() {
             for (name, _) in &sketches {
                 self.active_mut().code.forget_failure(name);
@@ -298,21 +298,14 @@ impl DunbrecApp {
         let speed = self.bench.run_speed(has_mcu(&netlist));
         self.live_speed = speed;
         let models = self.active().doc.schematic().models.clone();
-        let firmware_dir = self.firmware_dir();
+        let files = self.active().firmware_files();
         self.serial.clear();
         // The firmware file is read again for every run, so the debugger
         // lists what this run will execute.
-        self.debugger.load(&netlist, firmware_dir.as_deref());
+        self.debugger.load(&netlist, &files);
         self.debug_loaded = Some(self.active().netlist.0);
         let debug = self.debugger.setup(&netlist, paused);
-        match LiveSim::start_debug(
-            netlist,
-            models,
-            self.bench.max_step(),
-            speed,
-            firmware_dir,
-            debug,
-        ) {
+        match LiveSim::start_debug(netlist, models, self.bench.max_step(), speed, &files, debug) {
             Ok(live) => {
                 self.debugger.sim_started();
                 self.led_meter = LedMeter::new(&live.netlist);
@@ -345,8 +338,8 @@ impl DunbrecApp {
         let Some(paused) = self.run_after_build else {
             return;
         };
-        let dir = self.firmware_dir();
-        let sketches = unbuilt_sketches(&self.active().netlist.1, dir.as_deref());
+        let files = self.active().firmware_files();
+        let sketches = unbuilt_sketches(&self.active().netlist.1, &files);
         let Some((name, text)) = sketches.first() else {
             self.start_sim_with(paused);
             ctx.request_repaint();
@@ -701,8 +694,8 @@ impl DunbrecApp {
         if (self.debugger.show || !circuit.doc.schematic().sources.is_empty())
             && self.debug_loaded != Some(circuit.netlist.0)
         {
-            let dir = circuit.firmware_dir();
-            self.debugger.load(&circuit.netlist.1, dir.as_deref());
+            let files = circuit.firmware_files();
+            self.debugger.load(&circuit.netlist.1, &files);
             self.debug_loaded = Some(circuit.netlist.0);
         }
         if self.debugger.window(ctx, &mut self.live) == DebugAction::StartPaused {

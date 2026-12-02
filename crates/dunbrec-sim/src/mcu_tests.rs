@@ -10,6 +10,7 @@ use crate::{
     Circuit, HaltReason, McuHalt, SimError, Transient, TransientOptions, TransientResult,
     operating_point, transient,
 };
+use crate::{FirmwareFiles, NoFiles};
 
 fn r(ohms: f64) -> K {
     K::Resistor { resistance: ohms }
@@ -50,16 +51,38 @@ fn circuit(b: NetlistBuilder) -> Circuit {
     Circuit::from_netlist(&b.build(), &ModelLibrary::new()).unwrap()
 }
 
+/// The files in a folder, as an application would read them.
+struct Folder(std::path::PathBuf);
+
+impl FirmwareFiles for Folder {
+    fn read(&self, name: &str, limit: u64) -> Result<String, String> {
+        dunbrec_core::files::read_text(self.0.join(name), limit)
+            .map_err(|e| format!("cannot read {name}: {e}"))
+    }
+}
+
+/// A simulation that may read the temporary programs.
+fn start(circuit: Circuit, options: TransientOptions) -> Result<Transient, SimError> {
+    Transient::with_firmware(circuit, options, &Folder(std::env::temp_dir()))
+}
+
 /// A circuit whose MCU runs an assembled program from a temporary .hex
-/// file, found through the firmware folder.
+/// file, to be simulated with [`start`].
 fn circuit_with_program(b: NetlistBuilder, program: &Asm, tag: &str) -> Circuit {
-    let dir = std::env::temp_dir().join(format!("dunbrec-mcu-{tag}-{}", std::process::id()));
+    let folder = format!("dunbrec-mcu-{tag}-{}", std::process::id());
+    let dir = std::env::temp_dir().join(&folder);
     std::fs::create_dir_all(&dir).unwrap();
     let image = program.finish().unwrap();
     std::fs::write(dir.join("fw.hex"), dunbrec_mcu::hex::write(&image)).unwrap();
-    let mut circuit = circuit(with_mcu(b, "fw.hex"));
-    circuit.set_firmware_dir(&dir);
-    circuit
+    circuit(with_mcu(b, &format!("{folder}/fw.hex")))
+}
+
+/// [`transient`] with the temporary programs to hand.
+fn transient_files(
+    circuit: Circuit,
+    options: TransientOptions,
+) -> Result<TransientResult, SimError> {
+    run(start(circuit, options)?)
 }
 
 /// Times at which `node` crosses `level` upwards.
@@ -189,7 +212,7 @@ fn inputs_reach_the_firmware_within_a_few_cycles() {
             &["D2", "0"],
         )
         .element("R1", r(10e3), &["D8", "0"]);
-    let res = transient(
+    let res = transient_files(
         circuit_with_program(b, &follower(), "follow"),
         TransientOptions::new(5e-3),
     )
@@ -238,7 +261,7 @@ fn interrupt_driven_response_and_pull_ups() {
         )
         .element("R1", r(10e3), &["D9", "0"])
         .element("R2", r(10e3), &["D4", "0"]);
-    let res = transient(
+    let res = transient_files(
         circuit_with_program(b, &a, "int0"),
         TransientOptions::new(6.5e-3),
     )
@@ -280,7 +303,7 @@ fn firmware_problems_are_reported() {
     // A program that runs into empty flash stops the simulation.
     let mut a = Asm::new();
     a.nop().nop();
-    let sim = Transient::new(
+    let sim = start(
         circuit_with_program(load(), &a, "crash"),
         TransientOptions::new(1e-3),
     )
@@ -298,7 +321,7 @@ fn live_edits_of_the_mcu_need_a_restart() {
     .build();
     let models = ModelLibrary::new();
     let circuit = Circuit::from_netlist(&netlist, &models).unwrap();
-    let mut sim = Transient::new(circuit, TransientOptions::free_running(1e-3)).unwrap();
+    let mut sim = start(circuit, TransientOptions::free_running(1e-3)).unwrap();
     for _ in 0..50 {
         sim.step().unwrap();
     }
@@ -355,7 +378,7 @@ fn a_breakpoint_halts_the_whole_simulation_at_its_exact_time() {
     let a = blinker();
     let late = a.label_address("late").unwrap();
     let circuit = circuit_with_program(NetlistBuilder::new(), &a, "bp");
-    let mut sim = Transient::new(circuit, TransientOptions::free_running(1e-6)).unwrap();
+    let mut sim = start(circuit, TransientOptions::free_running(1e-6)).unwrap();
     sim.set_breakpoints(0, &[late]);
 
     let (halt, t) = until_halt(&mut sim);
@@ -388,7 +411,7 @@ fn a_breakpoint_halts_the_whole_simulation_at_its_exact_time() {
 fn single_steps_advance_the_chip_and_the_circuit_together() {
     let a = blinker();
     let circuit = circuit_with_program(NetlistBuilder::new(), &a, "step");
-    let mut sim = Transient::new(circuit, TransientOptions::free_running(1e-6)).unwrap();
+    let mut sim = start(circuit, TransientOptions::free_running(1e-6)).unwrap();
     // Cost of each instruction in turn: SBI 2, SBI 2, NOP 1, NOP 1, CBI 2,
     // RJMP 2, then round again: SBI 2, NOP 1.
     let mut cycle = 0u64;
@@ -437,7 +460,7 @@ fn an_input_edge_during_a_step_does_not_make_it_run_two_instructions() {
             &["D2", "0"],
         );
         let circuit = circuit_with_program(b, &a, "edge");
-        let mut sim = Transient::new(circuit, TransientOptions::free_running(1e-6)).unwrap();
+        let mut sim = start(circuit, TransientOptions::free_running(1e-6)).unwrap();
         for n in 1..=10u64 {
             sim.step_mcu(0);
             let (halt, _) = until_halt(&mut sim);
@@ -871,7 +894,7 @@ fn a_source_file_is_named_by_its_path() {
             text: BLINK_SOURCE.into(),
         },
     );
-    let image = crate::load_firmware("fw/main.asm", None, &sources).unwrap();
+    let image = crate::load_firmware("fw/main.asm", &NoFiles, &sources).unwrap();
     assert_eq!(image, expected);
 
     // Not open: read from disk, relative to the schematic's folder.
@@ -879,23 +902,23 @@ fn a_source_file_is_named_by_its_path() {
     std::fs::create_dir_all(dir.join("fw")).unwrap();
     std::fs::write(dir.join("fw").join("main.asm"), BLINK_SOURCE).unwrap();
     let none = std::collections::BTreeMap::new();
-    let image = crate::load_firmware(" fw/main.asm ", Some(&dir), &none).unwrap();
+    let image = crate::load_firmware(" fw/main.asm ", &Folder(dir.clone()), &none).unwrap();
     assert_eq!(image, expected);
 
     // The text open in the schematic wins over the file on disk.
     let mut edited = sources.clone();
     edited.get_mut("fw/main.asm").unwrap().text = "nop\nloop: rjmp loop\n".into();
-    let image = crate::load_firmware("fw/main.asm", Some(&dir), &edited).unwrap();
+    let image = crate::load_firmware("fw/main.asm", &Folder(dir.clone()), &edited).unwrap();
     assert_ne!(image, expected);
 
     // Errors name the file.
     std::fs::write(dir.join("bad.asm"), "bogus r1\n").unwrap();
-    let err = crate::load_firmware("bad.asm", Some(&dir), &none).unwrap_err();
+    let err = crate::load_firmware("bad.asm", &Folder(dir.clone()), &none).unwrap_err();
     assert!(err.contains("bad.asm:1:1:"), "{err}");
     // A missing file is explained, and a hex path still works as before.
-    let err = crate::load_firmware("gone.asm", Some(&dir), &none).unwrap_err();
+    let err = crate::load_firmware("gone.asm", &Folder(dir.clone()), &none).unwrap_err();
     assert!(err.contains("cannot read"), "{err}");
-    let err = crate::load_firmware("gone.hex", Some(&dir), &none).unwrap_err();
+    let err = crate::load_firmware("gone.hex", &Folder(dir.clone()), &none).unwrap_err();
     assert!(err.contains("cannot read"), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -925,7 +948,7 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
         ("b.asm".to_string(), file(SourceLanguage::Asm, "nop")),
         ("kept".to_string(), file(SourceLanguage::Cpp, text)),
     ]);
-    let unbuilt = |reference: &str| crate::unbuilt_sketch(reference, None, &sources);
+    let unbuilt = |reference: &str| crate::unbuilt_sketch(reference, &NoFiles, &sources);
     assert_eq!(unbuilt(" a.ino "), Some(("a.ino".into(), text.into())));
     assert_eq!(unbuilt("source:kept"), Some(("kept".into(), text.into())));
     // Nothing to build: assembly, a built-in, a .hex file, a missing file.
@@ -943,9 +966,9 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
     let dir = std::env::temp_dir().join(format!("dunbrec-unbuilt-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("disk.ino"), text).unwrap();
-    assert!(crate::unbuilt_sketch("disk.ino", Some(&dir), &sources).is_some());
+    assert!(crate::unbuilt_sketch("disk.ino", &Folder(dir.clone()), &sources).is_some());
     dunbrec_mcu::arduino::remember(text, vec![0, 0]);
     assert_eq!(unbuilt("a.ino"), None, "built");
-    assert!(crate::unbuilt_sketch("disk.ino", Some(&dir), &sources).is_none());
+    assert!(crate::unbuilt_sketch("disk.ino", &Folder(dir.clone()), &sources).is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }

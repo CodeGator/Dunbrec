@@ -161,7 +161,10 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - `Schematic.sources` is `#[serde(default)]`, so the format version did not change.
 - **The folder rule** (`fence.rs`): judge a path as written before touching the disk, pass the
   project folder to anything reading or writing a path named in a file (empty means nothing is
-  inside), and give the simulator only a netlist that has been through `fence::confine`.
+  inside). The simulator opens no file a circuit names: it asks a `FirmwareFiles`, which in the
+  app is `fence::Files`, where the rule is applied. `Transient::new` reads nothing; use
+  `Transient::with_firmware`. `fence::confine` also clears refused programs from the netlist, so
+  that Checks says why.
 - Write the user's files with `dunbrec_io::safe::write`, never `fs::write`: it replaces a file
   only once the new one is complete and on the disk.
 - A source file belongs to one circuit; opening or saving another that shares it offers a copy.

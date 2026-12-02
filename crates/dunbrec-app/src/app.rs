@@ -21,6 +21,7 @@ use crate::document::Document;
 use crate::earphones::EarMeter;
 use crate::examples::{Category, examples};
 use crate::examples_ui::ExamplesWindow;
+use crate::fence;
 use crate::guide::Guide;
 use crate::instruments_ui::{Bench, MeterSignal, Signals, Speed};
 use crate::leds::{LedMeter, Lights};
@@ -334,13 +335,13 @@ fn has_mcu(netlist: &Netlist) -> bool {
 
 /// The sketches the microcontrollers of `netlist` run that have to be built
 /// first: each one's name and text.
-fn unbuilt_sketches(netlist: &Netlist, dir: Option<&std::path::Path>) -> Vec<(String, String)> {
+fn unbuilt_sketches(netlist: &Netlist, files: &fence::Files) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = netlist
         .elements
         .iter()
         .filter_map(|e| match &e.kind {
             dunbrec_core::ComponentKind::Mcu { firmware, .. } => {
-                dunbrec_sim::unbuilt_sketch(firmware, dir, &netlist.sources)
+                dunbrec_sim::unbuilt_sketch(firmware, files, &netlist.sources)
             }
             _ => None,
         })

@@ -22,6 +22,8 @@
 
 use dunbrec_core::NodeId;
 
+use dunbrec_mcu::firmware::{FirmwareFiles, NoFiles};
+
 use crate::circuit::Circuit;
 use crate::dc::OperatingPoint;
 use crate::device::{Integration, StampContext, Tolerances};
@@ -176,7 +178,18 @@ pub struct Transient {
 impl Transient {
     /// Compute the initial operating point (honouring capacitor and inductor
     /// initial conditions) and prepare to step.
-    pub fn new(mut circuit: Circuit, options: TransientOptions) -> Result<Self, SimError> {
+    pub fn new(circuit: Circuit, options: TransientOptions) -> Result<Self, SimError> {
+        Self::with_firmware(circuit, options, &NoFiles)
+    }
+
+    /// [`new`](Self::new), reading the files that microcontrollers name
+    /// through `files`. Without it they run only built-in programs and the
+    /// sources the circuit holds.
+    pub fn with_firmware(
+        mut circuit: Circuit,
+        options: TransientOptions,
+        files: &dyn FirmwareFiles,
+    ) -> Result<Self, SimError> {
         if options.stop_time.is_nan() || options.stop_time <= 0.0 {
             return Err(SimError::InvalidOptions(
                 "stop time must be greater than zero".into(),
@@ -250,11 +263,7 @@ impl Transient {
         let mut mcu = if circuit.mcus.is_empty() {
             None
         } else {
-            Some(McuSystem::new(
-                &circuit.mcus,
-                circuit.firmware_dir.as_deref(),
-                &circuit.sources,
-            )?)
+            Some(McuSystem::new(&circuit.mcus, files, &circuit.sources)?)
         };
         if let Some(m) = &mut mcu {
             m.sync_inputs(|n| sol.voltage(n));

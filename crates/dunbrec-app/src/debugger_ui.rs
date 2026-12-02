@@ -8,13 +8,12 @@
 
 use crate::float::{self, Spec};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use dunbrec_core::{ComponentKind, Netlist, SOURCE_PREFIX, SourceLanguage, units::format_value};
 use dunbrec_mcu::CpuSnapshot;
 use dunbrec_mcu::asm_text::{Assembled, assemble};
 use dunbrec_mcu::disasm::{Line, disassemble};
-use dunbrec_sim::{HaltReason, McuHalt, McuInfo};
+use dunbrec_sim::{FirmwareFiles, HaltReason, McuHalt, McuInfo};
 use egui::{Color32, RichText, ScrollArea, Sense, Ui, vec2};
 
 use crate::live::{Command, DebugSetup, LiveSim};
@@ -182,15 +181,15 @@ const CHANGED: Color32 = Color32::from_rgb(255, 190, 60);
 const BREAKPOINT: Color32 = Color32::from_rgb(220, 50, 50);
 
 impl Debugger {
-    /// Read each microcontroller's firmware (relative paths against
-    /// `firmware_dir`) and disassemble it. Call when the circuit changes
+    /// Read each microcontroller's firmware (files through `files`) and
+    /// disassemble it. Call when the circuit changes
     /// and when a simulation starts, since the file is reloaded then.
-    pub fn load(&mut self, netlist: &Netlist, firmware_dir: Option<&Path>) {
+    pub fn load(&mut self, netlist: &Netlist, files: &dyn FirmwareFiles) {
         let parts = mcu_parts(netlist);
         self.mcus = parts
             .into_iter()
             .map(|(designator, firmware, clock)| {
-                match dunbrec_sim::load_firmware(&firmware, firmware_dir, &netlist.sources) {
+                match dunbrec_sim::load_firmware(&firmware, files, &netlist.sources) {
                     Ok(image) => Mcu {
                         source: source_map(&firmware, netlist),
                         designator,
@@ -804,7 +803,7 @@ loop: rjmp loop
 
         // The debugger lists the program and remembers where it came from.
         let mut dbg = Debugger::default();
-        dbg.load(&nl, None);
+        dbg.load(&nl, &dunbrec_sim::NoFiles);
         assert_eq!(dbg.mcus[0].lines.len(), 2);
         assert!(dbg.mcus[0].source.is_some());
         assert!(dbg.mcus[1].source.is_none());
@@ -823,7 +822,7 @@ loop: rjmp loop
             },
         );
         let mut dbg = Debugger::default();
-        dbg.load(&nl, None);
+        dbg.load(&nl, &dunbrec_sim::NoFiles);
         let mut live = None;
         assert_eq!(
             dbg.source_marks("main", text, &live),
@@ -917,7 +916,7 @@ loop: rjmp loop
     fn breakpoints_are_kept_by_designator_and_handed_to_new_simulations() {
         let n = netlist(&["builtin:blink", "builtin:fade"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         assert_eq!(d.mcus.len(), 2);
         // Set a breakpoint on the second microcontroller, with no
         // simulation running.
@@ -941,7 +940,7 @@ loop: rjmp loop
     fn clearing_removes_every_breakpoint_on_every_microcontroller() {
         let n = netlist(&["builtin:blink", "builtin:fade"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         d.toggle_breakpoint(&mut None, 3);
         d.selected = 1;
         d.toggle_breakpoint(&mut None, 8);
@@ -959,7 +958,7 @@ loop: rjmp loop
     fn a_breakpoint_halt_opens_the_window_and_keeps_the_previous_state() {
         let n = netlist(&["builtin:blink"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         assert!(!d.show);
         let stepped = McuHalt {
             part: 0,
@@ -990,7 +989,7 @@ loop: rjmp loop
     fn firmware_that_cannot_be_read_is_reported_not_fatal() {
         let n = netlist(&["no-such-file.hex"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         assert!(d.mcus[0].error.is_some());
         assert!(d.mcus[0].lines.is_empty());
     }
@@ -999,7 +998,7 @@ loop: rjmp loop
     fn the_window_draws_in_every_state_without_panicking() {
         let n = netlist(&["builtin:blink"]);
         let mut d = Debugger::default();
-        d.load(&n, None);
+        d.load(&n, &dunbrec_sim::NoFiles);
         d.show = true;
         let ctx = egui::Context::default();
         let frame = |d: &mut Debugger| {
@@ -1024,7 +1023,7 @@ loop: rjmp loop
         );
         frame(&mut d);
         // No microcontroller at all.
-        d.load(&netlist(&[]), None);
+        d.load(&netlist(&[]), &dunbrec_sim::NoFiles);
         frame(&mut d);
     }
 }

@@ -8,7 +8,6 @@
 //! the microcontroller debugger's breakpoints and single steps.
 
 use std::cell::Cell;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError};
@@ -17,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use dunbrec_core::{Element, ModelLibrary, Netlist};
 use dunbrec_mcu::CpuSnapshot;
-use dunbrec_sim::{Circuit, McuHalt, McuInfo, Sample, SerialByte, Transient, TransientOptions};
+use dunbrec_sim::{
+    Circuit, FirmwareFiles, McuHalt, McuInfo, Sample, SerialByte, Transient, TransientOptions,
+};
 
 pub enum Command {
     Pause,
@@ -120,42 +121,39 @@ pub struct LiveSim {
 
 impl LiveSim {
     /// Build the circuit and initial operating point here (so errors are
-    /// reported at once), then start the worker. Relative microcontroller
-    /// firmware paths are resolved against `firmware_dir`.
+    /// reported at once), then start the worker. No file is read for a
+    /// microcontroller.
     #[cfg(test)]
     pub fn start(
         netlist: Netlist,
         models: ModelLibrary,
         max_step: f64,
         speed: f64,
-        firmware_dir: Option<PathBuf>,
     ) -> Result<Self, String> {
         Self::start_debug(
             netlist,
             models,
             max_step,
             speed,
-            firmware_dir,
+            &dunbrec_sim::NoFiles,
             DebugSetup::default(),
         )
     }
 
-    /// [`start`](Self::start) with debugger settings applied before the
-    /// first step.
+    /// [`start`](Self::start) with the files microcontrollers run read
+    /// through `files`, and debugger settings applied before the first step.
     pub fn start_debug(
         netlist: Netlist,
         models: ModelLibrary,
         max_step: f64,
         speed: f64,
-        firmware_dir: Option<PathBuf>,
+        files: &dyn FirmwareFiles,
         debug: DebugSetup,
     ) -> Result<Self, String> {
-        let mut circuit = Circuit::from_netlist(&netlist, &models).map_err(|e| e.to_string())?;
-        if let Some(dir) = firmware_dir {
-            circuit.set_firmware_dir(dir);
-        }
-        let mut sim = Transient::new(circuit, TransientOptions::free_running(max_step))
-            .map_err(|e| e.to_string())?;
+        let circuit = Circuit::from_netlist(&netlist, &models).map_err(|e| e.to_string())?;
+        let mut sim =
+            Transient::with_firmware(circuit, TransientOptions::free_running(max_step), files)
+                .map_err(|e| e.to_string())?;
         for (part, words) in &debug.breakpoints {
             sim.set_breakpoints(*part, words);
         }
@@ -494,6 +492,7 @@ mod tests {
     use dunbrec_core::{ComponentKind as K, NetlistBuilder, Waveform};
     use dunbrec_mcu::asm::{Asm, io};
     use dunbrec_sim::HaltReason;
+    use std::path::PathBuf;
 
     fn rc() -> Netlist {
         NetlistBuilder::new()
@@ -540,8 +539,7 @@ mod tests {
     fn runs_paced_and_accepts_live_edits() {
         // 0.1 s of simulated time per real second.
         let netlist = rc();
-        let mut live =
-            LiveSim::start(netlist.clone(), ModelLibrary::new(), 1e-5, 0.1, None).unwrap();
+        let mut live = LiveSim::start(netlist.clone(), ModelLibrary::new(), 1e-5, 0.1).unwrap();
         let samples = wait_for(&live, 5e-3);
         assert!(samples.windows(2).all(|w| w[1].time > w[0].time));
         let out = netlist.node_by_name("out").unwrap().0;
@@ -565,7 +563,7 @@ mod tests {
     /// What the worker says of keeping up, over a second and a half, leaving
     /// out what came in the first.
     fn shares(max_step: f64, speed: f64) -> Vec<f64> {
-        let live = LiveSim::start(rc(), ModelLibrary::new(), max_step, speed, None).unwrap();
+        let live = LiveSim::start(rc(), ModelLibrary::new(), max_step, speed).unwrap();
         let begun = Instant::now();
         let mut said = Vec::new();
         while begun.elapsed() < Duration::from_millis(2500) {
@@ -620,7 +618,7 @@ mod tests {
 
     #[test]
     fn what_no_one_reads_does_not_pile_up() {
-        let live = LiveSim::start(rc(), ModelLibrary::new(), 1e-5, 100.0, None).unwrap();
+        let live = LiveSim::start(rc(), ModelLibrary::new(), 1e-5, 100.0).unwrap();
         thread::sleep(Duration::from_millis(600));
         let waiting = live.poll();
         // The queue's worth, and the few that can slip in while it is being
@@ -647,7 +645,7 @@ mod tests {
     #[test]
     fn a_stopped_simulation_lets_go_of_its_thread() {
         // Far out of reach, so the thread is always busy.
-        let live = LiveSim::start(rc(), ModelLibrary::new(), 1e-7, 100.0, None).unwrap();
+        let live = LiveSim::start(rc(), ModelLibrary::new(), 1e-7, 100.0).unwrap();
         let stop = live.stop.clone();
         thread::sleep(Duration::from_millis(100));
         let asked = Instant::now();
@@ -661,7 +659,7 @@ mod tests {
 
     #[test]
     fn pause_stops_time_and_errors_are_reported_up_front() {
-        let mut live = LiveSim::start(rc(), ModelLibrary::new(), 1e-5, 0.1, None).unwrap();
+        let mut live = LiveSim::start(rc(), ModelLibrary::new(), 1e-5, 0.1).unwrap();
         wait_for(&live, 1e-3);
         live.send(Command::Pause);
         thread::sleep(Duration::from_millis(50));
@@ -687,7 +685,7 @@ mod tests {
         let bad = NetlistBuilder::new()
             .element("R1", K::Resistor { resistance: 0.0 }, &["a", "0"])
             .build();
-        assert!(LiveSim::start(bad, ModelLibrary::new(), 1e-5, 1.0, None).is_err());
+        assert!(LiveSim::start(bad, ModelLibrary::new(), 1e-5, 1.0).is_err());
     }
 
     #[test]
@@ -710,7 +708,7 @@ mod tests {
                 &pins,
             )
             .build();
-        let live = LiveSim::start(netlist, ModelLibrary::new(), 1e-4, 1.0, None).unwrap();
+        let live = LiveSim::start(netlist, ModelLibrary::new(), 1e-4, 1.0).unwrap();
         let mut text = String::new();
         let deadline = Instant::now() + Duration::from_secs(10);
         // Wait for the banner and one complete reading line.
@@ -787,7 +785,7 @@ mod tests {
             ModelLibrary::new(),
             1e-6,
             1e-3,
-            Some(dir),
+            &crate::fence::Files::new("", Some(dir)),
             DebugSetup {
                 breakpoints: vec![(0, vec![late])],
                 start_paused: false,
@@ -848,7 +846,7 @@ mod tests {
             ModelLibrary::new(),
             1e-6,
             1.0,
-            Some(dir),
+            &crate::fence::Files::new("", Some(dir)),
             DebugSetup {
                 breakpoints: Vec::new(),
                 start_paused: true,

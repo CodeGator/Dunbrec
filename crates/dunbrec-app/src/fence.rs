@@ -9,16 +9,21 @@
 //!   inside that folder;
 //! - nothing outside that folder is deleted.
 //!
+//! The rule for what a chip runs is applied where the file is read, by
+//! [`Files`], which is the only thing that reads it for the simulator. The
+//! netlist is also cleared of refused programs, so that Checks says why.
+//!
 //! Paths are judged as written, before the disk is touched: merely asking
 //! whether `\\server\share\x` exists makes Windows contact the server.
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use dunbrec_core::files::read_text;
 use dunbrec_core::{
     ComponentKind, Diagnostic, Netlist, SOURCE_PREFIX, SourceFile, source_language_of,
 };
-use dunbrec_mcu::firmware::BUILTIN_PREFIX;
+use dunbrec_mcu::firmware::{BUILTIN_PREFIX, FirmwareFiles};
 
 use crate::project::{normalize, strip_prefix_ci};
 
@@ -106,6 +111,46 @@ fn refusal(
     (!may).then_some(true)
 }
 
+/// Reads what the chips of one circuit may run, for the project in `root`
+/// and the circuit in the folder `dir`.
+#[derive(Debug, Clone, Default)]
+pub struct Files {
+    root: PathBuf,
+    dir: Option<PathBuf>,
+}
+
+impl Files {
+    pub fn new(root: impl Into<PathBuf>, dir: Option<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            dir,
+        }
+    }
+}
+
+impl FirmwareFiles for Files {
+    fn read(&self, name: &str, limit: u64) -> Result<String, String> {
+        let (name, dir) = (name.trim(), self.dir.as_deref());
+        // What the circuit holds in memory is not asked for here.
+        if let Some(remote) = refusal(name, &self.root, dir, &BTreeMap::new()) {
+            let why = if remote {
+                "is on another computer or a device"
+            } else {
+                "is outside the project folder"
+            };
+            return Err(format!("“{name}” {why}, so it was not used."));
+        }
+        let path = dir.map_or_else(|| PathBuf::from(name), |dir| dir.join(name));
+        // A source file is read where it was judged to be.
+        let path = if source_language_of(name).is_some() {
+            normalize(&path)
+        } else {
+            path
+        };
+        read_text(&path, limit).map_err(|e| format!("cannot read {}: {e}", path.display()))
+    }
+}
+
 /// Take from the netlist every program a chip may not run, saying so under
 /// Checks, so that nothing built from it reads the file.
 pub fn confine(netlist: &mut Netlist, root: &Path, dir: Option<&Path>) {
@@ -179,6 +224,32 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_refused_file_is_not_read_even_if_asked_for() {
+        let base = scratch("files");
+        let root = base.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("in.asm"), "nop").unwrap();
+        std::fs::write(base.join("out.asm"), "nop").unwrap();
+        std::fs::write(base.join("out.hex"), ":00000001FF").unwrap();
+        let files = Files::new(&root, Some(root.clone()));
+        assert_eq!(files.read("in.asm", 100).unwrap(), "nop");
+        // There is a file there, and it is not given.
+        let refused = |name: &str| files.read(name, 100).unwrap_err();
+        assert!(refused("../out.asm").contains("outside the project"));
+        let absolute = base.join("out.asm");
+        assert!(refused(absolute.to_str().unwrap()).contains("outside the project"));
+        assert!(refused(r"\\server\share\x.hex").contains("another computer"));
+        assert!(refused(r"\\server\share\x.ino").contains("another computer"));
+        // A compiled image from elsewhere on this computer is fine.
+        assert!(files.read("../out.hex", 100).is_ok());
+        // With no project and no file, no source is read at all.
+        let nowhere = Files::default();
+        assert!(nowhere.read("in.asm", 100).is_err());
+        assert!(files.read("in.asm", 2).unwrap_err().contains("cannot read"));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

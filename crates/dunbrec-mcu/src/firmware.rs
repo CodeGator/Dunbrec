@@ -1,29 +1,39 @@
 //! Locating and loading firmware named in a schematic.
 //!
 //! A firmware reference is either `builtin:<name>` (see
-//! [`crate::programs`]) or the path of an Intel HEX file. Relative paths
-//! are taken relative to the schematic's folder when it is known.
+//! [`crate::programs`]) or the path of an Intel HEX file.
+//!
+//! Nothing here, or in the simulator, opens a file a circuit names. Whoever
+//! starts a simulation reads them, through [`FirmwareFiles`], and so decides
+//! which may be read.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use dunbrec_core::files::{MOST_FIRMWARE, read_text};
+use dunbrec_core::files::MOST_FIRMWARE;
 
 pub const BUILTIN_PREFIX: &str = "builtin:";
 
-/// Resolve a firmware reference to a file path (`None` for built-ins).
-pub fn resolve(reference: &str, base_dir: Option<&Path>) -> Option<PathBuf> {
-    if reference.starts_with(BUILTIN_PREFIX) {
-        return None;
+/// Reads the files that microcontrollers name as their firmware.
+pub trait FirmwareFiles {
+    /// The text of the file a circuit calls `name`, of at most `limit` bytes,
+    /// or why it cannot be had. A relative name starts at the circuit's
+    /// folder.
+    fn read(&self, name: &str, limit: u64) -> Result<String, String>;
+}
+
+/// No files at all: only built-in programs, and sources the circuit holds,
+/// can be run.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoFiles;
+
+impl FirmwareFiles for NoFiles {
+    fn read(&self, name: &str, _limit: u64) -> Result<String, String> {
+        Err(format!("cannot read {name}: no files can be read here"))
     }
-    let path = PathBuf::from(reference.trim());
-    Some(match base_dir {
-        Some(dir) if path.is_relative() => dir.join(path),
-        _ => path,
-    })
 }
 
 /// Load the flash image a reference names.
-pub fn load(reference: &str, base_dir: Option<&Path>) -> Result<Vec<u8>, String> {
+pub fn load(reference: &str, files: &dyn FirmwareFiles) -> Result<Vec<u8>, String> {
     let reference = reference.trim();
     if reference.is_empty() {
         return Err(
@@ -36,45 +46,67 @@ pub fn load(reference: &str, base_dir: Option<&Path>) -> Result<Vec<u8>, String>
         return crate::programs::builtin(name)
             .ok_or_else(|| format!("there is no built-in program called '{name}'"));
     }
-    let path = resolve(reference, base_dir).expect("not a built-in");
-    if path
+    if Path::new(reference)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("elf"))
     {
         return Err(format!(
-            "{}: ELF files are not supported; export an Intel HEX file instead \
-             (Arduino IDE: Sketch → Export Compiled Binary)",
-            path.display()
+            "{reference}: ELF files are not supported; export an Intel HEX file instead \
+             (Arduino IDE: Sketch → Export Compiled Binary)"
         ));
     }
-    let text = read_text(&path, MOST_FIRMWARE)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    crate::hex::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+    let text = files.read(reference, MOST_FIRMWARE)?;
+    crate::hex::parse(&text).map_err(|e| format!("{reference}: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    /// Holds one file, and notes what is asked for.
+    struct One {
+        name: &'static str,
+        text: String,
+        asked: RefCell<Vec<String>>,
+    }
+
+    impl FirmwareFiles for One {
+        fn read(&self, name: &str, limit: u64) -> Result<String, String> {
+            assert_eq!(limit, MOST_FIRMWARE);
+            self.asked.borrow_mut().push(name.to_string());
+            (name == self.name)
+                .then(|| self.text.clone())
+                .ok_or_else(|| format!("cannot read {name}"))
+        }
+    }
 
     #[test]
     fn builtins_and_files() {
-        assert!(load("builtin:blink", None).is_ok());
-        assert!(load("builtin:nope", None).unwrap_err().contains("nope"));
-        assert!(load("  ", None).unwrap_err().contains("no firmware"));
+        assert!(load("builtin:blink", &NoFiles).is_ok());
+        assert!(load("builtin:nope", &NoFiles).unwrap_err().contains("nope"));
+        assert!(load("  ", &NoFiles).unwrap_err().contains("no firmware"));
 
-        let dir = std::env::temp_dir().join(format!("dunbrec-fw-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
         let image = crate::programs::builtin("fade").unwrap();
-        std::fs::write(dir.join("fade.hex"), crate::hex::write(&image)).unwrap();
-        assert_eq!(load("fade.hex", Some(&dir)).unwrap(), image);
-        let abs = dir.join("fade.hex");
-        assert_eq!(load(abs.to_str().unwrap(), None).unwrap(), image);
+        let files = One {
+            name: "fade.hex",
+            text: crate::hex::write(&image),
+            asked: RefCell::default(),
+        };
+        assert_eq!(load(" fade.hex ", &files).unwrap(), image);
         assert!(
-            load("missing.hex", Some(&dir))
+            load("missing.hex", &files)
                 .unwrap_err()
                 .contains("cannot read")
         );
-        assert!(load("x.elf", Some(&dir)).unwrap_err().contains("ELF"));
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(load("x.elf", &files).unwrap_err().contains("ELF"));
+        // Neither a built-in nor an ELF file is asked for.
+        load("builtin:blink", &files).unwrap();
+        assert_eq!(*files.asked.borrow(), ["fade.hex", "missing.hex"]);
+        assert!(
+            load("fade.hex", &NoFiles)
+                .unwrap_err()
+                .contains("cannot read")
+        );
     }
 }
