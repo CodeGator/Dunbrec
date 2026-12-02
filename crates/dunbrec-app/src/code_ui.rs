@@ -517,7 +517,7 @@ impl CodeEditor {
         ui: &mut Ui,
         doc: &mut Document,
         debugger: &mut Debugger,
-        live: &mut Option<LiveSim>,
+        live: Option<&mut LiveSim>,
         name: &str,
     ) {
         self.poll_build(ui.ctx());
@@ -694,7 +694,7 @@ impl CodeEditor {
         ui: &mut Ui,
         doc: &mut Document,
         debugger: &mut Debugger,
-        live: &mut Option<LiveSim>,
+        live: Option<&mut LiveSim>,
         name: &str,
         file: &SourceFile,
         errors: &[AsmError],
@@ -726,7 +726,7 @@ impl CodeEditor {
 
         let lines = text.split('\n').count();
         let marks = if is_asm {
-            debugger.source_marks(name, &file.text, live)
+            debugger.source_marks(name, &file.text, live.as_deref())
         } else {
             Default::default()
         };
@@ -1059,16 +1059,15 @@ mod tests {
         });
         let mut editor = CodeEditor::default();
         let mut debugger = Debugger::default();
-        let mut live = None;
         let ctx = egui::Context::default();
         // Side by side, as two tabs split in the circuit's row.
         for _ in 0..3 {
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::SidePanel::left("left").show(ctx, |ui| {
-                    editor.show_file(ui, &mut doc, &mut debugger, &mut live, "good.asm")
+                    editor.show_file(ui, &mut doc, &mut debugger, None, "good.asm")
                 });
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    editor.show_file(ui, &mut doc, &mut debugger, &mut live, "bad.asm");
+                    editor.show_file(ui, &mut doc, &mut debugger, None, "bad.asm");
                 });
             });
         }
@@ -1079,7 +1078,7 @@ mod tests {
         doc.edit(|s| s.sources.clear());
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                editor.show_file(ui, &mut doc, &mut debugger, &mut live, "good.asm");
+                editor.show_file(ui, &mut doc, &mut debugger, None, "good.asm");
             });
         });
     }

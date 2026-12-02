@@ -18,13 +18,12 @@ use crate::debugger_ui::{Action as DebugAction, Debugger};
 use crate::dialog::{self, Dialog, Message, Unsaved};
 use crate::dock::{self, LAYOUT_KEY, Pane};
 use crate::document::Document;
-use crate::earphones::EarMeter;
 use crate::examples::{Category, examples};
 use crate::examples_ui::ExamplesWindow;
 use crate::fence;
 use crate::guide::Guide;
 use crate::instruments_ui::{Bench, MeterSignal, Signals, Speed};
-use crate::leds::{LedMeter, Lights};
+use crate::leds::Lights;
 use crate::library::{PaletteEntry, palette_groups};
 use crate::live::{Command, Event, LiveSim};
 use crate::new_project::{Choice, NewProject};
@@ -35,18 +34,19 @@ use crate::project_ui::{self, ProjectPanel};
 use crate::properties::{DemoRequest, Properties};
 use crate::serial_ui::SerialMonitor;
 use crate::settings::{STORAGE_KEY, Settings};
-use crate::speakers::SpeakerMeter;
 use crate::updates::{self, UpdateCheck};
 
 mod circuits;
 mod files;
 mod interface;
 mod projects;
+mod run;
 mod simulation;
 #[cfg(test)]
 mod tests;
 mod viewers;
 
+use run::{Run, Simulation};
 use viewers::PaneViewer;
 
 /// Keyboard shortcuts shown under Help.
@@ -252,27 +252,9 @@ pub(crate) struct DunbrecApp {
 
     // ---- live simulation and instruments ----
     bench: Bench,
-    live: Option<LiveSim>,
-    /// Run was pressed and sketches are being built first; whether the
-    /// simulation is then to start paused.
-    run_after_build: Option<bool>,
-    /// Simulated seconds per real second the simulation was last told to run.
-    live_speed: f64,
-    /// Document generation the running simulation reflects.
-    live_generation: u64,
-    live_time: f64,
-    live_keeping_up: f64,
-    /// Why the simulation could not start or stopped.
-    live_error: Option<String>,
+    simulation: Simulation,
     /// Short hint after a probe click that did not connect.
     probe_hint: Option<String>,
-    latest: Option<Sample>,
-    /// How much current each LED of the running circuit looks to carry.
-    led_meter: LedMeter,
-    /// The power reaching each speaker of the running circuit.
-    speaker_meter: SpeakerMeter,
-    /// What reaches each earphone of the running circuit.
-    ear_meter: EarMeter,
     /// Probe signals, keyed by (document generation, probe revision).
     signals: ((u64, u64), Signals),
     /// Bode plotter, curve tracer, DC transfer, function generator.
@@ -440,18 +422,8 @@ impl DunbrecApp {
             serial: SerialMonitor::default(),
             signals: ((u64::MAX, 0), Signals::default()),
             bench: Bench::default(),
-            live: None,
-            run_after_build: None,
-            live_speed: 0.0,
-            live_generation: 0,
-            live_time: 0.0,
-            live_keeping_up: 1.0,
-            live_error: None,
+            simulation: Simulation::default(),
             probe_hint: None,
-            latest: None,
-            led_meter: LedMeter::default(),
-            speaker_meter: SpeakerMeter::default(),
-            ear_meter: EarMeter::default(),
             circuits: vec![OpenCircuit::new(doc)],
             active: 0,
             next_id: 1,
@@ -527,7 +499,7 @@ impl DunbrecApp {
 fn assistant_readings(
     netlist: &Netlist,
     sections: Vec<(String, Vec<String>)>,
-    latest: &Option<Sample>,
+    latest: Option<&Sample>,
     running: bool,
     dc: &Option<DcResults>,
     generation: u64,
@@ -821,7 +793,7 @@ fn values_ui(
     ui: &mut egui::Ui,
     netlist: &Netlist,
     running: bool,
-    latest: &Option<Sample>,
+    latest: Option<&Sample>,
     dc: &Option<DcResults>,
 ) {
     if let (true, Some(sample)) = (running, latest) {
@@ -1006,7 +978,7 @@ impl eframe::App for DunbrecApp {
         self.continue_run(ctx);
         self.refresh_signals();
         self.sync_live();
-        if self.live.as_ref().is_some_and(|l| !l.paused) {
+        if self.simulation.sim().is_some_and(|l| !l.paused) {
             ctx.request_repaint();
         }
 

@@ -99,10 +99,10 @@ impl DunbrecApp {
     /// Logic LEDs whose input is high: from the running simulation, or
     /// from the DC operating point when stopped.
     pub(super) fn lit_leds(&self) -> std::collections::HashSet<dunbrec_core::ComponentId> {
-        let voltages: Option<&[f64]> = match (&self.live, &self.latest, &self.active().dc) {
-            (Some(_), Some(sample), _)
-                if self.live_generation == self.active().doc.generation() =>
-            {
+        let run = self.simulation.run();
+        let latest = run.and_then(|run| run.latest.as_ref());
+        let voltages: Option<&[f64]> = match (run, latest, &self.active().dc) {
+            (Some(run), Some(sample), _) if run.generation == self.active().doc.generation() => {
                 Some(&sample.voltages)
             }
             (
@@ -134,8 +134,10 @@ impl DunbrecApp {
     pub(super) fn pulled_in_relays(&self) -> std::collections::HashSet<dunbrec_core::ComponentId> {
         let current = self.active().doc.generation();
         let elements = &self.active().netlist.1.elements;
-        match (&self.live, &self.latest, &self.active().dc) {
-            (Some(_), Some(sample), _) if self.live_generation == current => sample
+        let run = self.simulation.run();
+        let latest = run.and_then(|run| run.latest.as_ref());
+        match (run, latest, &self.active().dc) {
+            (Some(run), Some(sample), _) if run.generation == current => sample
                 .relays
                 .iter()
                 .filter(|(_, pulled_in)| *pulled_in)
@@ -175,9 +177,9 @@ impl DunbrecApp {
     pub(super) fn speaker_powers(
         &self,
     ) -> std::collections::HashMap<dunbrec_core::ComponentId, f64> {
-        match &self.live {
-            Some(_) if self.live_generation == self.active().doc.generation() => {
-                self.speaker_meter.powers()
+        match self.simulation.run() {
+            Some(run) if run.generation == self.active().doc.generation() => {
+                run.speaker_meter.powers()
             }
             _ => Default::default(),
         }
@@ -187,10 +189,8 @@ impl DunbrecApp {
     pub(super) fn heard_in_earphones(
         &self,
     ) -> std::collections::HashMap<dunbrec_core::ComponentId, Heard> {
-        match &self.live {
-            Some(_) if self.live_generation == self.active().doc.generation() => {
-                self.ear_meter.heard()
-            }
+        match self.simulation.run() {
+            Some(run) if run.generation == self.active().doc.generation() => run.ear_meter.heard(),
             _ => Default::default(),
         }
     }
@@ -201,8 +201,8 @@ impl DunbrecApp {
         &self,
     ) -> std::collections::HashMap<dunbrec_core::ComponentId, Vec<f64>> {
         let current = self.active().doc.generation();
-        match (&self.live, &self.active().dc) {
-            (Some(_), _) if self.live_generation == current => self.led_meter.currents(),
+        match (self.simulation.run(), &self.active().dc) {
+            (Some(run), _) if run.generation == current => run.led_meter.currents(),
             (
                 None,
                 Some(DcResults {
@@ -280,7 +280,7 @@ impl DunbrecApp {
         self.stop_sim();
         let netlist = self.active().netlist.1.clone();
         if netlist.has_errors() {
-            self.live_error = Some("Fix the problems listed under Checks first.".into());
+            self.simulation = Simulation::failed("Fix the problems listed under Checks first.");
             return;
         }
         // Sketches that have changed are built first; the simulation starts
@@ -290,13 +290,13 @@ impl DunbrecApp {
             for (name, _) in &sketches {
                 self.active_mut().code.forget_failure(name);
             }
-            self.live_error = None;
-            self.run_after_build = Some(paused);
+            self.simulation = Simulation::Building {
+                start_paused: paused,
+            };
             return;
         }
         self.bench.clear_readings();
         let speed = self.bench.run_speed(has_mcu(&netlist));
-        self.live_speed = speed;
         let models = self.active().doc.schematic().models.clone();
         let files = self.active().firmware_files();
         self.serial.clear();
@@ -306,36 +306,35 @@ impl DunbrecApp {
         self.debug_loaded = Some(self.active().netlist.0);
         let debug = self.debugger.setup(&netlist, paused);
         match LiveSim::start_debug(netlist, models, self.bench.max_step(), speed, &files, debug) {
-            Ok(live) => {
+            Ok(sim) => {
                 self.debugger.sim_started();
-                self.led_meter = LedMeter::new(&live.netlist);
-                self.speaker_meter = SpeakerMeter::new(&live.netlist);
-                self.ear_meter = EarMeter::new(&live.netlist);
-                self.live = Some(live);
-                self.live_generation = self.active().doc.generation();
-                self.live_error = None;
-                self.live_time = 0.0;
-                self.live_keeping_up = 1.0;
+                let generation = self.active().doc.generation();
+                self.simulation = Simulation::Running(Box::new(Run::new(sim, speed, generation)));
             }
-            Err(e) => self.live_error = Some(e),
+            Err(e) => self.simulation = Simulation::failed(e),
         }
     }
 
     /// Tell a running simulation when the speed to run at changes: another
     /// choice, another time base, or an instrument opening or closing.
     pub(super) fn sync_speed(&mut self) {
-        let Some(live) = &mut self.live else { return };
-        let speed = self.bench.run_speed(has_mcu(&live.netlist));
-        if speed != self.live_speed {
-            live.send(Command::SetSpeed(speed));
-            self.live_speed = speed;
+        let Simulation::Running(run) = &mut self.simulation else {
+            return;
+        };
+        let speed = self.bench.run_speed(has_mcu(&run.sim.netlist));
+        if speed != run.speed {
+            run.sim.send(Command::SetSpeed(speed));
+            run.speed = speed;
         }
     }
 
     /// While a run waits for sketches: build the next one, start the
     /// simulation once all are built, or give up on one that fails.
     pub(super) fn continue_run(&mut self, ctx: &egui::Context) {
-        let Some(paused) = self.run_after_build else {
+        let Simulation::Building {
+            start_paused: paused,
+        } = self.simulation
+        else {
             return;
         };
         let files = self.active().firmware_files();
@@ -354,8 +353,8 @@ impl DunbrecApp {
             .find_map(|(name, text)| Some((name, code.build_failure(name, text)?)));
         match failed {
             Some((name, why)) => {
-                self.run_after_build = None;
-                self.live_error = Some(format!("Not started: {name} did not build.\n{why}"));
+                self.simulation =
+                    Simulation::failed(format!("Not started: {name} did not build.\n{why}"));
                 // Its tab lists the errors.
                 self.active_mut().show_source(name);
                 self.message = Some(
@@ -374,22 +373,22 @@ impl DunbrecApp {
         ctx.request_repaint();
     }
 
+    /// End a run, or the wait for one. Why an earlier one stopped is still
+    /// said.
     pub(super) fn stop_sim(&mut self) {
-        self.run_after_build = None;
-        self.live = None;
-        self.latest = None;
+        if !matches!(self.simulation, Simulation::Stopped { .. }) {
+            self.simulation = Simulation::default();
+        }
         self.debugger.sim_stopped();
     }
 
     /// Run, or pause/resume a running simulation.
     pub(super) fn toggle_run(&mut self) {
-        if self.run_after_build.is_some() {
-            return;
-        }
-        match &mut self.live {
-            None => self.run_pressed(false),
-            Some(live) if live.paused => live.send(Command::Resume),
-            Some(live) => live.send(Command::Pause),
+        match &mut self.simulation {
+            Simulation::Building { .. } => {}
+            Simulation::Stopped { .. } => self.run_pressed(false),
+            Simulation::Running(run) if run.sim.paused => run.sim.send(Command::Resume),
+            Simulation::Running(run) => run.sim.send(Command::Pause),
         }
     }
 
@@ -410,28 +409,27 @@ impl DunbrecApp {
 
     /// Take results from the simulation thread, and pass it any edits.
     pub(super) fn sync_live(&mut self) {
-        let Some(live) = &mut self.live else { return };
-        let events = live.poll();
+        let Simulation::Running(run) = &mut self.simulation else {
+            return;
+        };
+        let events = run.sim.poll();
         let mut restart = false;
         let mut error = None;
         for event in events {
             match event {
                 Event::Samples(samples) => {
                     for s in samples {
-                        self.led_meter.add(&s, self.live_speed);
-                        self.speaker_meter.add(&s);
-                        self.ear_meter.add(&s);
                         feed(&mut self.bench, &self.signals.1, &s);
-                        self.latest = Some(s);
+                        run.take(s);
                     }
                 }
                 Event::Status { time, keeping_up } => {
-                    self.live_time = time;
-                    self.live_keeping_up = keeping_up;
+                    run.time = time;
+                    run.keeping_up = keeping_up;
                 }
                 Event::Serial(bytes) => {
                     for b in bytes {
-                        if let Some(e) = live.netlist.elements.get(b.element) {
+                        if let Some(e) = run.sim.netlist.elements.get(b.element) {
                             self.serial.push(&e.designator, &[b.byte]);
                         }
                     }
@@ -440,11 +438,11 @@ impl DunbrecApp {
                 // A breakpoint or step paused the simulation: the debugger
                 // window shows where.
                 Event::Halted { halt, snapshot } => {
-                    live.paused = true;
-                    self.debugger.on_halt(halt, snapshot, &live.mcus);
+                    run.sim.paused = true;
+                    self.debugger.on_halt(halt, snapshot, &run.sim.mcus);
                 }
                 Event::McuState { part, snapshot } => {
-                    self.debugger.on_state(part, snapshot, &live.mcus);
+                    self.debugger.on_state(part, snapshot, &run.sim.mcus);
                 }
                 Event::Error(e) => error = Some(e),
             }
@@ -452,21 +450,22 @@ impl DunbrecApp {
         self.bench.scope.update();
         if let Some(e) = error {
             self.stop_sim();
-            self.live_error = Some(format!("Simulation stopped: {e}"));
+            self.simulation = Simulation::failed(format!("Simulation stopped: {e}"));
             return;
         }
 
         let circuit = &self.circuits[self.active];
         let generation = circuit.doc.generation();
-        if !restart && generation != self.live_generation {
+        if !restart && generation != run.generation {
             let new = &circuit.netlist.1;
             if new.has_errors() {
                 self.stop_sim();
-                self.live_error =
-                    Some("Simulation stopped: the circuit now has problems (see Checks).".into());
+                self.simulation = Simulation::failed(
+                    "Simulation stopped: the circuit now has problems (see Checks).",
+                );
                 return;
             }
-            if same_structure(&live.netlist, new) {
+            if same_structure(&run.sim.netlist, new) {
                 // Same circuit, new values: update it in place.
                 let models = &circuit.doc.schematic().models;
                 let changed: Vec<(usize, Element)> = new
@@ -474,20 +473,20 @@ impl DunbrecApp {
                     .iter()
                     .enumerate()
                     .filter(|(i, e)| {
-                        let old = &live.netlist.elements[*i];
+                        let old = &run.sim.netlist.elements[*i];
                         old.kind != e.kind
                             || e.kind
                                 .model_name()
-                                .is_some_and(|m| models.get(m) != live.models.get(m))
+                                .is_some_and(|m| models.get(m) != run.sim.models.get(m))
                     })
                     .map(|(i, e)| (i, e.clone()))
                     .collect();
                 if !changed.is_empty() {
-                    live.send(Command::Update(changed, models.clone()));
+                    run.sim.send(Command::Update(changed, models.clone()));
                 }
-                live.netlist = new.clone();
-                live.models = models.clone();
-                self.live_generation = generation;
+                run.sim.netlist = new.clone();
+                run.sim.models = models.clone();
+                run.generation = generation;
             } else {
                 restart = true;
             }
@@ -500,7 +499,7 @@ impl DunbrecApp {
     /// Fill for the toolbar and status bar that says whether a simulation
     /// is running (green) or paused (amber); `None` when there is none.
     pub(super) fn run_tint(&self, ctx: &egui::Context) -> Option<Color32> {
-        let live = self.live.as_ref()?;
+        let live = self.simulation.sim()?;
         let dark = ctx.style().visuals.dark_mode;
         Some(match (live.paused, dark) {
             (false, true) => Color32::from_rgb(22, 78, 42),
@@ -532,8 +531,8 @@ impl DunbrecApp {
                 if !self.circuit_in_front() {
                     ui.disable();
                 }
-                match &self.live {
-                    None if self.run_after_build.is_some() => {
+                match &self.simulation {
+                    Simulation::Building { .. } => {
                         ui.spinner();
                         ui.label("Building…");
                         if ui
@@ -544,13 +543,13 @@ impl DunbrecApp {
                             self.stop_sim();
                         }
                     }
-                    None => {
+                    Simulation::Stopped { .. } => {
                         if ui.button("▶ Run").on_hover_text("Save the circuit and start the live simulation (Space)").clicked() {
                             self.run_pressed(false);
                         }
                     }
-                    Some(live) => {
-                        let label = if live.paused { "▶ Resume" } else { "⏸ Pause" };
+                    Simulation::Running(run) => {
+                        let label = if run.sim.paused { "▶ Resume" } else { "⏸ Pause" };
                         if ui.button(label).on_hover_text("Space").clicked() {
                             self.toggle_run();
                         }
@@ -565,7 +564,7 @@ impl DunbrecApp {
                 ui.separator();
                 ui.label("Speed");
                 self.bench.speed_combo(ui);
-                if self.live.is_some() {
+                if let Some(run) = self.simulation.run() {
                     // Fixed-width slots: the text changes every frame, and
                     // a label that grows or shrinks would shove everything
                     // after it sideways.
@@ -577,7 +576,7 @@ impl DunbrecApp {
                             // The slot shrinks to its contents unless told not to.
                             ui.set_min_size(egui::vec2(130.0 * size, height));
                             ui.label(
-                                RichText::new(format!("t = {}", format_value(self.live_time, "s")))
+                                RichText::new(format!("t = {}", format_value(run.time, "s")))
                                     .monospace(),
                             );
                         },
@@ -587,17 +586,17 @@ impl DunbrecApp {
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
                             ui.set_min_size(egui::vec2(96.0 * size, height));
-                            if self.live_keeping_up < 0.95 {
+                            if run.keeping_up < 0.95 {
                                 ui.label(
                                     RichText::new(format!(
                                         "⚠ {:.0}% speed",
-                                        self.live_keeping_up * 100.0
+                                        run.keeping_up * 100.0
                                     ))
                                     .color(Color32::from_rgb(230, 150, 40)),
                                 )
                                 .on_hover_text(format!(
                                     "Running at {:.0}% of the chosen speed: the circuit takes longer to simulate than the speed allows. Choose a slower speed or a longer time/div.",
-                                    self.live_keeping_up * 100.0
+                                    run.keeping_up * 100.0
                                 ));
                             }
                         },
@@ -615,7 +614,7 @@ impl DunbrecApp {
                 ui.toggle_value(&mut self.bench.show_scope, "📈 Oscilloscope");
                 ui.toggle_value(&mut self.bench.show_meter, "🔢 Multimeter");
                 ui.toggle_value(&mut self.analyses.show_fgen, "〰 Function gen");
-                if let Some(e) = self.live_error.clone() {
+                if let Some(e) = self.simulation.error().map(str::to_string) {
                     ui.separator();
                     let first = e.lines().next().unwrap_or_default();
                     let short = if first.chars().count() > 70 || e.lines().count() > 1 {
@@ -661,12 +660,12 @@ impl DunbrecApp {
             let (timebase_changed, clicked) =
                 self.bench.scope_window(ctx, s, netlist, map, probing);
             probe_clicked |= clicked;
-            if timebase_changed && let Some(live) = &mut self.live {
+            if timebase_changed && let Some(live) = self.simulation.sim_mut() {
                 live.send(Command::SetMaxStep(self.bench.max_step()));
             }
         }
         if self.bench.show_meter {
-            let running = self.live.is_some();
+            let running = self.simulation.run().is_some();
             probe_clicked |= self
                 .bench
                 .meter_window(ctx, s, netlist, map, probing, running);
@@ -698,7 +697,7 @@ impl DunbrecApp {
             self.debugger.load(&circuit.netlist.1, &files);
             self.debug_loaded = Some(circuit.netlist.0);
         }
-        if self.debugger.window(ctx, &mut self.live) == DebugAction::StartPaused {
+        if self.debugger.window(ctx, self.simulation.sim_mut()) == DebugAction::StartPaused {
             self.run_pressed(true);
         }
     }
@@ -766,7 +765,7 @@ impl DunbrecApp {
                 )],
             ));
         }
-        let paused = self.live.as_ref().is_some_and(|l| l.paused);
+        let paused = self.simulation.sim().is_some_and(|l| l.paused);
         if let Some(lines) = self.debugger.summary(paused) {
             out.push(("Microcontroller (from the debugger)".to_string(), lines));
         }
@@ -815,7 +814,7 @@ impl DunbrecApp {
             .map(|c| (c.id, c.name(), c.doc.is_dirty()))
             .collect();
         let active_id = self.active().id;
-        let running = self.live.is_some();
+        let running = self.simulation.run().is_some();
         let lights = Lights {
             logic: self.lit_leds(),
             leds: self.led_currents(),
@@ -826,7 +825,10 @@ impl DunbrecApp {
         let markers = self.bench.markers(self.active().doc.schematic());
         let title = self.active().name();
         let generation = self.active().doc.generation();
-        let live_is_current = running && self.live_generation == generation;
+        let live_is_current = self
+            .simulation
+            .run()
+            .is_some_and(|run| run.generation == generation);
         let sections = if dock::is_open(&self.dock, Pane::Assistant) {
             self.instrument_sections()
         } else {
@@ -848,9 +850,11 @@ impl DunbrecApp {
         let (netlist, dc) = (&netlist.1, &*dc);
         // Live values while simulating, otherwise the DC point.
         let live_tags: Vec<Annotation>;
-        let annotations: &[Annotation] = match (&self.live, &self.latest, dc) {
+        let run = self.simulation.run();
+        let latest = run.and_then(|run| run.latest.as_ref());
+        let annotations: &[Annotation] = match (run, latest, dc) {
             _ if !self.show_voltages => &[],
-            (Some(_), Some(sample), _) if self.live_generation == generation => {
+            (Some(run), Some(sample), _) if run.generation == generation => {
                 live_tags = node_map
                     .2
                     .iter()
@@ -876,11 +880,16 @@ impl DunbrecApp {
         let mut project_command = None;
         let mut closing = Vec::new();
         let mut open_settings = false;
+        // The panels steer the simulation while they show its latest sample.
+        let (live, latest) = match &mut self.simulation {
+            Simulation::Running(run) => (Some(&mut run.sim), run.latest.as_ref()),
+            _ => (None, None),
+        };
         let readings = || {
             assistant_readings(
                 netlist,
                 sections.clone(),
-                &self.latest,
+                latest,
                 live_is_current,
                 dc,
                 generation,
@@ -905,11 +914,11 @@ impl DunbrecApp {
             properties,
             code,
             debugger: &mut self.debugger,
-            live: &mut self.live,
+            live,
             palette_search: &mut self.palette_search,
             netlist,
             dc,
-            latest: &self.latest,
+            latest,
             readings: &readings,
             running,
             annotations,
