@@ -829,12 +829,12 @@ fn a_spare_file_is_given_to_the_chip_the_user_picks() {
     f.rig.settle();
     // No circuit is open: choosing one opens it.
     menu_of(&mut f, "📝 spare.asm");
-    f.rig.click("Give to a chip…");
+    f.rig.click("Assign to a chip…");
     assert!(f.rig.app.assign_ask.is_some());
     f.rig.click("Cancel");
     assert!(f.rig.app.assign_ask.is_none() && !f.rig.app.circuit_open);
     menu_of(&mut f, "📝 spare.asm");
-    f.rig.click("Give to a chip…");
+    f.rig.click("Assign to a chip…");
     f.rig.click("Use it");
     assert_eq!(f.rig.open_names(), ["Blink"]);
     assert_eq!(firmware_of(&f), "spare.asm");
@@ -2424,7 +2424,7 @@ fn a_program_file_changed_both_ways_is_asked_about() {
 fn giving_a_program_file_to_a_chip_moves_it_with_unsaved_text() {
     let mut f = typing_in_a_spare_file("spare-give");
     menu_of(&mut f, "📝 spare.asm");
-    f.rig.click("Give to a chip…");
+    f.rig.click("Assign to a chip…");
     f.rig.click("Use it");
     assert_eq!(f.rig.open_names(), ["Blink"]);
     assert_eq!(firmware_of(&f), "spare.asm");

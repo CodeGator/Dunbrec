@@ -74,7 +74,7 @@ Agreed with the user:
     circuits when a project opens.
 
 Also agreed when stage 3 was built: a file another circuit uses brings an offer
-of a copy. An unused file is given to a chip from its menu ("Give to a chip…").
+of a copy. An unused file is given to a chip from its menu ("Assign to a chip…").
 
 Proposed, not yet confirmed:
 
