@@ -225,9 +225,11 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Debugging and serial output",
         text: &[
-            "• MCU debugger: Open it from the Instruments menu. Click beside a line of code to \
-             set a breakpoint. You can start paused at reset, step one instruction at a time, \
-             and view registers and memory.",
+            "• MCU debugger: Open it from the Instruments menu. You can start paused at reset, \
+             step one instruction at a time, and view registers and memory.",
+            "• Breakpoints: Click beside an instruction in the debugger's listing. In an assembly \
+             file you can also click beside a line of code. A C++ sketch takes no breakpoints \
+             on its own lines, only on the compiled instructions in the listing.",
             "• Serial monitor: Open it from the Instruments menu. It shows what each \
              microcontroller sends from its TX pin, D1.",
         ],

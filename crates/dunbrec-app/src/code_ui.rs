@@ -607,9 +607,12 @@ impl CodeEditor {
 
     /// What the file builds to: its size, or how many errors.
     fn header(&mut self, ui: &mut Ui, name: &str, file: &SourceFile) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if file.language == SourceLanguage::Cpp {
                 self.build_controls(ui, name, &file.text);
+                // A sketch has no gutter to click: say where to go instead.
+                ui.separator();
+                ui.label("Breakpoints: set them in the MCU debugger's listing (Instruments menu)");
                 return;
             }
             match self.built.get(name) {
