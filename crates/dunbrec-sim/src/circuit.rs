@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use dunbrec_core::{
     ComponentKind, Element, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT, ModelLibrary, Netlist,
-    NodeId, Polarity, RELAY_R_OFF, RELAY_R_ON, Severity,
+    NodeId, Polarity, RELAY_R_OFF, RELAY_R_ON, Severity, Station, SwitchForm, Waveform,
 };
 
 use crate::device::StampContext;
@@ -677,18 +677,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             check_frequency(e, "clock frequency", *clock)?;
             Box::new(NullDevice { name })
         }
-        ComponentKind::OpAmp { part } => {
-            let model = opamp(part).ok_or_else(|| {
-                invalid(
-                    e,
-                    format!(
-                        "no built-in op-amp model '{part}' (available: {})",
-                        dunbrec_core::OPAMP_PARTS.join(", ")
-                    ),
-                )
-            })?;
-            Box::new(Composite::new(name, model, &e.nodes)?)
-        }
+        ComponentKind::OpAmp { part } => op_amp(e, part)?,
         ComponentKind::Timer555 => Box::new(Composite::new(name, timer555(), &e.nodes)?),
         ComponentKind::Lm386 => Box::new(Composite::new(name, lm386(), &e.nodes)?),
         ComponentKind::Lm7805 => Box::new(Composite::new(name, lm7805(), &e.nodes)?),
@@ -696,23 +685,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         &ComponentKind::Microphone {
             amplitude,
             frequency,
-        } => {
-            let frequency = check_positive(e, "frequency", frequency)?;
-            if !(0.0..=MICROPHONE_CURRENT).contains(&amplitude) {
-                return Err(invalid(
-                    e,
-                    "the signal must be from nothing to 400 µA, all the microphone draws",
-                ));
-            }
-            Box::new(Microphone {
-                name,
-                plus: node(0),
-                minus: node(1),
-                amplitude,
-                frequency,
-                time: 0.0,
-            })
-        }
+        } => microphone(e, amplitude, frequency)?,
         ComponentKind::Speaker { impedance } => {
             let impedance = check_positive(e, "impedance", *impedance)?;
             Box::new(Composite::new(name, speaker(impedance), &e.nodes)?)
@@ -721,151 +694,43 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             check_positive(e, "on resistance", *r_on)?;
             Box::new(Composite::new(name, cd4066(), &e.nodes)?)
         }
-        ComponentKind::Resistor { resistance } => {
-            let r = check_finite(e, "resistance", *resistance)?;
-            if r == 0.0 {
-                return Err(invalid(e, "resistance must not be zero"));
-            }
-            Box::new(Resistor {
-                name,
-                p: node(0),
-                n: node(1),
-                resistance: r,
-            })
-        }
+        ComponentKind::Resistor { resistance } => resistor(e, *resistance)?,
         ComponentKind::MultiSwitch {
             form,
             thrown,
             r_on,
             r_off,
-        } => {
-            let r_on = check_positive(e, "on resistance", *r_on)?;
-            let r_off = check_positive(e, "off resistance", *r_off)?;
-            Box::new(SwitchContacts {
-                name,
-                contacts: form
-                    .contacts()
-                    .iter()
-                    .map(|&(a, b, when)| {
-                        (node(a), node(b), if *thrown == when { r_on } else { r_off })
-                    })
-                    .collect(),
-            })
-        }
+        } => multi_switch(e, *form, *thrown, *r_on, *r_off)?,
         ComponentKind::Switch {
             closed,
             r_on,
             r_off,
             ..
-        } => {
-            let r_on = check_positive(e, "on resistance", *r_on)?;
-            let r_off = check_positive(e, "off resistance", *r_off)?;
-            Box::new(Resistor {
-                name,
-                p: node(0),
-                n: node(1),
-                resistance: if *closed { r_on } else { r_off },
-            })
-        }
+        } => switch(e, *closed, *r_on, *r_off)?,
         &ComponentKind::Relay {
             coil_voltage,
             coil_resistance,
             coil_inductance,
             ..
-        } => {
-            check_positive(e, "coil voltage", coil_voltage)?;
-            Box::new(RelayCoil::new(
-                name,
-                node(0),
-                node(1),
-                check_positive(e, "coil resistance", coil_resistance)?,
-                check_positive(e, "coil inductance", coil_inductance)?,
-            ))
-        }
+        } => relay_coil(e, coil_voltage, coil_resistance, coil_inductance)?,
         ComponentKind::Potentiometer { resistance, wiper } => {
-            let resistance = check_positive(e, "resistance", *resistance)?;
-            if !(0.0..=1.0).contains(wiper) {
-                return Err(invalid(e, "wiper position must be between 0 and 1"));
-            }
-            Box::new(Potentiometer {
-                name,
-                a: node(0),
-                b: node(1),
-                w: node(2),
-                resistance,
-                wiper: *wiper,
-            })
+            potentiometer(e, *resistance, *wiper)?
         }
         ComponentKind::Capacitor {
             capacitance,
             initial_voltage,
-        } => {
-            let ic = initial_voltage
-                .map(|v| check_finite(e, "initial voltage", v))
-                .transpose()?;
-            Box::new(Capacitor::new(
-                name,
-                node(0),
-                node(1),
-                check_positive(e, "capacitance", *capacitance)?,
-                ic,
-            ))
-        }
+        } => capacitor(e, *capacitance, *initial_voltage)?,
         ComponentKind::Inductor {
             inductance,
             initial_current,
             resistance,
-        } => {
-            let ic = initial_current
-                .map(|i| check_finite(e, "initial current", i))
-                .transpose()?;
-            if !(resistance.is_finite() && *resistance >= 0.0) {
-                return Err(invalid(e, "wire resistance must not be below zero"));
-            }
-            let coil = Inductor::new(
-                name,
-                node(0),
-                node(1),
-                check_positive(e, "inductance", *inductance)?,
-                ic,
-            );
-            Box::new(coil.with_resistance(*resistance))
-        }
+        } => inductor(e, *inductance, *initial_current, *resistance)?,
         &ComponentKind::VariableCapacitor {
             minimum,
             maximum,
             setting,
-        } => {
-            check_positive(e, "least capacitance", minimum)?;
-            check_positive(e, "most capacitance", maximum)?;
-            if maximum < minimum {
-                return Err(invalid(
-                    e,
-                    "the most capacitance must not be below the least",
-                ));
-            }
-            if !(0.0..=1.0).contains(&setting) {
-                return Err(invalid(e, "the setting must be between 0 and 1"));
-            }
-            let now = e.kind.variable_capacitance().expect("a variable capacitor");
-            Box::new(Capacitor::new(name, node(0), node(1), now, None))
-        }
-        ComponentKind::Antenna { stations } => {
-            if stations.len() > MAX_STATIONS {
-                return Err(invalid(e, format!("at most {MAX_STATIONS} stations")));
-            }
-            for station in stations {
-                check_frequency(e, "station frequency", station.frequency)?;
-                check_frequency(e, "station tone", station.tone)?;
-                if !(station.amplitude.is_finite() && station.amplitude >= 0.0) {
-                    return Err(invalid(e, "a station's strength must not be below zero"));
-                }
-                if !(0.0..=1.0).contains(&station.depth) {
-                    return Err(invalid(e, "a station's depth must be between 0 and 1"));
-                }
-            }
-            Box::new(Antenna::new(name, node(0), stations.clone()))
-        }
+        } => variable_capacitor(e, minimum, maximum, setting)?,
+        ComponentKind::Antenna { stations } => antenna(e, stations)?,
         &ComponentKind::Earphone { capacitance } => {
             let farads = check_positive(e, "capacitance", capacitance)?;
             Box::new(Composite::new(name, earphone(farads), &e.nodes)?)
@@ -877,49 +742,16 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             primary_resistance,
             secondary_resistance,
             ..
-        } => {
-            check_positive(e, "turns ratio", ratio)?;
-            check_positive(e, "primary inductance", primary_inductance)?;
-            if !(coupling > 0.0 && coupling <= 1.0) {
-                return Err(invalid(e, "coupling must be above 0 and at most 1"));
-            }
-            for (what, r) in [
-                ("primary resistance", primary_resistance),
-                ("secondary resistance", secondary_resistance),
-            ] {
-                if !(r.is_finite() && r >= 0.0) {
-                    return Err(invalid(e, format!("{what} must not be below zero")));
-                }
-            }
-            let mut windings = Vec::new();
-            for w in e.kind.windings() {
-                // Extreme ratios can take the secondary out of range.
-                let inductance = check_positive(e, "winding inductance", w.inductance)?;
-                let (p, n) = (node(w.pins.0), node(w.pins.1));
-                windings.push((p, n, inductance, w.resistance));
-            }
-            Box::new(CoupledWindings::new(name, &windings, coupling))
-        }
-        ComponentKind::VoltageSource { waveform } => {
-            check_finite(e, "source value", waveform.dc_value())?;
-            Box::new(VoltageSource {
-                name,
-                p: node(0),
-                n: node(1),
-                waveform: waveform.clone(),
-                branch: None,
-            })
-        }
-        ComponentKind::CurrentSource { waveform } => {
-            check_finite(e, "source value", waveform.dc_value())?;
-            Box::new(CurrentSource {
-                name,
-                input: node(0),
-                output: node(1),
-                waveform: waveform.clone(),
-                time: 0.0,
-            })
-        }
+        } => transformer(
+            e,
+            ratio,
+            primary_inductance,
+            coupling,
+            primary_resistance,
+            secondary_resistance,
+        )?,
+        ComponentKind::VoltageSource { waveform } => voltage_source(e, waveform)?,
+        ComponentKind::CurrentSource { waveform } => current_source(e, waveform)?,
         ComponentKind::Vcvs { gain } => Box::new(Vcvs {
             name,
             pins: controlled_pins(e),
@@ -943,13 +775,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             gain: check_finite(e, "gain", *gain)?,
             branch: None,
         }),
-        ComponentKind::Diode { model } => {
-            let p = DiodeParams::from_model(lookup(e, models, model)?);
-            if !(p.is > 0.0 && p.n > 0.0 && p.rs >= 0.0) {
-                return Err(invalid(e, "diode model needs IS > 0, N > 0 and RS >= 0"));
-            }
-            Box::new(Diode::new(name, node(0), node(1), p))
-        }
+        ComponentKind::Diode { model } => diode(e, models, model)?,
         ComponentKind::Led { colour } => {
             let p = DiodeParams::from_model(&colour.model());
             Box::new(Diode::new(name, node(0), node(1), p).folded())
@@ -960,40 +786,347 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             let model = led_display(kind).expect("a display has LEDs");
             Box::new(Composite::new(name, model, &e.nodes)?)
         }
-        ComponentKind::Bjt { polarity, model } => {
-            let p = BjtParams::from_model(lookup(e, models, model)?);
-            let positive = [p.is, p.bf, p.br, p.nf, p.nr, p.ne, p.nc];
-            let not_positive = |v: &f64| v.is_nan() || *v <= 0.0;
-            let negative = |r: &f64| r.is_nan() || *r < 0.0;
-            if positive.iter().any(not_positive) || [p.rb, p.rc, p.re].iter().any(negative) {
-                return Err(invalid(
-                    e,
-                    "BJT model needs IS, BF, BR, NF, NR, NE, NC > 0 and RB, RC, RE >= 0",
-                ));
-            }
-            Box::new(Bjt::new(
-                name,
-                [node(0), node(1), node(2)],
-                *polarity == Polarity::N,
-                p,
-            ))
-        }
-        ComponentKind::Mosfet { polarity, model } => {
-            let p = MosfetParams::from_model(lookup(e, models, model)?);
-            if !(p.kp > 0.0 && p.w_over_l > 0.0 && p.rd >= 0.0 && p.rs >= 0.0) {
-                return Err(invalid(
-                    e,
-                    "MOSFET model needs KP > 0, W/L > 0 and RD, RS >= 0",
-                ));
-            }
-            Box::new(Mosfet::new(
-                name,
-                [node(0), node(1), node(2)],
-                *polarity == Polarity::N,
-                p,
-            ))
-        }
+        ComponentKind::Bjt { polarity, model } => bipolar(e, models, *polarity, model)?,
+        ComponentKind::Mosfet { polarity, model } => mosfet(e, models, *polarity, model)?,
     })
+}
+
+/// An op-amp, as the model of its part.
+fn op_amp(e: &Element, part: &str) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let model = opamp(part).ok_or_else(|| {
+        invalid(
+            e,
+            format!(
+                "no built-in op-amp model '{part}' (available: {})",
+                dunbrec_core::OPAMP_PARTS.join(", ")
+            ),
+        )
+    })?;
+    Ok(Box::new(Composite::new(name, model, &e.nodes)?))
+}
+
+/// An electret microphone.
+fn microphone(e: &Element, amplitude: f64, frequency: f64) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let frequency = check_positive(e, "frequency", frequency)?;
+    if !(0.0..=MICROPHONE_CURRENT).contains(&amplitude) {
+        return Err(invalid(
+            e,
+            "the signal must be from nothing to 400 µA, all the microphone draws",
+        ));
+    }
+    Ok(Box::new(Microphone {
+        name,
+        plus: node(0),
+        minus: node(1),
+        amplitude,
+        frequency,
+        time: 0.0,
+    }))
+}
+
+/// A resistor.
+fn resistor(e: &Element, resistance: f64) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let r = check_finite(e, "resistance", resistance)?;
+    if r == 0.0 {
+        return Err(invalid(e, "resistance must not be zero"));
+    }
+    Ok(Box::new(Resistor {
+        name,
+        p: node(0),
+        n: node(1),
+        resistance: r,
+    }))
+}
+
+/// A switch with more than one contact.
+fn multi_switch(
+    e: &Element,
+    form: SwitchForm,
+    thrown: bool,
+    r_on: f64,
+    r_off: f64,
+) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let r_on = check_positive(e, "on resistance", r_on)?;
+    let r_off = check_positive(e, "off resistance", r_off)?;
+    Ok(Box::new(SwitchContacts {
+        name,
+        contacts: form
+            .contacts()
+            .iter()
+            .map(|&(a, b, when)| (node(a), node(b), if thrown == when { r_on } else { r_off }))
+            .collect(),
+    }))
+}
+
+/// A switch or push button, as a resistance.
+fn switch(e: &Element, closed: bool, r_on: f64, r_off: f64) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let r_on = check_positive(e, "on resistance", r_on)?;
+    let r_off = check_positive(e, "off resistance", r_off)?;
+    Ok(Box::new(Resistor {
+        name,
+        p: node(0),
+        n: node(1),
+        resistance: if closed { r_on } else { r_off },
+    }))
+}
+
+/// A relay's coil; its contacts are added by [`relay_logic`].
+fn relay_coil(
+    e: &Element,
+    coil_voltage: f64,
+    coil_resistance: f64,
+    coil_inductance: f64,
+) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    check_positive(e, "coil voltage", coil_voltage)?;
+    Ok(Box::new(RelayCoil::new(
+        name,
+        node(0),
+        node(1),
+        check_positive(e, "coil resistance", coil_resistance)?,
+        check_positive(e, "coil inductance", coil_inductance)?,
+    )))
+}
+
+/// A potentiometer.
+fn potentiometer(e: &Element, resistance: f64, wiper: f64) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let resistance = check_positive(e, "resistance", resistance)?;
+    if !(0.0..=1.0).contains(&wiper) {
+        return Err(invalid(e, "wiper position must be between 0 and 1"));
+    }
+    Ok(Box::new(Potentiometer {
+        name,
+        a: node(0),
+        b: node(1),
+        w: node(2),
+        resistance,
+        wiper,
+    }))
+}
+
+/// A capacitor.
+fn capacitor(
+    e: &Element,
+    capacitance: f64,
+    initial_voltage: Option<f64>,
+) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let ic = initial_voltage
+        .map(|v| check_finite(e, "initial voltage", v))
+        .transpose()?;
+    Ok(Box::new(Capacitor::new(
+        name,
+        node(0),
+        node(1),
+        check_positive(e, "capacitance", capacitance)?,
+        ic,
+    )))
+}
+
+/// A coil and the resistance of its wire.
+fn inductor(
+    e: &Element,
+    inductance: f64,
+    initial_current: Option<f64>,
+    resistance: f64,
+) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let ic = initial_current
+        .map(|i| check_finite(e, "initial current", i))
+        .transpose()?;
+    if !(resistance.is_finite() && resistance >= 0.0) {
+        return Err(invalid(e, "wire resistance must not be below zero"));
+    }
+    let coil = Inductor::new(
+        name,
+        node(0),
+        node(1),
+        check_positive(e, "inductance", inductance)?,
+        ic,
+    );
+    Ok(Box::new(coil.with_resistance(resistance)))
+}
+
+/// A variable capacitor, as it is set.
+fn variable_capacitor(
+    e: &Element,
+    minimum: f64,
+    maximum: f64,
+    setting: f64,
+) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    check_positive(e, "least capacitance", minimum)?;
+    check_positive(e, "most capacitance", maximum)?;
+    if maximum < minimum {
+        return Err(invalid(
+            e,
+            "the most capacitance must not be below the least",
+        ));
+    }
+    if !(0.0..=1.0).contains(&setting) {
+        return Err(invalid(e, "the setting must be between 0 and 1"));
+    }
+    let now = e.kind.variable_capacitance().expect("a variable capacitor");
+    Ok(Box::new(Capacitor::new(name, node(0), node(1), now, None)))
+}
+
+/// An aerial and its stations.
+fn antenna(e: &Element, stations: &[Station]) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    if stations.len() > MAX_STATIONS {
+        return Err(invalid(e, format!("at most {MAX_STATIONS} stations")));
+    }
+    for station in stations {
+        check_frequency(e, "station frequency", station.frequency)?;
+        check_frequency(e, "station tone", station.tone)?;
+        if !(station.amplitude.is_finite() && station.amplitude >= 0.0) {
+            return Err(invalid(e, "a station's strength must not be below zero"));
+        }
+        if !(0.0..=1.0).contains(&station.depth) {
+            return Err(invalid(e, "a station's depth must be between 0 and 1"));
+        }
+    }
+    Ok(Box::new(Antenna::new(name, node(0), stations.to_vec())))
+}
+
+/// A transformer, as coupled windings.
+fn transformer(
+    e: &Element,
+    ratio: f64,
+    primary_inductance: f64,
+    coupling: f64,
+    primary_resistance: f64,
+    secondary_resistance: f64,
+) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    check_positive(e, "turns ratio", ratio)?;
+    check_positive(e, "primary inductance", primary_inductance)?;
+    if !(coupling > 0.0 && coupling <= 1.0) {
+        return Err(invalid(e, "coupling must be above 0 and at most 1"));
+    }
+    for (what, r) in [
+        ("primary resistance", primary_resistance),
+        ("secondary resistance", secondary_resistance),
+    ] {
+        if !(r.is_finite() && r >= 0.0) {
+            return Err(invalid(e, format!("{what} must not be below zero")));
+        }
+    }
+    let mut windings = Vec::new();
+    for w in e.kind.windings() {
+        // Extreme ratios can take the secondary out of range.
+        let inductance = check_positive(e, "winding inductance", w.inductance)?;
+        let (p, n) = (node(w.pins.0), node(w.pins.1));
+        windings.push((p, n, inductance, w.resistance));
+    }
+    Ok(Box::new(CoupledWindings::new(name, &windings, coupling)))
+}
+
+/// A voltage source.
+fn voltage_source(e: &Element, waveform: &Waveform) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    check_finite(e, "source value", waveform.dc_value())?;
+    Ok(Box::new(VoltageSource {
+        name,
+        p: node(0),
+        n: node(1),
+        waveform: waveform.clone(),
+        branch: None,
+    }))
+}
+
+/// A current source.
+fn current_source(e: &Element, waveform: &Waveform) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    check_finite(e, "source value", waveform.dc_value())?;
+    Ok(Box::new(CurrentSource {
+        name,
+        input: node(0),
+        output: node(1),
+        waveform: waveform.clone(),
+        time: 0.0,
+    }))
+}
+
+/// A diode.
+fn diode(e: &Element, models: &ModelLibrary, model: &str) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let p = DiodeParams::from_model(lookup(e, models, model)?);
+    if !(p.is > 0.0 && p.n > 0.0 && p.rs >= 0.0) {
+        return Err(invalid(e, "diode model needs IS > 0, N > 0 and RS >= 0"));
+    }
+    Ok(Box::new(Diode::new(name, node(0), node(1), p)))
+}
+
+/// A bipolar transistor.
+fn bipolar(
+    e: &Element,
+    models: &ModelLibrary,
+    polarity: Polarity,
+    model: &str,
+) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let p = BjtParams::from_model(lookup(e, models, model)?);
+    let positive = [p.is, p.bf, p.br, p.nf, p.nr, p.ne, p.nc];
+    let not_positive = |v: &f64| v.is_nan() || *v <= 0.0;
+    let negative = |r: &f64| r.is_nan() || *r < 0.0;
+    if positive.iter().any(not_positive) || [p.rb, p.rc, p.re].iter().any(negative) {
+        return Err(invalid(
+            e,
+            "BJT model needs IS, BF, BR, NF, NR, NE, NC > 0 and RB, RC, RE >= 0",
+        ));
+    }
+    Ok(Box::new(Bjt::new(
+        name,
+        [node(0), node(1), node(2)],
+        polarity == Polarity::N,
+        p,
+    )))
+}
+
+/// A MOSFET.
+fn mosfet(
+    e: &Element,
+    models: &ModelLibrary,
+    polarity: Polarity,
+    model: &str,
+) -> Result<Box<dyn Device>, SimError> {
+    let name = e.designator.clone();
+    let node = |i: usize| e.nodes[i];
+    let p = MosfetParams::from_model(lookup(e, models, model)?);
+    if !(p.kp > 0.0 && p.w_over_l > 0.0 && p.rd >= 0.0 && p.rs >= 0.0) {
+        return Err(invalid(
+            e,
+            "MOSFET model needs KP > 0, W/L > 0 and RD, RS >= 0",
+        ));
+    }
+    Ok(Box::new(Mosfet::new(
+        name,
+        [node(0), node(1), node(2)],
+        polarity == Polarity::N,
+        p,
+    )))
 }
 
 fn lookup<'m>(
