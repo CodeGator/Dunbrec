@@ -21,7 +21,7 @@ quotes; git has those.
   this file and commit messages). The user asked for the fixes to be made for them: most are
   done and released in 0.9.0 and 0.10.0; the larger reorganisations are not done. The report records the
   state of each item.
-- 813 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- 816 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -162,8 +162,10 @@ cargo fmt --all
    same-named open files may share a cursor and undo (untested).
 9. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
    it did not happen again. If it does, record the file's changes while repeating the steps.
-10. **Responsiveness:** the DC operating point and the project's files are read on the interface
-    thread. Moving them off it is a redesign: only if sluggishness shows, and agreed first.
+10. **Responsiveness:** the DC operating point is calculated on its own thread
+    (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
+    first solve and reading the project's files are still on the interface thread: move them
+    only if sluggishness shows, and agreed first.
 11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
     as "singular", as transformers did before they were guarded (see the development notes).
     A relay's coil with its diode is guarded and tested.

@@ -12,6 +12,9 @@
 use dunbrec_core::files::{self, MOST_SOURCE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::Duration;
 
 use dunbrec_core::{
     ComponentKind, Netlist, NodeId, Point, SOURCE_PREFIX, Schematic, SourceFile, SourceLanguage,
@@ -92,6 +95,22 @@ pub(crate) struct DcResults {
     pub outcome: Result<DcTable, String>,
 }
 
+/// How long starting a DC calculation waits for it: long enough that most
+/// circuits have their new values at once, and short enough not to be felt.
+/// Tests wait for the answer, so that none depends on the computer's speed.
+const DC_GRACE: Duration = if cfg!(test) {
+    Duration::from_secs(60)
+} else {
+    Duration::from_millis(20)
+};
+
+/// A DC operating point being calculated on its own thread.
+struct DcJob {
+    /// The document generation it was started from.
+    generation: u64,
+    outcome: Receiver<Result<DcTable, String>>,
+}
+
 pub(crate) struct DcTable {
     pub annotations: Vec<Annotation>,
     /// Voltage of every node, indexed by node number.
@@ -162,7 +181,10 @@ pub(crate) struct OpenCircuit {
     pub netlist: (u64, Netlist),
     /// Node lookup and voltage-tag positions, keyed by generation.
     pub node_map: (u64, NodeMap, Vec<TagPlace>),
+    /// The latest DC operating point, which may be of an earlier drawing
+    /// while `dc_job` is calculating the next.
     pub dc: Option<DcResults>,
+    dc_job: Option<DcJob>,
 }
 
 impl Default for OpenCircuit {
@@ -196,6 +218,7 @@ impl OpenCircuit {
             checked: Default::default(),
             tools: Tools::default(),
             dc: None,
+            dc_job: None,
         };
         circuit.sync_tabs();
         circuit.checked = (circuit.doc.generation(), circuit.used_paths());
@@ -412,6 +435,7 @@ impl OpenCircuit {
         );
         self.netlist = (generation, netlist);
         self.dc = None;
+        self.dc_job = None;
     }
 
     /// What the circuit's microcontrollers run, as it is now; `None` while it
@@ -779,19 +803,25 @@ impl OpenCircuit {
 
     /// Bring the netlist up to date with the schematic, and with it the DC
     /// operating point: recalculated if `live_dc`, otherwise dropped once it
-    /// no longer matches.
+    /// no longer matches. Call every frame: a calculation that takes a while
+    /// is collected here.
     pub(crate) fn refresh_netlist(&mut self, live_dc: bool) {
         if self.netlist.0 != self.doc.generation() {
             self.netlist = (self.doc.generation(), confined(&self.doc, &self.root));
         }
+        self.collect_dc(Duration::ZERO);
         let stale = self
             .dc
             .as_ref()
             .is_some_and(|d| d.generation != self.doc.generation());
-        if live_dc && (self.dc.is_none() || stale) {
+        if !live_dc {
+            if stale {
+                self.dc = None;
+            }
+        } else if self.dc_job.is_none() && (self.dc.is_none() || stale) {
+            // One at a time: edits made while one is calculated are taken up
+            // together when it is done.
             self.run_dc();
-        } else if stale {
-            self.dc = None;
         }
     }
 
@@ -809,13 +839,60 @@ impl OpenCircuit {
         }
     }
 
-    /// Calculate the DC operating point of the current netlist.
+    /// Calculate the DC operating point of the current netlist, on another
+    /// thread so that a large circuit does not hold up the window.
     pub(crate) fn run_dc(&mut self) {
-        let outcome = dc_table(self.doc.schematic(), &self.netlist.1);
+        let schematic = self.doc.schematic().clone();
+        let netlist = self.netlist.1.clone();
+        let generation = self.doc.generation();
+        let (sender, outcome) = mpsc::sync_channel(1);
+        let started = thread::Builder::new()
+            .name("dunbrec-dc".into())
+            .spawn(move || {
+                // Nobody is listening if the circuit has been closed.
+                let _ = sender.send(dc_table(&schematic, &netlist));
+            });
+        match started {
+            Ok(_) => {
+                self.dc_job = Some(DcJob {
+                    generation,
+                    outcome,
+                });
+                self.collect_dc(DC_GRACE);
+            }
+            Err(e) => {
+                self.dc_job = None;
+                self.dc = Some(DcResults {
+                    generation,
+                    outcome: Err(e.to_string()),
+                });
+            }
+        }
+    }
+
+    /// Whether a DC operating point is still being calculated.
+    pub(crate) fn dc_pending(&self) -> bool {
+        self.dc_job.is_some()
+    }
+
+    /// Take the DC operating point being calculated, if it arrives within
+    /// `wait`.
+    fn collect_dc(&mut self, wait: Duration) {
+        let Some(job) = &self.dc_job else {
+            return;
+        };
+        let outcome = match job.outcome.recv_timeout(wait) {
+            Ok(outcome) => outcome,
+            Err(RecvTimeoutError::Timeout) => return,
+            Err(RecvTimeoutError::Disconnected) => {
+                Err("The DC operating point could not be calculated.".to_string())
+            }
+        };
         self.dc = Some(DcResults {
-            generation: self.doc.generation(),
+            generation: job.generation,
             outcome,
         });
+        self.dc_job = None;
     }
 
     // ------------------------------------------------------ editing ---
@@ -999,6 +1076,60 @@ mod tests {
         add_resistor(&mut c);
         c.refresh_netlist(false);
         assert!(c.dc.is_none());
+    }
+
+    /// A calculation for the drawing as it is now that has not finished.
+    fn unfinished(c: &mut OpenCircuit) -> mpsc::SyncSender<Result<DcTable, String>> {
+        let (sender, outcome) = mpsc::sync_channel(1);
+        c.dc_job = Some(DcJob {
+            generation: c.doc.generation(),
+            outcome,
+        });
+        sender
+    }
+
+    #[test]
+    fn a_slow_dc_point_keeps_the_last_one_and_then_catches_up() {
+        let mut c = example();
+        c.refresh_netlist(true);
+        let first = c.doc.generation();
+        add_resistor(&mut c);
+        let slow = unfinished(&mut c);
+        let second = c.doc.generation();
+        add_resistor(&mut c);
+        c.refresh_netlist(true);
+        assert!(c.dc_pending(), "no second one is started beside it");
+        assert_eq!(c.dc.as_ref().unwrap().generation, first);
+
+        slow.send(Err("late".into())).unwrap();
+        c.collect_dc(Duration::ZERO);
+        assert_eq!(c.dc.as_ref().unwrap().generation, second);
+        // The drawing has changed since, so the next is worked out.
+        c.refresh_netlist(true);
+        assert!(!c.dc_pending());
+        assert_eq!(c.dc.as_ref().unwrap().generation, c.doc.generation());
+    }
+
+    #[test]
+    fn without_live_dc_a_late_point_for_an_old_drawing_is_dropped() {
+        let mut c = example();
+        c.refresh_netlist(false);
+        let slow = unfinished(&mut c);
+        add_resistor(&mut c);
+        slow.send(Err("late".into())).unwrap();
+        c.refresh_netlist(false);
+        assert!(c.dc.is_none() && !c.dc_pending());
+    }
+
+    #[test]
+    fn a_dc_calculation_that_dies_says_so() {
+        let mut c = example();
+        c.refresh_netlist(false);
+        drop(unfinished(&mut c));
+        c.refresh_netlist(false);
+        let outcome = &c.dc.as_ref().expect("an answer").outcome;
+        assert!(outcome.as_ref().is_err_and(|e| e.contains("could not")));
+        assert!(!c.dc_pending());
     }
 
     #[test]

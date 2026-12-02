@@ -32,6 +32,8 @@ pub(super) struct PaneViewer<'a> {
     pub(super) palette_search: &'a mut String,
     pub(super) netlist: &'a Netlist,
     pub(super) dc: &'a Option<DcResults>,
+    /// Whether the DC operating point is still being calculated.
+    pub(super) dc_pending: bool,
     pub(super) latest: Option<&'a Sample>,
     /// What the assistant is told the circuit is doing.
     pub(super) readings: &'a dyn Fn() -> crate::assistant::Readings,
@@ -136,7 +138,14 @@ impl TabViewer for PaneViewer<'_> {
                 });
             }
             Pane::Checks => checks_ui(ui, self.netlist, self.doc.schematic()),
-            Pane::Values => values_ui(ui, self.netlist, self.running, self.latest, self.dc),
+            Pane::Values => values_ui(
+                ui,
+                self.netlist,
+                self.running,
+                self.latest,
+                self.dc,
+                self.dc_pending,
+            ),
             Pane::Project => {
                 let embedded = if self.doc.path().is_some() {
                     project::embedded_count(self.doc.schematic())

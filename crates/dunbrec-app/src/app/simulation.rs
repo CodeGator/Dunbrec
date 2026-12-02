@@ -835,6 +835,7 @@ impl DunbrecApp {
             Vec::new()
         };
         // The panels borrow the parts of the circuit one by one.
+        let dc_pending = self.circuits[self.active].dc_pending();
         let OpenCircuit {
             doc,
             canvas,
@@ -918,6 +919,7 @@ impl DunbrecApp {
             palette_search: &mut self.palette_search,
             netlist,
             dc,
+            dc_pending,
             latest,
             readings: &readings,
             running,

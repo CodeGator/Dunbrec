@@ -171,7 +171,9 @@ const GUIDE: &[Section] = &[
              speed to suit the oscilloscope. If the circuit is too demanding to run at the \
              chosen speed, the toolbar shows what fraction of that speed is being reached.",
             "You can show DC voltages on the schematic while the circuit is stopped, using the \
-             option in the Simulate menu. The Values panel lists voltages and currents.",
+             option in the Simulate menu. The Values panel lists voltages and currents. A large \
+             circuit may take a moment to work out: you can carry on, and the Values panel says \
+             Calculating until the new values arrive.",
         ],
         pictures: &[],
     },

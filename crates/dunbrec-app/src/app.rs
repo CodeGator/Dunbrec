@@ -795,6 +795,7 @@ fn values_ui(
     running: bool,
     latest: Option<&Sample>,
     dc: &Option<DcResults>,
+    dc_pending: bool,
 ) {
     if let (true, Some(sample)) = (running, latest) {
         ui.strong(format!(
@@ -827,10 +828,19 @@ fn values_ui(
         return;
     }
     ui.strong("DC operating point");
+    if dc_pending {
+        let what = if dc.is_some() {
+            "Calculating… These are the values from before."
+        } else {
+            "Calculating…"
+        };
+        ui.label(RichText::new(what).weak());
+    }
     egui::ScrollArea::vertical()
         .id_salt("dc")
         .auto_shrink([false, false])
         .show(ui, |ui| match dc {
+            None if dc_pending => {}
             None => {
                 ui.label(RichText::new("Simulate → Recalculate DC now").weak());
             }
@@ -1039,5 +1049,9 @@ impl eframe::App for DunbrecApp {
         self.dialogs(ctx);
         self.settings_dialog.show(ctx, &mut self.settings);
         self.follow_model();
+        // Look again soon for a DC point still being calculated.
+        if self.active().dc_pending() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
     }
 }
