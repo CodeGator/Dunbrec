@@ -70,18 +70,24 @@ pub fn inside(root: &Path, path: &Path) -> bool {
     any
 }
 
+/// A source file, named here as the circuit names it, that is not inside the
+/// open project's folder.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "“{0}” is outside the project folder, so it was not used. Copy the file into \
+     the project, and keep the circuit there too."
+)]
+pub struct OutsideProject(pub String);
+
 /// Where the source file `name` of a circuit in the folder `dir` is, if it
 /// may be used with the project in `root`; otherwise why not.
 /// `root` is empty while no project is open, and then nothing is inside it.
-pub fn source_path(root: &Path, dir: &Path, name: &str) -> Result<PathBuf, String> {
+pub fn source_path(root: &Path, dir: &Path, name: &str) -> Result<PathBuf, OutsideProject> {
     let path = normalize(&dir.join(name));
     if inside(root, &path) {
         Ok(path)
     } else {
-        Err(format!(
-            "“{name}” is outside the project folder, so it was not used. Copy the file into \
-             the project, and keep the circuit there too."
-        ))
+        Err(OutsideProject(name.to_string()))
     }
 }
 

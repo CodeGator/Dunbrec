@@ -21,6 +21,7 @@
 
 use dunbrec_core::files::{MOST_SOURCE, read_text};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
@@ -28,6 +29,7 @@ use dunbrec_core::{
     ComponentId, ComponentKind, SOURCE_PREFIX, Schematic, SourceFile, SourceLanguage,
     source_language_of,
 };
+use dunbrec_io::dbr::DbrError;
 use serde::{Deserialize, Serialize};
 
 use crate::fence;
@@ -90,6 +92,75 @@ pub fn schematics(entries: &[Entry]) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+/// Why something could not be done with a project or its files. Each message
+/// is what the user is shown.
+#[derive(Debug, thiserror::Error)]
+pub enum ProjectError {
+    #[error("cannot read {}: {source}", path.display())]
+    Read { path: PathBuf, source: io::Error },
+    #[error("cannot write {}: {source}", path.display())]
+    Write { path: PathBuf, source: io::Error },
+    #[error("cannot create {}: {source}", path.display())]
+    CreateFolder { path: PathBuf, source: io::Error },
+    #[error("cannot rename {}: {source}", path.display())]
+    Rename { path: PathBuf, source: io::Error },
+    /// A file or folder that was to be deleted is still there.
+    #[error("cannot move {} to the Recycle Bin: {source}", path.display())]
+    Delete {
+        path: PathBuf,
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    #[error("{} is not a Dunbrec project file ({source})", short_name(path))]
+    NotAProject {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("{} was made by a newer Dunbrec; update the program to open it", .0.display())]
+    Newer(PathBuf),
+    #[error("cannot write the project file: {0}")]
+    Serialise(serde_json::Error),
+    #[error("“{0}” cannot be used as a file name")]
+    BadName(String),
+    /// Something is at the path already.
+    #[error("{} already exists", short_name(.0))]
+    Exists(PathBuf),
+    /// A new project was given the name of a file that is there.
+    #[error("{} already exists. Use Open project to open it.", short_name(.0))]
+    ProjectExists(PathBuf),
+    #[error("{} does not exist", .0.display())]
+    Missing(PathBuf),
+    /// A file that was there a moment ago is not.
+    #[error("{} no longer exists", .0.display())]
+    Gone(PathBuf),
+    #[error(
+        "{} cannot be part of the project: it is on another computer or a device, \
+         or it holds the project’s own folder.",
+        .0.display()
+    )]
+    NotAllowed(PathBuf),
+    #[error("{0} is not a source file")]
+    NotASource(String),
+    /// A source file that may not be read or written.
+    #[error(transparent)]
+    Outside(#[from] fence::OutsideProject),
+    #[error(
+        "{} is outside the project folder, so Dunbrec will not delete it. Use Remove \
+         from project.",
+        .0.display()
+    )]
+    WillNotDelete(PathBuf),
+    #[error(transparent)]
+    Circuit(#[from] DbrError),
+}
+
+/// The file's own name, or all of `path` if it has none.
+fn short_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
 /// What the project file holds.
@@ -188,30 +259,25 @@ impl Project {
     }
 
     /// Read a project file.
-    pub fn open(file: &Path) -> Result<Self, String> {
-        let text = read_text(file, MOST_SOURCE)
-            .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-        let data: ProjectData = serde_json::from_str(&text).map_err(|e| {
-            format!(
-                "{} is not a Dunbrec project file ({e})",
-                file.file_name().map_or_else(
-                    || file.display().to_string(),
-                    |n| n.to_string_lossy().into_owned()
-                )
-            )
+    pub fn open(file: &Path) -> Result<Self, ProjectError> {
+        let text = read_text(file, MOST_SOURCE).map_err(|source| ProjectError::Read {
+            path: file.to_path_buf(),
+            source,
         })?;
+        let data: ProjectData =
+            serde_json::from_str(&text).map_err(|source| ProjectError::NotAProject {
+                path: file.to_path_buf(),
+                source,
+            })?;
         if data.version > FORMAT_VERSION {
-            return Err(format!(
-                "{} was made by a newer Dunbrec; update the program to open it",
-                file.display()
-            ));
+            return Err(ProjectError::Newer(file.to_path_buf()));
         }
         Ok(Self::from_data(file, data))
     }
 
     /// The project file a name stands for: the project extension is added if
     /// missing, the name must be usable, and nothing may be there already.
-    fn new_file_path(file: &Path) -> Result<PathBuf, String> {
+    fn new_file_path(file: &Path) -> Result<PathBuf, ProjectError> {
         let mut file = file.to_path_buf();
         if file
             .extension()
@@ -227,20 +293,22 @@ impl Project {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         if !valid_name(&name) {
-            return Err(format!("“{name}” cannot be used as a file name"));
+            return Err(ProjectError::BadName(name));
         }
-        ensure_free(&file).map_err(|e| format!("{e}. Use Open project to open it."))?;
+        if file.exists() {
+            return Err(ProjectError::ProjectExists(file));
+        }
         Ok(file)
     }
 
     /// Make a new project: write the project file `file` (the extension is
     /// added if missing) and a first, empty circuit beside it, `Circuit 1` or
     /// the next name nothing there has. Returns the project and the circuit.
-    pub fn create(file: &Path) -> Result<(Self, PathBuf), String> {
+    pub fn create(file: &Path) -> Result<(Self, PathBuf), ProjectError> {
         let file = Self::new_file_path(file)?;
         let dir = file.parent().unwrap_or(Path::new("")).to_path_buf();
         let circuit = free_circuit_in(&dir);
-        dunbrec_io::dbr::save(&Schematic::new(), &circuit).map_err(|e| e.to_string())?;
+        dunbrec_io::dbr::save(&Schematic::new(), &circuit)?;
         let mut project = Self::from_data(
             &file,
             ProjectData {
@@ -255,9 +323,9 @@ impl Project {
     /// Make a new project around a circuit file that exists already: the
     /// project file `file` is written and lists `circuit` where it is. The
     /// circuit file is not moved or copied, and no new circuit is made.
-    pub fn create_for(file: &Path, circuit: &Path) -> Result<Self, String> {
+    pub fn create_for(file: &Path, circuit: &Path) -> Result<Self, ProjectError> {
         if !circuit.is_file() {
-            return Err(format!("{} does not exist", circuit.display()));
+            return Err(ProjectError::Missing(circuit.to_path_buf()));
         }
         let file = Self::new_file_path(file)?;
         let mut project = Self::from_data(
@@ -273,12 +341,11 @@ impl Project {
     }
 
     /// Write the project file.
-    pub fn save(&self) -> Result<(), String> {
+    pub fn save(&self) -> Result<(), ProjectError> {
         let mut data = self.data.clone();
         data.version = FORMAT_VERSION;
-        let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
-        dunbrec_io::safe::write(&self.file, text + "\n")
-            .map_err(|e| format!("cannot write {}: {e}", self.file.display()))
+        let text = serde_json::to_string_pretty(&data).map_err(ProjectError::Serialise)?;
+        write_file(&self.file, text + "\n")
     }
 
     /// The project's name: its file's name without the extension.
@@ -337,14 +404,10 @@ impl Project {
     }
 
     /// List the files (those not listed yet). Returns how many were new.
-    pub fn add_files(&mut self, paths: &[PathBuf]) -> Result<usize, String> {
+    pub fn add_files(&mut self, paths: &[PathBuf]) -> Result<usize, ProjectError> {
         let mut added = 0;
         if let Some(path) = paths.iter().find(|p| !self.allows_file(&self.listed(p))) {
-            return Err(format!(
-                "{} cannot be part of the project: it is on another computer or a device, \
-                 or it holds the project’s own folder.",
-                path.display()
-            ));
+            return Err(ProjectError::NotAllowed(path.clone()));
         }
         for path in paths {
             let listed = self.listed(path);
@@ -367,7 +430,7 @@ impl Project {
 
     /// List `paths` and look at the disk again, once: for after files have
     /// been written, when what is listed already may have changed too.
-    pub fn list(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+    pub fn list(&mut self, paths: &[PathBuf]) -> Result<(), ProjectError> {
         if self.add_files(paths)? == 0 {
             self.refresh();
         }
@@ -375,14 +438,14 @@ impl Project {
     }
 
     /// List one file. Returns true if it was new.
-    pub fn add_file(&mut self, path: &Path) -> Result<bool, String> {
+    pub fn add_file(&mut self, path: &Path) -> Result<bool, ProjectError> {
         Ok(self.add_files(&[path.to_path_buf()])? > 0)
     }
 
     /// Show a folder, even while nothing in it is listed. Nothing makes such
     /// folders any more, but older projects have them.
     #[cfg(test)]
-    pub fn add_folder(&mut self, path: &Path) -> Result<(), String> {
+    pub fn add_folder(&mut self, path: &Path) -> Result<(), ProjectError> {
         let listed = self.listed(path);
         if !self.data.folders.contains(&listed) {
             self.data.folders.push(listed);
@@ -395,12 +458,12 @@ impl Project {
     /// Take `path` out of the project: the file, or the folder with
     /// everything listed under it. The disk is not touched. Returns how many
     /// listed files went.
-    pub fn remove(&mut self, path: &Path) -> Result<usize, String> {
+    pub fn remove(&mut self, path: &Path) -> Result<usize, ProjectError> {
         self.remove_all(&[path])
     }
 
     /// [`remove`](Self::remove) for several, writing the project once.
-    pub fn remove_all(&mut self, paths: &[&Path]) -> Result<usize, String> {
+    pub fn remove_all(&mut self, paths: &[&Path]) -> Result<usize, ProjectError> {
         let before = self.data.files.len();
         let root = self.root.clone();
         let gone = |listed: &String| paths.iter().any(|p| under(&root.join(listed), p));
@@ -414,7 +477,7 @@ impl Project {
 
     /// Follow a file or folder that was renamed or moved on the disk: what
     /// the project listed at or under `from` is now under `to`.
-    pub fn moved(&mut self, from: &Path, to: &Path) -> Result<(), String> {
+    pub fn moved(&mut self, from: &Path, to: &Path) -> Result<(), ProjectError> {
         let (from, to) = (normalize(from), normalize(to));
         let root = self.root.clone();
         let remap = |listed: &mut String| {
@@ -515,7 +578,7 @@ impl Project {
 
     /// Read the project file again (it was edited by hand or by another
     /// program).
-    pub fn reload(&mut self) -> Result<(), String> {
+    pub fn reload(&mut self) -> Result<(), ProjectError> {
         *self = Self::open(&self.file)?;
         Ok(())
     }
@@ -789,7 +852,7 @@ pub fn copy_sources(
     root: &Path,
     dir: &Path,
     names: &[String],
-) -> Result<Vec<PathBuf>, String> {
+) -> Result<Vec<PathBuf>, ProjectError> {
     let mut made = Vec::new();
     for name in names {
         attach(s, root, dir, name)?;
@@ -910,31 +973,33 @@ pub fn with_extension(name: &str, ext: &str) -> String {
     }
 }
 
-fn ensure_free(path: &Path) -> Result<(), String> {
+fn ensure_free(path: &Path) -> Result<(), ProjectError> {
     if path.exists() {
-        Err(format!(
-            "{} already exists",
-            path.file_name().map_or_else(
-                || path.display().to_string(),
-                |n| n.to_string_lossy().into_owned()
-            )
-        ))
+        Err(ProjectError::Exists(path.to_path_buf()))
     } else {
         Ok(())
     }
+}
+
+/// [`dunbrec_io::safe::write`], saying which file could not be written.
+fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> Result<(), ProjectError> {
+    dunbrec_io::safe::write(path, contents).map_err(|source| ProjectError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 /// Rename the project file `file` to `name` (the extension is added if
 /// missing), in the same folder. Only the project's own file changes: the
 /// circuit files it lists, and their folder, are left alone. Returns the new
 /// path.
-pub fn rename_file(file: &Path, name: &str) -> Result<PathBuf, String> {
+pub fn rename_file(file: &Path, name: &str) -> Result<PathBuf, ProjectError> {
     let name = with_extension(name, EXTENSION);
     if !valid_name(&name) {
-        return Err(format!("“{name}” cannot be used as a file name"));
+        return Err(ProjectError::BadName(name));
     }
     if !file.is_file() {
-        return Err(format!("{} no longer exists", file.display()));
+        return Err(ProjectError::Gone(file.to_path_buf()));
     }
     let to = file.with_file_name(&name);
     if file == to {
@@ -948,26 +1013,34 @@ pub fn rename_file(file: &Path, name: &str) -> Result<PathBuf, String> {
     if !case_only {
         ensure_free(&to)?;
     }
-    std::fs::rename(file, &to).map_err(|e| format!("cannot rename {}: {e}", file.display()))?;
+    std::fs::rename(file, &to).map_err(|source| ProjectError::Rename {
+        path: file.to_path_buf(),
+        source,
+    })?;
     Ok(to)
 }
 
 /// Create an empty schematic `name` (`.dbr` added) in `dir`.
-pub fn new_schematic(dir: &Path, name: &str) -> Result<PathBuf, String> {
+pub fn new_schematic(dir: &Path, name: &str) -> Result<PathBuf, ProjectError> {
     if !valid_name(name) {
-        return Err(format!("“{}” cannot be used as a file name", name.trim()));
+        return Err(ProjectError::BadName(name.trim().to_string()));
     }
     let path = dir.join(with_extension(name, "dbr"));
     ensure_free(&path)?;
-    dunbrec_io::dbr::save(&Schematic::new(), &path).map_err(|e| e.to_string())?;
+    dunbrec_io::dbr::save(&Schematic::new(), &path)?;
     Ok(path)
 }
 
 /// Create a source file `name` (its extension added unless it has one that
 /// says it is a source) in `dir`.
-pub fn new_source(root: &Path, dir: &Path, name: &str, kind: NewSource) -> Result<PathBuf, String> {
+pub fn new_source(
+    root: &Path,
+    dir: &Path,
+    name: &str,
+    kind: NewSource,
+) -> Result<PathBuf, ProjectError> {
     if !valid_name(name) {
-        return Err(format!("“{}” cannot be used as a file name", name.trim()));
+        return Err(ProjectError::BadName(name.trim().to_string()));
     }
     let name = name.trim();
     let name = match source_language_of(name) {
@@ -978,8 +1051,7 @@ pub fn new_source(root: &Path, dir: &Path, name: &str, kind: NewSource) -> Resul
     fence::source_path(root, dir, &name)?;
     ensure_free(&path)?;
     let first = !has_source(dir);
-    dunbrec_io::safe::write(&path, kind.starter(&name, first))
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    write_file(&path, kind.starter(&name, first))?;
     Ok(path)
 }
 
@@ -993,7 +1065,7 @@ pub fn new_source_copy(
     extension: &str,
     text: &str,
     taken: impl Fn(&str) -> bool,
-) -> Result<String, String> {
+) -> Result<String, ProjectError> {
     use std::io::Write;
     for n in 1u32.. {
         let number = if n == 1 { String::new() } else { n.to_string() };
@@ -1003,7 +1075,10 @@ pub fn new_source_copy(
         }
         let path = dir.join(&name);
         fence::source_path(root, dir, &name)?;
-        let failed = |e| format!("cannot write {}: {e}", path.display());
+        let failed = |source| ProjectError::Write {
+            path: path.clone(),
+            source,
+        };
         match std::fs::File::create_new(&path) {
             Ok(mut file) => {
                 let written = file
@@ -1033,6 +1108,14 @@ fn has_source(dir: &Path) -> bool {
 
 // ---------------------------------------------- sources and schematics ---
 
+/// Make the folder `path` and any above it that are missing.
+pub fn make_folders(path: &Path) -> Result<(), ProjectError> {
+    std::fs::create_dir_all(path).map_err(|source| ProjectError::CreateFolder {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
 /// True if the source called `name` is a file (named like one) rather than
 /// text kept inside the schematic.
 pub fn is_file_source(name: &str) -> bool {
@@ -1059,12 +1142,14 @@ pub fn referenced_files(s: &Schematic) -> BTreeSet<String> {
         .collect()
 }
 
-fn read_source(root: &Path, dir: &Path, name: &str) -> Result<SourceFile, String> {
+fn read_source(root: &Path, dir: &Path, name: &str) -> Result<SourceFile, ProjectError> {
     let language =
-        source_language_of(name).ok_or_else(|| format!("{name} is not a source file"))?;
+        source_language_of(name).ok_or_else(|| ProjectError::NotASource(name.to_string()))?;
     let path = fence::source_path(root, dir, name)?;
-    let text = read_text(&path, MOST_SOURCE)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let text = read_text(&path, MOST_SOURCE).map_err(|source| ProjectError::Read {
+        path: path.clone(),
+        source,
+    })?;
     Ok(SourceFile { language, text })
 }
 
@@ -1080,7 +1165,7 @@ pub fn hydrate(s: &mut Schematic, root: &Path, dir: &Path) -> Vec<String> {
             Ok(file) => {
                 s.sources.insert(name, file);
             }
-            Err(e) => problems.push(e),
+            Err(e) => problems.push(e.to_string()),
         }
     }
     problems
@@ -1088,7 +1173,7 @@ pub fn hydrate(s: &mut Schematic, root: &Path, dir: &Path) -> Vec<String> {
 
 /// Open the source file `name` (relative to `dir`) in `s`, if it is not
 /// open already.
-pub fn attach(s: &mut Schematic, root: &Path, dir: &Path, name: &str) -> Result<(), String> {
+pub fn attach(s: &mut Schematic, root: &Path, dir: &Path, name: &str) -> Result<(), ProjectError> {
     if s.sources.contains_key(name) {
         return Ok(());
     }
@@ -1108,7 +1193,7 @@ pub fn for_saving(s: &Schematic) -> Schematic {
 /// Write the open source files to their files beside the schematic (`dir`),
 /// leaving alone those that already hold the same text. Returns the names
 /// written. If any of them is outside the project in `root`, none is written.
-pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<String>, String> {
+pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<String>, ProjectError> {
     let mut files = Vec::new();
     for (name, file) in &s.sources {
         if is_file_source(name) {
@@ -1121,11 +1206,9 @@ pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<Strin
             continue;
         }
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            make_folders(parent)?;
         }
-        dunbrec_io::safe::write(&path, &file.text)
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        write_file(&path, &file.text)?;
         written.push(name.clone());
     }
     Ok(written)
@@ -1201,12 +1284,15 @@ pub fn rename(
     from: &Path,
     to: &Path,
     open: &[PathBuf],
-) -> Result<Renamed, String> {
+) -> Result<Renamed, ProjectError> {
     ensure_free(to)?;
     if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        make_folders(parent)?;
     }
-    std::fs::rename(from, to).map_err(|e| format!("cannot rename {}: {e}", from.display()))?;
+    std::fs::rename(from, to).map_err(|source| ProjectError::Rename {
+        path: from.to_path_buf(),
+        source,
+    })?;
     project.moved(from, to)?;
     let (from_n, to_n) = (normalize(from), normalize(to));
     let mut out = Renamed::default();
@@ -1234,7 +1320,7 @@ pub fn rename(
             continue;
         };
         if rewrite_refs(&mut s, &old_dir, &new_dir, &from_n, &to_n) > 0 {
-            dunbrec_io::dbr::save(&s, &dbr_new).map_err(|e| e.to_string())?;
+            dunbrec_io::dbr::save(&s, &dbr_new)?;
             out.rewritten.push(dbr_new);
         }
     }
@@ -1246,13 +1332,9 @@ pub fn rename(
 /// Delete a file, or a folder with everything in it (if it is still there),
 /// by moving it to the Recycle Bin, and take it out of the project. The
 /// circuits that used it are the caller's to change (see [`forget_sources`]).
-pub fn delete(project: &mut Project, path: &Path) -> Result<(), String> {
+pub fn delete(project: &mut Project, path: &Path) -> Result<(), ProjectError> {
     if !fence::inside(&project.root, path) {
-        return Err(format!(
-            "{} is outside the project folder, so Dunbrec will not delete it. Use Remove \
-             from project.",
-            path.display()
-        ));
+        return Err(ProjectError::WillNotDelete(path.to_path_buf()));
     }
     if path.exists() {
         discard(path)?;
@@ -1264,20 +1346,25 @@ pub fn delete(project: &mut Project, path: &Path) -> Result<(), String> {
 /// Move a file or folder to the system's Recycle Bin, from which it can be got
 /// back. One that cannot go there is not deleted.
 #[cfg(not(test))]
-fn discard(path: &Path) -> Result<(), String> {
-    trash::delete(path)
-        .map_err(|e| format!("cannot move {} to the Recycle Bin: {e}", path.display()))
+fn discard(path: &Path) -> Result<(), ProjectError> {
+    trash::delete(path).map_err(|e| ProjectError::Delete {
+        path: path.to_path_buf(),
+        source: e.into(),
+    })
 }
 
 /// Tests must not fill the Recycle Bin of whoever runs them.
 #[cfg(test)]
-fn discard(path: &Path) -> Result<(), String> {
+fn discard(path: &Path) -> Result<(), ProjectError> {
     let result = if path.is_dir() {
         std::fs::remove_dir_all(path)
     } else {
         std::fs::remove_file(path)
     };
-    result.map_err(|e| format!("cannot delete {}: {e}", path.display()))
+    result.map_err(|e| ProjectError::Delete {
+        path: path.to_path_buf(),
+        source: e.into(),
+    })
 }
 
 /// Move the sources kept inside `s` by older versions into files in `dir`:
@@ -1289,7 +1376,7 @@ pub fn extract_embedded(
     s: &mut Schematic,
     root: &Path,
     dir: &Path,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<Vec<(String, String)>, ProjectError> {
     let embedded: Vec<String> = s
         .sources
         .keys()
@@ -1320,8 +1407,7 @@ pub fn extract_embedded(
             n += 1;
         }
         let path = dir.join(&candidate);
-        dunbrec_io::safe::write(&path, &file.text)
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        write_file(&path, &file.text)?;
         let reference = format!("{SOURCE_PREFIX}{name}");
         for firmware in firmware_refs(s) {
             if firmware.trim() == reference {
@@ -1351,6 +1437,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn an_error_says_which_file_and_why() {
+        let path = PathBuf::from("x.asm");
+        let source = io::Error::other("the disk is full");
+        assert_eq!(
+            ProjectError::Write { path, source }.to_string(),
+            "cannot write x.asm: the disk is full"
+        );
+        // Only the file's own name where the folder is not the point.
+        assert_eq!(
+            ProjectError::Exists(PathBuf::from("a/b.dbr")).to_string(),
+            "b.dbr already exists"
+        );
     }
 
     #[test]
@@ -1498,11 +1599,10 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&b).unwrap(), "; second.asm\n");
         let c = new_source(&root, &root, "fade", NewSource::Sketch).unwrap();
         assert_eq!(c, root.join("fade.ino"));
-        assert!(
-            new_source(&root, &root, "blink", NewSource::Assembly)
-                .unwrap_err()
-                .contains("already exists")
-        );
+        assert!(matches!(
+            new_source(&root, &root, "blink", NewSource::Assembly),
+            Err(ProjectError::Exists(_))
+        ));
         assert!(new_source(&root, &root, "a/b", NewSource::Assembly).is_err());
         let d = new_schematic(&root, "amp").unwrap();
         assert_eq!(d, root.join("amp.dbr"));
@@ -1727,7 +1827,7 @@ loop: rjmp loop
         // It is not deleted, nor anything above the project.
         for path in [root.join("elsewhere.txt"), root.clone(), inner] {
             let e = delete(&mut project, &path).unwrap_err();
-            assert!(e.contains("outside the project folder"), "{e}");
+            assert!(matches!(e, ProjectError::WillNotDelete(_)), "{e}");
         }
         assert!(root.join("elsewhere.txt").is_file() && file.is_file());
         assert!(
@@ -1804,11 +1904,10 @@ loop: rjmp loop
         assert_eq!(again.files(), project.files());
         // Never on top of an existing project, and never over other files in
         // the folder: the next circuit name is used.
-        assert!(
-            Project::create(&root.join("Blinker.dbrproj"))
-                .unwrap_err()
-                .contains("already exists")
-        );
+        assert!(matches!(
+            Project::create(&root.join("Blinker.dbrproj")),
+            Err(ProjectError::ProjectExists(_))
+        ));
         let (_, second) = Project::create(&root.join("Second")).unwrap();
         assert_eq!(second, root.join("Circuit 2.dbr"));
         assert!(Project::create(&root.join("bad:name")).is_err());
@@ -1826,22 +1925,19 @@ loop: rjmp loop
         );
         // Not a project file, and one from the future.
         std::fs::write(root.join("junk.dbrproj"), "hello").unwrap();
-        assert!(
-            Project::open(&root.join("junk.dbrproj"))
-                .unwrap_err()
-                .contains("not a Dunbrec project")
-        );
+        assert!(matches!(
+            Project::open(&root.join("junk.dbrproj")),
+            Err(ProjectError::NotAProject { .. })
+        ));
         std::fs::write(root.join("new.dbrproj"), "{\"version\": 99}").unwrap();
-        assert!(
-            Project::open(&root.join("new.dbrproj"))
-                .unwrap_err()
-                .contains("newer")
-        );
-        assert!(
-            Project::open(&root.join("missing.dbrproj"))
-                .unwrap_err()
-                .contains("cannot read")
-        );
+        assert!(matches!(
+            Project::open(&root.join("new.dbrproj")),
+            Err(ProjectError::Newer(_))
+        ));
+        assert!(matches!(
+            Project::open(&root.join("missing.dbrproj")),
+            Err(ProjectError::Read { .. })
+        ));
         // A project file with only some fields still opens.
         std::fs::write(root.join("min.dbrproj"), "{}").unwrap();
         assert!(

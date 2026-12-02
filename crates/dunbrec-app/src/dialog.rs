@@ -65,8 +65,8 @@ impl Message {
         Self::new(Kind::Info, title, text)
     }
 
-    pub fn error(title: impl Into<String>, text: impl Into<String>) -> Self {
-        Self::new(Kind::Error, title, text)
+    pub fn error(title: impl Into<String>, text: impl std::fmt::Display) -> Self {
+        Self::new(Kind::Error, title, text.to_string())
     }
 
     /// Add the detail box.

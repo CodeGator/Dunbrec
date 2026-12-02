@@ -209,7 +209,7 @@ impl OpenCircuit {
         };
         let name = name.to_string_lossy().into_owned();
         let mut schematic = Schematic::new();
-        project::attach(&mut schematic, root, dir, &name)?;
+        project::attach(&mut schematic, root, dir, &name).map_err(|e| e.to_string())?;
         let mut doc = Document::new(schematic, None);
         doc.mark_saved(path.to_path_buf());
         let mut opened = Self::new(doc);
@@ -455,7 +455,7 @@ impl OpenCircuit {
                     && let Err(e) =
                         project::attach(self.doc.schematic_mut(), &self.root, &dir, &u.name)
                 {
-                    problems.push(e);
+                    problems.push(e.to_string());
                 }
             }
         }
@@ -621,7 +621,8 @@ impl OpenCircuit {
         let (name, path) = match self.firmware_dir() {
             Some(dir) => {
                 let name =
-                    project::new_source_copy(&self.root, &dir, base, extension, &text, taken)?;
+                    project::new_source_copy(&self.root, &dir, base, extension, &text, taken)
+                        .map_err(|e| e.to_string())?;
                 let path = dir.join(&name);
                 (name, Some(path))
             }
