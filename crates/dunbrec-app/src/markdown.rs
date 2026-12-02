@@ -272,7 +272,7 @@ fn table(ui: &mut Ui, rows: &[Vec<Cell>]) {
 }
 
 /// Draw the Markdown `text`.
-pub fn show(ui: &mut Ui, text: &str) {
+pub(crate) fn show(ui: &mut Ui, text: &str) {
     for (i, block) in read(text).iter().enumerate() {
         // Lines of a list stay together; other blocks stand apart.
         if i > 0 && !matches!(block, Block::Item { .. }) {

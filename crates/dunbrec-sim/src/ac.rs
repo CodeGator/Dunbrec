@@ -95,7 +95,7 @@ impl ComplexMatrix {
     }
 }
 
-/// Writes small-signal equations; mirrors [`crate::stamp::Stamper`] with
+/// Writes small-signal equations; mirrors `stamp::Stamper` with
 /// complex admittances.
 pub struct AcStamper<'a> {
     matrix: &'a mut ComplexMatrix,

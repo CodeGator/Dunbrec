@@ -15,7 +15,7 @@ const HEIGHT: f32 = 320.0;
 const CATEGORIES: f32 = 200.0;
 
 /// The window, while it is open.
-pub struct ExamplesWindow {
+pub(crate) struct ExamplesWindow {
     category: Category,
     /// The chosen example's place in [`examples`].
     chosen: usize,
@@ -29,20 +29,20 @@ fn first_of(category: Category) -> usize {
 
 impl ExamplesWindow {
     /// Open at `category`, with its first example chosen.
-    pub fn new(category: Category) -> Self {
+    pub(crate) fn new(category: Category) -> Self {
         Self {
             category,
             chosen: first_of(category),
         }
     }
 
-    pub fn category(&self) -> Category {
+    pub(crate) fn category(&self) -> Category {
         self.category
     }
 
     /// Draw the window. `None` while it is open; `Some(None)` when the user
     /// cancelled; `Some(Some(i))` to open example `i`.
-    pub fn show(&mut self, ctx: &egui::Context) -> Option<Option<usize>> {
+    pub(crate) fn show(&mut self, ctx: &egui::Context) -> Option<Option<usize>> {
         let screen = ctx.content_rect().size();
         let width = WIDTH.min(screen.x - 80.0).max(dialog::WIDTH);
         let height = HEIGHT.min(screen.y - 200.0).max(120.0);

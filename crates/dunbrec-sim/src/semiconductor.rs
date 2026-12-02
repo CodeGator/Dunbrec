@@ -25,21 +25,21 @@ use crate::device::{
 use crate::stamp::{SolutionView, Stamper};
 
 /// Thermal voltage kT/q at 27 °C.
-pub const VT: f64 = 1.380_649e-23 * 300.15 / 1.602_176_634e-19;
+pub(crate) const VT: f64 = 1.380_649e-23 * 300.15 / 1.602_176_634e-19;
 /// Minimum conductance placed across every junction (SPICE GMIN).
-pub const GMIN: f64 = 1e-12;
+pub(crate) const GMIN: f64 = 1e-12;
 /// Absolute charge tolerance for timestep control (SPICE CHGTOL).
-pub const CHGTOL: f64 = 1e-14;
+pub(crate) const CHGTOL: f64 = 1e-14;
 /// Changes smaller than this are not counted as limiting.
 const LIMIT_EPS: f64 = 1e-12;
 
 /// Voltage above which a junction is limited (SPICE `vcrit`).
-pub fn vcrit(is: f64, nvt: f64) -> f64 {
+pub(crate) fn vcrit(is: f64, nvt: f64) -> f64 {
     nvt * (nvt / (std::f64::consts::SQRT_2 * is)).ln()
 }
 
 /// Limit a forward junction voltage step (SPICE `DEVpnjlim`).
-pub fn pnjlim(vnew: f64, vold: f64, nvt: f64, vcrit: f64) -> f64 {
+pub(crate) fn pnjlim(vnew: f64, vold: f64, nvt: f64, vcrit: f64) -> f64 {
     if vnew > vcrit && (vnew - vold).abs() > 2.0 * nvt {
         if vold > 0.0 {
             let arg = 1.0 + (vnew - vold) / nvt;
@@ -57,7 +57,7 @@ pub fn pnjlim(vnew: f64, vold: f64, nvt: f64, vcrit: f64) -> f64 {
 }
 
 /// Limit a MOSFET gate-source voltage step (SPICE `DEVfetlim`).
-pub fn fetlim(vnew: f64, vold: f64, vto: f64) -> f64 {
+pub(crate) fn fetlim(vnew: f64, vold: f64, vto: f64) -> f64 {
     let vtsthi = (2.0 * (vold - vto)).abs() + 2.0;
     let vtstlo = vtsthi / 2.0 + 2.0;
     let vtox = vto + 3.5;
@@ -99,7 +99,7 @@ pub fn fetlim(vnew: f64, vold: f64, vto: f64) -> f64 {
 }
 
 /// Limit a MOSFET drain-source voltage step (SPICE `DEVlimvds`).
-pub fn limvds(vnew: f64, vold: f64) -> f64 {
+pub(crate) fn limvds(vnew: f64, vold: f64) -> f64 {
     if vold >= 3.5 {
         if vnew > vold {
             vnew.min(3.0 * vold + 2.0)
@@ -125,7 +125,7 @@ fn param_positive_or_inf(model: &DeviceModel, name: &str) -> f64 {
 /// Depletion (junction) capacitance: `C = CJ0 / (1 - v/VJ)^M`, continued
 /// linearly above `FC·VJ` so it stays finite in forward bias (SPICE).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Depletion {
+pub(crate) struct Depletion {
     pub cj0: f64,
     pub vj: f64,
     pub m: f64,
@@ -133,12 +133,12 @@ pub struct Depletion {
 }
 
 impl Depletion {
-    pub fn is_zero(&self) -> bool {
+    pub(crate) fn is_zero(&self) -> bool {
         self.cj0 == 0.0
     }
 
     /// Charge and capacitance at junction voltage `v`.
-    pub fn eval(&self, v: f64) -> (f64, f64) {
+    pub(crate) fn eval(&self, v: f64) -> (f64, f64) {
         let Depletion { cj0, vj, m, fc } = *self;
         if cj0 == 0.0 {
             return (0.0, 0.0);
@@ -169,7 +169,7 @@ impl Depletion {
 /// Integrates one nonlinear charge `q(v)` between two nodes across
 /// transient steps. All values are in the device's own polarity frame.
 #[derive(Debug, Clone, Default)]
-pub struct ChargeStore {
+pub(crate) struct ChargeStore {
     q_prev: f64,
     /// Current through the charge at the last accepted point.
     pub i_prev: f64,
@@ -186,7 +186,7 @@ impl ChargeStore {
         }
     }
 
-    pub fn begin(&mut self, q: f64, time: f64) {
+    pub(crate) fn begin(&mut self, q: f64, time: f64) {
         self.q_prev = q;
         self.i_prev = 0.0;
         self.history.clear();
@@ -197,14 +197,21 @@ impl ChargeStore {
 
     /// Companion model linearised at `v_lin` where the charge is `q` and
     /// the capacitance `c`: the current is `geq·v + ieq`.
-    pub fn companion(&self, q: f64, c: f64, v_lin: f64, h: f64, method: Integration) -> (f64, f64) {
+    pub(crate) fn companion(
+        &self,
+        q: f64,
+        c: f64,
+        v_lin: f64,
+        h: f64,
+        method: Integration,
+    ) -> (f64, f64) {
         let (k, trap) = Self::k(h, method);
         let i_lin = k * (q - self.q_prev) - if trap { self.i_prev } else { 0.0 };
         let geq = k * c;
         (geq, i_lin - geq * v_lin)
     }
 
-    pub fn accept(&mut self, q: f64, time: f64, h: f64, method: Integration, restart: bool) {
+    pub(crate) fn accept(&mut self, q: f64, time: f64, h: f64, method: Integration, restart: bool) {
         let (k, trap) = Self::k(h, method);
         self.i_prev = k * (q - self.q_prev) - if trap { self.i_prev } else { 0.0 };
         self.ringing = self.ring.push(self.i_prev, RING_CURRENT_FLOOR);
@@ -216,7 +223,7 @@ impl ChargeStore {
         self.history.push(time, q);
     }
 
-    pub fn truncation_step(
+    pub(crate) fn truncation_step(
         &self,
         q: f64,
         time: f64,
@@ -256,7 +263,7 @@ fn transient_step(ctx: &StampContext) -> Option<(f64, Integration)> {
 // ---------------------------------------------------------------- Diode ---
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct DiodeParams {
+pub(crate) struct DiodeParams {
     pub is: f64,
     pub n: f64,
     pub rs: f64,
@@ -272,7 +279,7 @@ pub struct DiodeParams {
 }
 
 impl DiodeParams {
-    pub fn from_model(m: &DeviceModel) -> Self {
+    pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let bv = m.get_or("BV", f64::INFINITY);
         Self {
             is: m.get_or("IS", 1e-14),
@@ -292,7 +299,8 @@ impl DiodeParams {
         }
     }
 
-    pub fn simple(is: f64, n: f64) -> Self {
+    #[cfg(test)]
+    pub(crate) fn simple(is: f64, n: f64) -> Self {
         Self {
             is,
             n,
@@ -316,7 +324,7 @@ impl DiodeParams {
 }
 
 #[derive(Debug)]
-pub struct Diode {
+pub(crate) struct Diode {
     pub name: String,
     pub anode: NodeId,
     pub cathode: NodeId,
@@ -339,7 +347,7 @@ pub struct Diode {
 }
 
 impl Diode {
-    pub fn new(name: String, anode: NodeId, cathode: NodeId, p: DiodeParams) -> Self {
+    pub(crate) fn new(name: String, anode: NodeId, cathode: NodeId, p: DiodeParams) -> Self {
         let nvt = p.n * VT;
         let nvt_brk = p.nbv * VT;
         let bv_eff = p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt_brk));
@@ -364,7 +372,7 @@ impl Diode {
     /// the circuit an internal node for it: the same curve, with one unknown
     /// fewer. A display's many LEDs make that matter. Only for a diode that
     /// stores no charge and has no breakdown; any other is left as it was.
-    pub fn folded(mut self) -> Self {
+    pub(crate) fn folded(mut self) -> Self {
         self.folded = self.p.rs > 0.0 && !self.p.has_charge() && self.bv_eff.is_none();
         self
     }
@@ -400,7 +408,7 @@ impl Diode {
     }
 
     /// Junction current and conductance at junction voltage `vd`.
-    pub fn eval(&self, vd: f64) -> (f64, f64) {
+    pub(crate) fn eval(&self, vd: f64) -> (f64, f64) {
         let (is, nvt) = (self.p.is, self.nvt);
         let (id, gd) = if vd >= -3.0 * nvt {
             let e = (vd / nvt).exp();
@@ -419,7 +427,7 @@ impl Diode {
     }
 
     /// Stored charge and capacitance at junction voltage `vd`.
-    pub fn charge(&self, vd: f64) -> (f64, f64) {
+    pub(crate) fn charge(&self, vd: f64) -> (f64, f64) {
         let (id, gd) = self.eval(vd);
         let (qd, cd) = self.p.depletion.eval(vd);
         (self.p.tt * id + qd, self.p.tt * gd + cd)
@@ -566,7 +574,7 @@ impl Device for Diode {
 /// Gummel-Poon parameters (SPICE names and defaults): DC terms plus
 /// junction capacitances and transit times.
 #[derive(Debug, Clone, PartialEq)]
-pub struct BjtParams {
+pub(crate) struct BjtParams {
     pub is: f64,
     pub bf: f64,
     pub br: f64,
@@ -591,7 +599,7 @@ pub struct BjtParams {
 }
 
 impl BjtParams {
-    pub fn from_model(m: &DeviceModel) -> Self {
+    pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let fc = m.get_or("FC", 0.5);
         Self {
             is: m.get_or("IS", 1e-16),
@@ -636,7 +644,7 @@ impl BjtParams {
 /// respect to Vbe and Vbc, in the NPN frame, plus the junction diode
 /// currents the diffusion charges are built from.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BjtOperatingPoint {
+pub(crate) struct BjtOperatingPoint {
     pub ic: f64,
     pub ib: f64,
     pub dic_dvbe: f64,
@@ -651,7 +659,7 @@ pub struct BjtOperatingPoint {
 }
 
 /// Evaluate the DC Gummel-Poon equations.
-pub fn bjt_eval(p: &BjtParams, vbe: f64, vbc: f64) -> BjtOperatingPoint {
+pub(crate) fn bjt_eval(p: &BjtParams, vbe: f64, vbc: f64) -> BjtOperatingPoint {
     let exp_term = |v: f64, n: f64, is: f64| -> (f64, f64) {
         if is == 0.0 {
             return (0.0, 0.0);
@@ -702,7 +710,7 @@ pub fn bjt_eval(p: &BjtParams, vbe: f64, vbc: f64) -> BjtOperatingPoint {
 }
 
 #[derive(Debug)]
-pub struct Bjt {
+pub(crate) struct Bjt {
     pub name: String,
     pub collector: NodeId,
     pub base: NodeId,
@@ -723,7 +731,7 @@ pub struct Bjt {
 }
 
 impl Bjt {
-    pub fn new(
+    pub(crate) fn new(
         name: String,
         [collector, base, emitter]: [NodeId; 3],
         npn: bool,
@@ -942,7 +950,7 @@ impl Device for Bjt {
 /// device's transconductance parameter β and `CGSO`/`CGDO` are the overlap
 /// capacitances in farads.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MosfetParams {
+pub(crate) struct MosfetParams {
     pub vto: f64,
     pub kp: f64,
     pub lambda: f64,
@@ -957,7 +965,7 @@ pub struct MosfetParams {
 }
 
 impl MosfetParams {
-    pub fn from_model(m: &DeviceModel) -> Self {
+    pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let w = m.get_or("W", 1.0);
         Self {
             vto: m.get_or("VTO", 0.0),
@@ -984,7 +992,7 @@ impl MosfetParams {
 
 /// Drain current and (gm, gds) for vds >= 0 in the NMOS frame, with `vto`
 /// already in that frame.
-pub fn mos1_eval(p: &MosfetParams, vto: f64, vgs: f64, vds: f64) -> (f64, f64, f64) {
+pub(crate) fn mos1_eval(p: &MosfetParams, vto: f64, vgs: f64, vds: f64) -> (f64, f64, f64) {
     let beta = p.kp * p.w_over_l;
     let vgst = vgs - vto;
     if vgst <= 0.0 {
@@ -1007,7 +1015,7 @@ pub fn mos1_eval(p: &MosfetParams, vto: f64, vgs: f64, vds: f64) -> (f64, f64, f
 }
 
 #[derive(Debug)]
-pub struct Mosfet {
+pub(crate) struct Mosfet {
     pub name: String,
     pub drain: NodeId,
     pub gate: NodeId,
@@ -1027,7 +1035,7 @@ pub struct Mosfet {
 }
 
 impl Mosfet {
-    pub fn new(
+    pub(crate) fn new(
         name: String,
         [drain, gate, source]: [NodeId; 3],
         nmos: bool,

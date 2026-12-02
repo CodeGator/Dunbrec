@@ -17,7 +17,7 @@ use crate::document::Document;
 /// Text being typed into value fields, keyed by field id. Values are only
 /// applied when the user presses Enter or leaves the field.
 #[derive(Default)]
-pub struct Properties {
+pub(crate) struct Properties {
     buffers: HashMap<String, String>,
     errors: HashMap<String, String>,
     new_param: (String, String),
@@ -37,7 +37,7 @@ pub struct Properties {
 
 /// A microcontroller asking for its own copy of a demo program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DemoRequest {
+pub(crate) struct DemoRequest {
     pub chip: ComponentId,
     /// The demo's name, as in [`dunbrec_mcu::demos`].
     pub demo: &'static str,
@@ -48,7 +48,7 @@ pub struct DemoRequest {
 type Edit = Box<dyn FnOnce(&mut Schematic)>;
 
 impl Properties {
-    pub fn show(&mut self, ui: &mut Ui, doc: &mut Document, selection: &[Item]) {
+    pub(crate) fn show(&mut self, ui: &mut Ui, doc: &mut Document, selection: &[Item]) {
         let mut edit: Option<Edit> = None;
         self.continuous = false;
         match selection {
@@ -1198,7 +1198,7 @@ fn source_name(firmware: &str) -> Option<String> {
     }
 }
 
-pub fn kind_name(kind: &ComponentKind) -> &'static str {
+pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
     match kind {
         ComponentKind::Ground => "Ground",
         ComponentKind::Junction => "Junction",

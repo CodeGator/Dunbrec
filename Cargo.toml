@@ -29,6 +29,7 @@ num-complex = "0.4"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+unreachable_pub = "warn"
 
 [workspace.lints.clippy]
 redundant_clone = "warn"

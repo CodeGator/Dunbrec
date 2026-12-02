@@ -13,11 +13,11 @@ use crate::leds::Trace;
 const WINDOW: f64 = 0.050;
 
 /// Less than this is shown as nothing (W).
-pub const LEAST_POWER: f64 = 1e-6;
+pub(crate) const LEAST_POWER: f64 = 1e-6;
 
 /// How many sound waves are drawn beside a speaker receiving `power` watts:
 /// none to three.
-pub fn waves(power: f64) -> usize {
+pub(crate) fn waves(power: f64) -> usize {
     [1e-3, 20e-3, 200e-3]
         .iter()
         .filter(|&&threshold| power >= threshold)
@@ -36,13 +36,13 @@ struct Cone {
 }
 
 #[derive(Debug, Default)]
-pub struct SpeakerMeter {
+pub(crate) struct SpeakerMeter {
     cones: Vec<Cone>,
 }
 
 impl SpeakerMeter {
     /// Start afresh for a circuit.
-    pub fn new(netlist: &Netlist) -> Self {
+    pub(crate) fn new(netlist: &Netlist) -> Self {
         let cones = netlist
             .elements
             .iter()
@@ -61,7 +61,7 @@ impl SpeakerMeter {
     }
 
     /// Take in one time point.
-    pub fn add(&mut self, sample: &Sample) {
+    pub(crate) fn add(&mut self, sample: &Sample) {
         for cone in &mut self.cones {
             if let Some(current) = sample.currents.get(cone.element) {
                 let power = current * current * cone.impedance;
@@ -71,7 +71,7 @@ impl SpeakerMeter {
     }
 
     /// The power (W) reaching each speaker, by part, averaged.
-    pub fn powers(&self) -> HashMap<ComponentId, f64> {
+    pub(crate) fn powers(&self) -> HashMap<ComponentId, f64> {
         self.cones
             .iter()
             .filter(|c| !c.trace.is_empty())

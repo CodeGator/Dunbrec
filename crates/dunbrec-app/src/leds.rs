@@ -14,9 +14,9 @@ use egui::Color32;
 use crate::earphones::Heard;
 
 /// The current (A) at which an LED is drawn at full brightness.
-pub const FULL_CURRENT: f64 = 0.020;
+pub(crate) const FULL_CURRENT: f64 = 0.020;
 /// More than this, on average, is too much for an ordinary LED.
-pub const MOST_CURRENT: f64 = 0.030;
+pub(crate) const MOST_CURRENT: f64 = 0.030;
 /// Less than this gives no light worth showing.
 const LEAST_CURRENT: f64 = 0.000_05;
 
@@ -27,7 +27,7 @@ const LONGEST_WINDOW: f64 = 0.040;
 
 /// What lights up on the schematic.
 #[derive(Debug, Default)]
-pub struct Lights {
+pub(crate) struct Lights {
     /// Logic LEDs whose input is high.
     pub logic: HashSet<ComponentId>,
     /// The current through each LED part, forwards positive (A): one for a
@@ -43,7 +43,7 @@ pub struct Lights {
 
 /// How brightly an LED carrying `current` shines, from 0 to 1. The eye sees
 /// small amounts of light well, so brightness rises quickly at first.
-pub fn brightness(current: f64) -> f32 {
+pub(crate) fn brightness(current: f64) -> f32 {
     if current.is_nan() || current < LEAST_CURRENT {
         return 0.0;
     }
@@ -53,12 +53,12 @@ pub fn brightness(current: f64) -> f32 {
 /// How strongly a single LED, or one of a bar, is painted for `brightness`:
 /// bolder than it, so that behind an ordinary series resistor it looks about as
 /// bright as a logic LED, while a small current still looks dim.
-pub fn bold(brightness: f32) -> f32 {
+pub(crate) fn bold(brightness: f32) -> f32 {
     (brightness * 1.5).min(1.0)
 }
 
 /// The colour of an LED's light.
-pub fn light(colour: LedColour) -> Color32 {
+pub(crate) fn light(colour: LedColour) -> Color32 {
     match colour {
         LedColour::Red => Color32::from_rgb(255, 45, 35),
         LedColour::Yellow => Color32::from_rgb(255, 196, 0),
@@ -137,14 +137,14 @@ struct Lamp {
 
 /// Follows the current of every LED of a running circuit.
 #[derive(Debug, Default)]
-pub struct LedMeter {
+pub(crate) struct LedMeter {
     /// The LEDs of each part together, in segment order.
     lamps: Vec<Lamp>,
 }
 
 impl LedMeter {
     /// Start afresh for a circuit.
-    pub fn new(netlist: &Netlist) -> Self {
+    pub(crate) fn new(netlist: &Netlist) -> Self {
         let mut lamps = Vec::new();
         for (element, e) in netlist.elements.iter().enumerate() {
             let lamp = |segment| Lamp {
@@ -166,7 +166,7 @@ impl LedMeter {
     /// Take in one time point. `speed` is in simulated seconds per real
     /// second: in slow motion the stretch that is averaged shrinks with it,
     /// so that changes can be watched.
-    pub fn add(&mut self, sample: &Sample, speed: f64) {
+    pub(crate) fn add(&mut self, sample: &Sample, speed: f64) {
         let window = (EYE * speed).clamp(0.0, LONGEST_WINDOW);
         for lamp in &mut self.lamps {
             let current = match lamp.segment {
@@ -184,7 +184,7 @@ impl LedMeter {
     }
 
     /// The current each LED looks to be carrying, by part.
-    pub fn currents(&self) -> HashMap<ComponentId, Vec<f64>> {
+    pub(crate) fn currents(&self) -> HashMap<ComponentId, Vec<f64>> {
         let mut parts: HashMap<ComponentId, Vec<f64>> = HashMap::new();
         for lamp in self.lamps.iter().filter(|l| !l.trace.past.is_empty()) {
             let seen = lamp.trace.average();

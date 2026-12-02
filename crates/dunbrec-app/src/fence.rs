@@ -29,7 +29,7 @@ use crate::project::{normalize, strip_prefix_ci};
 
 /// True for a path to another computer or to a device: `\\server\share`,
 /// `\\.\pipe`, `\??\`, with slashes either way.
-pub fn is_remote(path: &str) -> bool {
+pub(crate) fn is_remote(path: &str) -> bool {
     let mut start = path.chars();
     let slash = |c: char| c == '\\' || c == '/';
     matches!(
@@ -41,7 +41,7 @@ pub fn is_remote(path: &str) -> bool {
 /// True if `path` is inside the folder `root` (and is not the folder itself)
 /// by a plain route: every name below it is one Windows takes as written,
 /// and none of them is a link, which could lead anywhere.
-pub fn inside(root: &Path, path: &Path) -> bool {
+pub(crate) fn inside(root: &Path, path: &Path) -> bool {
     // An empty or relative folder would take almost anything to be inside.
     if !root.is_absolute() {
         return false;
@@ -77,12 +77,12 @@ pub fn inside(root: &Path, path: &Path) -> bool {
     "“{0}” is outside the project folder, so it was not used. Copy the file into \
      the project, and keep the circuit there too."
 )]
-pub struct OutsideProject(pub String);
+pub(crate) struct OutsideProject(pub String);
 
 /// Where the source file `name` of a circuit in the folder `dir` is, if it
 /// may be used with the project in `root`; otherwise why not.
 /// `root` is empty while no project is open, and then nothing is inside it.
-pub fn source_path(root: &Path, dir: &Path, name: &str) -> Result<PathBuf, OutsideProject> {
+pub(crate) fn source_path(root: &Path, dir: &Path, name: &str) -> Result<PathBuf, OutsideProject> {
     let path = normalize(&dir.join(name));
     if inside(root, &path) {
         Ok(path)
@@ -120,13 +120,13 @@ fn refusal(
 /// Reads what the chips of one circuit may run, for the project in `root`
 /// and the circuit in the folder `dir`.
 #[derive(Debug, Clone, Default)]
-pub struct Files {
+pub(crate) struct Files {
     root: PathBuf,
     dir: Option<PathBuf>,
 }
 
 impl Files {
-    pub fn new(root: impl Into<PathBuf>, dir: Option<PathBuf>) -> Self {
+    pub(crate) fn new(root: impl Into<PathBuf>, dir: Option<PathBuf>) -> Self {
         Self {
             root: root.into(),
             dir,
@@ -159,7 +159,7 @@ impl FirmwareFiles for Files {
 
 /// Take from the netlist every program a chip may not run, saying so under
 /// Checks, so that nothing built from it reads the file.
-pub fn confine(netlist: &mut Netlist, root: &Path, dir: Option<&Path>) {
+pub(crate) fn confine(netlist: &mut Netlist, root: &Path, dir: Option<&Path>) {
     for element in &mut netlist.elements {
         let ComponentKind::Mcu { firmware, .. } = &mut element.kind else {
             continue;

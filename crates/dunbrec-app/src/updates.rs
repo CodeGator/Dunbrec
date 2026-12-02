@@ -10,7 +10,7 @@ use crate::dialog::{self, Dialog};
 
 /// Where GitHub tells of the latest release, which is never a draft or a
 /// pre-release.
-pub const LATEST: &str = "https://api.github.com/repos/CodeGator/Dunbrec/releases/latest";
+pub(crate) const LATEST: &str = "https://api.github.com/repos/CodeGator/Dunbrec/releases/latest";
 /// The page of a release, less its tag.
 const PAGES: &str = "https://github.com/CodeGator/Dunbrec/releases/tag/";
 /// The version running.
@@ -129,13 +129,13 @@ enum State {
 }
 
 /// The box that is open while updates are checked for.
-pub struct UpdateCheck {
+pub(crate) struct UpdateCheck {
     state: State,
 }
 
 impl UpdateCheck {
     /// Start asking `url`, away from the screen.
-    pub fn start(ctx: &egui::Context, url: &str) -> Self {
+    pub(crate) fn start(ctx: &egui::Context, url: &str) -> Self {
         let (sender, answer) = channel();
         let (url, repaint) = (url.to_string(), ctx.clone());
         // Left to finish by itself if the box is closed first.
@@ -150,12 +150,12 @@ impl UpdateCheck {
 
     /// Whether the answer is still awaited.
     #[cfg(test)]
-    pub fn asking(&self) -> bool {
+    pub(crate) fn asking(&self) -> bool {
         matches!(self.state, State::Asking(_))
     }
 
     /// Draw the box. True once it has been closed.
-    pub fn show(&mut self, ctx: &egui::Context) -> bool {
+    pub(crate) fn show(&mut self, ctx: &egui::Context) -> bool {
         if let State::Asking(answer) = &self.state {
             match answer.try_recv() {
                 Ok(answer) => self.state = State::Answered(answer),
@@ -255,7 +255,7 @@ impl UpdateCheck {
 
 /// A stand-in for GitHub on this computer, which answers one request.
 #[cfg(test)]
-pub fn stand_in(status: &str, body: &str) -> (String, std::thread::JoinHandle<String>) {
+pub(crate) fn stand_in(status: &str, body: &str) -> (String, std::thread::JoinHandle<String>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/latest", listener.local_addr().unwrap());

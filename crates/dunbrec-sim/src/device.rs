@@ -18,7 +18,7 @@ use crate::waveform;
 
 /// Numerical integration method for one transient step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Integration {
+pub(crate) enum Integration {
     /// First order, strongly damped. Used for the first step and after
     /// breakpoints, where trapezoidal integration would ring.
     BackwardEuler,
@@ -27,7 +27,7 @@ pub enum Integration {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Mode {
+pub(crate) enum Mode {
     /// Operating point. With `initial_conditions`, capacitor initial voltages
     /// and inductor initial currents are enforced (start of a transient).
     Dc { initial_conditions: bool },
@@ -36,7 +36,7 @@ pub enum Mode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct StampContext {
+pub(crate) struct StampContext {
     pub mode: Mode,
     /// Time of the solution being computed (0 for DC).
     pub time: f64,
@@ -47,9 +47,9 @@ pub struct StampContext {
 }
 
 impl StampContext {
-    pub const DC: StampContext = StampContext::dc(false);
+    pub(crate) const DC: StampContext = StampContext::dc(false);
 
-    pub const fn dc(initial_conditions: bool) -> Self {
+    pub(crate) const fn dc(initial_conditions: bool) -> Self {
         Self {
             mode: Mode::Dc { initial_conditions },
             time: 0.0,
@@ -58,7 +58,7 @@ impl StampContext {
         }
     }
 
-    pub const fn transient(h: f64, method: Integration, time: f64) -> Self {
+    pub(crate) const fn transient(h: f64, method: Integration, time: f64) -> Self {
         Self {
             mode: Mode::Transient { h, method },
             time,
@@ -95,7 +95,7 @@ impl Default for Tolerances {
     }
 }
 
-pub trait Device: Send + std::fmt::Debug {
+pub(crate) trait Device: Send + std::fmt::Debug {
     fn designator(&self) -> &str;
 
     /// Number of branch-current unknowns this device needs.
@@ -223,7 +223,7 @@ pub trait Device: Send + std::fmt::Debug {
 /// genuine oscillation crosses zero once per half cycle, never on
 /// consecutive steps, so it is not mistaken for ringing.
 #[derive(Debug, Clone, Default)]
-pub struct RingDetector {
+pub(crate) struct RingDetector {
     last: Option<f64>,
     flips: u8,
 }
@@ -232,13 +232,13 @@ impl RingDetector {
     /// Consecutive near-symmetric sign flips that count as ringing.
     const FLIPS: u8 = 2;
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         *self = Self::default();
     }
 
     /// Record the latest value; true if it is ringing. Values smaller than
     /// `floor` are ignored as noise.
-    pub fn push(&mut self, x: f64, floor: f64) -> bool {
+    pub(crate) fn push(&mut self, x: f64, floor: f64) -> bool {
         let flip = self
             .last
             .is_some_and(|p| p * x < 0.0 && x.abs() > floor && (x + p).abs() < 0.1 * (x - p).abs());
@@ -259,32 +259,28 @@ fn first_branch(b: Option<BranchId>, name: &str) -> BranchId {
 /// The last few accepted values of a reactive quantity, used to estimate
 /// local truncation error from divided differences.
 #[derive(Debug, Clone, Default)]
-pub struct History {
+pub(crate) struct History {
     points: Vec<(f64, f64)>,
 }
 
 impl History {
     const DEPTH: usize = 3;
 
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.points.clear();
     }
 
-    pub fn push(&mut self, t: f64, x: f64) {
+    pub(crate) fn push(&mut self, t: f64, x: f64) {
         if self.points.len() == Self::DEPTH {
             self.points.remove(0);
         }
         self.points.push((t, x));
     }
 
-    pub fn last(&self) -> Option<(f64, f64)> {
-        self.points.last().copied()
-    }
-
     /// Suggested step size for a trial value `x_new` at `t_new`, reached with
     /// a step of `h` using `method`, so that the truncation error stays
     /// within `tol`. `None` if there is not enough history to estimate.
-    pub fn suggest_step(
+    pub(crate) fn suggest_step(
         &self,
         t_new: f64,
         x_new: f64,
@@ -325,7 +321,7 @@ fn divided_difference(pts: &[(f64, f64)]) -> f64 {
 }
 
 #[derive(Debug)]
-pub struct Resistor {
+pub(crate) struct Resistor {
     pub name: String,
     pub p: NodeId,
     pub n: NodeId,
@@ -353,7 +349,7 @@ impl Device for Resistor {
 /// The contacts of a multi-contact switch: each is a resistor between two
 /// nodes, low when closed and high when open.
 #[derive(Debug)]
-pub struct SwitchContacts {
+pub(crate) struct SwitchContacts {
     pub name: String,
     /// Node pair and resistance of each contact.
     pub contacts: Vec<(NodeId, NodeId, f64)>,
@@ -387,10 +383,10 @@ impl Device for SwitchContacts {
 
 /// Smallest resistance a potentiometer segment is allowed to reach, so a
 /// wiper at either end does not create an infinite conductance.
-pub const POT_MIN_SEGMENT: f64 = 1e-3;
+pub(crate) const POT_MIN_SEGMENT: f64 = 1e-3;
 
 #[derive(Debug)]
-pub struct Potentiometer {
+pub(crate) struct Potentiometer {
     pub name: String,
     pub a: NodeId,
     pub b: NodeId,
@@ -435,14 +431,14 @@ impl Device for Potentiometer {
 /// Conductance used to hold an initial condition (a 1 nΩ Norton source).
 const IC_CONDUCTANCE: f64 = 1e9;
 /// Ring detection ignores currents / voltages smaller than these.
-pub const RING_CURRENT_FLOOR: f64 = 1e-9;
-pub const RING_VOLTAGE_FLOOR: f64 = 1e-6;
+pub(crate) const RING_CURRENT_FLOOR: f64 = 1e-9;
+pub(crate) const RING_VOLTAGE_FLOOR: f64 = 1e-6;
 
 /// Open in DC. In transient, replaced each step by a companion model: a
 /// conductance in parallel with a current source representing the charge
 /// already stored.
 #[derive(Debug)]
-pub struct Capacitor {
+pub(crate) struct Capacitor {
     pub name: String,
     pub p: NodeId,
     pub n: NodeId,
@@ -457,7 +453,7 @@ pub struct Capacitor {
 }
 
 impl Capacitor {
-    pub fn new(
+    pub(crate) fn new(
         name: String,
         p: NodeId,
         n: NodeId,
@@ -569,7 +565,7 @@ impl Device for Capacitor {
 /// A short in DC (its current is a branch unknown). In transient, the branch
 /// equation becomes the inductor's companion model.
 #[derive(Debug)]
-pub struct Inductor {
+pub(crate) struct Inductor {
     pub name: String,
     pub p: NodeId,
     pub n: NodeId,
@@ -587,7 +583,7 @@ pub struct Inductor {
 }
 
 impl Inductor {
-    pub fn new(
+    pub(crate) fn new(
         name: String,
         p: NodeId,
         n: NodeId,
@@ -615,7 +611,7 @@ impl Inductor {
     }
 
     /// The same with `ohms` of wire resistance.
-    pub fn with_resistance(mut self, ohms: f64) -> Self {
+    pub(crate) fn with_resistance(mut self, ohms: f64) -> Self {
         self.resistance = ohms;
         self
     }
@@ -734,7 +730,7 @@ impl Device for Inductor {
 /// The most the windings of a transformer are coupled; more counts as this.
 /// With all the field shared their equations could hardly be told apart, and
 /// a rectifier on the secondary could not be solved.
-pub const MAX_COUPLING: f64 = 0.999_9;
+pub(crate) const MAX_COUPLING: f64 = 0.999_9;
 
 /// A winding's current need not be followed more closely than this (A). The
 /// leakage inductance rings with the few picofarads of a rectifier's diodes
@@ -762,7 +758,7 @@ struct Coil {
 /// its current as a branch unknown: a changing current in one induces a
 /// voltage in all of them. In DC only the resistances are left.
 #[derive(Debug)]
-pub struct CoupledWindings {
+pub(crate) struct CoupledWindings {
     name: String,
     coils: Vec<Coil>,
     /// Self and mutual inductances, a row for each winding.
@@ -773,7 +769,11 @@ pub struct CoupledWindings {
 impl CoupledWindings {
     /// `windings` are `(p, n, inductance, resistance)`, each in phase with
     /// the others from `p`; `coupling` is that of every pair of them.
-    pub fn new(name: String, windings: &[(NodeId, NodeId, f64, f64)], coupling: f64) -> Self {
+    pub(crate) fn new(
+        name: String,
+        windings: &[(NodeId, NodeId, f64, f64)],
+        coupling: f64,
+    ) -> Self {
         let k = coupling.min(MAX_COUPLING);
         let matrix = windings
             .iter()
@@ -964,7 +964,7 @@ impl Device for CoupledWindings {
 }
 
 #[derive(Debug)]
-pub struct VoltageSource {
+pub(crate) struct VoltageSource {
     pub name: String,
     pub p: NodeId,
     pub n: NodeId,
@@ -1012,7 +1012,7 @@ impl Device for VoltageSource {
 }
 
 #[derive(Debug)]
-pub struct CurrentSource {
+pub(crate) struct CurrentSource {
     pub name: String,
     /// Current enters the source here...
     pub input: NodeId,
@@ -1061,7 +1061,7 @@ impl Device for CurrentSource {
 
 /// Pins shared by the four controlled sources.
 #[derive(Debug, Clone, Copy)]
-pub struct ControlledPins {
+pub(crate) struct ControlledPins {
     pub out_p: NodeId,
     pub out_n: NodeId,
     pub ctrl_p: NodeId,
@@ -1070,7 +1070,7 @@ pub struct ControlledPins {
 
 /// V(out+, out-) = gain * V(ctrl+, ctrl-).
 #[derive(Debug)]
-pub struct Vcvs {
+pub(crate) struct Vcvs {
     pub name: String,
     pub pins: ControlledPins,
     pub gain: f64,
@@ -1114,7 +1114,7 @@ impl Device for Vcvs {
 
 /// Current gm * V(ctrl+, ctrl-) from out+ through the source to out-.
 #[derive(Debug)]
-pub struct Vccs {
+pub(crate) struct Vccs {
     pub name: String,
     pub pins: ControlledPins,
     pub transconductance: f64,
@@ -1147,7 +1147,7 @@ impl Device for Vccs {
 /// V(out+, out-) = r * I(sensor), where the sensor is a 0 V source from
 /// ctrl+ to ctrl-. Branches: [sensor, output].
 #[derive(Debug)]
-pub struct Ccvs {
+pub(crate) struct Ccvs {
     pub name: String,
     pub pins: ControlledPins,
     pub transresistance: f64,
@@ -1199,7 +1199,7 @@ impl Device for Ccvs {
 /// Current gain * I(sensor) from out+ through the source to out-, where the
 /// sensor is a 0 V source from ctrl+ to ctrl-.
 #[derive(Debug)]
-pub struct Cccs {
+pub(crate) struct Cccs {
     pub name: String,
     pub pins: ControlledPins,
     pub gain: f64,

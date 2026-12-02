@@ -324,7 +324,7 @@ const GUIDE: &[Section] = &[
 
 /// The guide's window and where the reader is in it.
 #[derive(Default)]
-pub struct Guide {
+pub(crate) struct Guide {
     pub open: bool,
     /// A section chosen in the contents, until it has been scrolled to.
     wanted: Option<usize>,
@@ -340,7 +340,7 @@ fn titles() -> impl Iterator<Item = &'static str> {
 
 impl Guide {
     /// Open the window, in front of any other.
-    pub fn bring_up(&mut self, ctx: &egui::Context) {
+    pub(crate) fn bring_up(&mut self, ctx: &egui::Context) {
         self.open = true;
         let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::new(TITLE));
         ctx.move_to_top(layer);
@@ -348,7 +348,7 @@ impl Guide {
 
     /// Draw the window, if it is open. `keys` are the shortcuts and what they
     /// do.
-    pub fn show(&mut self, ctx: &egui::Context, keys: &[(&str, &str)]) {
+    pub(crate) fn show(&mut self, ctx: &egui::Context, keys: &[(&str, &str)]) {
         if !self.open {
             return;
         }

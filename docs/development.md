@@ -165,6 +165,8 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   app is `fence::Files`, where the rule is applied. `Transient::new` reads nothing; use
   `Transient::with_firmware`. `fence::confine` also clears refused programs from the netlist, so
   that Checks says why.
+- `pub` means other crates can use it. The `unreachable_pub` lint asks for `pub(crate)` (or
+  `pub(super)`) otherwise.
 - `project.rs` fails with a `ProjectError`, whose text is what the user is shown: give a new kind
   of failure its own variant, and match variants in tests, not words.
 - Many public items still have no `///` comment: add them to the code you change, not all at

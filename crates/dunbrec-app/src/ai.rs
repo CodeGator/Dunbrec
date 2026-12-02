@@ -15,20 +15,20 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub mod claude_code;
+pub(crate) mod claude_code;
 
-pub const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
+pub(crate) const DEFAULT_OLLAMA_URL: &str = "http://localhost:11434";
 /// Tokens of text an Ollama model may read at once. Ollama's own default is
 /// far too small for a circuit and its firmware.
-pub const DEFAULT_OLLAMA_CONTEXT: u32 = 16_384;
-pub const DEFAULT_CLAUDE_MODEL: &str = "claude-sonnet-5-5";
+pub(crate) const DEFAULT_OLLAMA_CONTEXT: u32 = 16_384;
+pub(crate) const DEFAULT_CLAUDE_MODEL: &str = "claude-sonnet-5-5";
 const CLAUDE_URL: &str = "https://api.anthropic.com";
 const CLAUDE_VERSION: &str = "2023-06-01";
 /// Most tokens Claude may write in one answer.
 const CLAUDE_MAX_TOKENS: u32 = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Provider {
+pub(crate) enum Provider {
     #[default]
     Ollama,
     Claude,
@@ -36,9 +36,10 @@ pub enum Provider {
 }
 
 impl Provider {
-    pub const ALL: [Provider; 3] = [Provider::Ollama, Provider::Claude, Provider::ClaudeCode];
+    pub(crate) const ALL: [Provider; 3] =
+        [Provider::Ollama, Provider::Claude, Provider::ClaudeCode];
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Provider::Ollama => "Ollama",
             Provider::Claude => "Claude",
@@ -51,7 +52,7 @@ impl Provider {
 /// kept in the Windows Credential Manager, see [`key`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct AiSettings {
+pub(crate) struct AiSettings {
     pub provider: Provider,
     pub ollama_url: String,
     pub ollama_model: String,
@@ -75,7 +76,7 @@ impl Default for AiSettings {
 
 impl AiSettings {
     /// The model of the chosen provider.
-    pub fn model(&self) -> &str {
+    pub(crate) fn model(&self) -> &str {
         match self.provider {
             Provider::Ollama => &self.ollama_model,
             Provider::Claude => &self.claude_model,
@@ -84,7 +85,7 @@ impl AiSettings {
     }
 
     /// What is missing before a chat can start, if anything.
-    pub fn problem(&self) -> Option<&'static str> {
+    pub(crate) fn problem(&self) -> Option<&'static str> {
         match self.provider {
             Provider::Ollama if self.ollama_url.trim().is_empty() => {
                 Some("Enter the address of your Ollama server in Settings.")
@@ -106,7 +107,7 @@ impl AiSettings {
 
 /// Whether what is sent to the server at `url` crosses a network where it can
 /// be read: it is on another computer, and the address is not `https`.
-pub fn unencrypted_elsewhere(url: &str) -> bool {
+pub(crate) fn unencrypted_elsewhere(url: &str) -> bool {
     let url = url.trim();
     let rest = match url.split_once("://") {
         Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => rest,
@@ -127,7 +128,7 @@ pub fn unencrypted_elsewhere(url: &str) -> bool {
 }
 
 /// The Claude API key, in the Windows Credential Manager.
-pub mod key {
+pub(crate) mod key {
     use std::sync::atomic::{AtomicU8, Ordering};
 
     const SERVICE: &str = "Dunbrec";
@@ -141,29 +142,29 @@ pub mod key {
     /// asked every frame without fetching the secret each time.
     static SAVED: Remembered = Remembered::new();
 
-    pub fn get() -> Option<String> {
+    pub(crate) fn get() -> Option<String> {
         let key = entry().ok()?.get_password().ok().filter(|k| !k.is_empty());
         SAVED.set(key.is_some());
         key
     }
 
-    pub fn exists() -> bool {
+    pub(crate) fn exists() -> bool {
         SAVED.get_or(|| get().is_some())
     }
 
     /// [`exists`], asking the Credential Manager again: the key may have been
     /// changed there.
-    pub fn look_again() -> bool {
+    pub(crate) fn look_again() -> bool {
         SAVED.forget();
         exists()
     }
 
-    pub fn set(key: &str) -> Result<(), String> {
+    pub(crate) fn set(key: &str) -> Result<(), String> {
         SAVED.forget();
         entry()?.set_password(key.trim()).map_err(|e| e.to_string())
     }
 
-    pub fn remove() -> Result<(), String> {
+    pub(crate) fn remove() -> Result<(), String> {
         SAVED.forget();
         match entry()?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
@@ -206,7 +207,7 @@ pub mod key {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
+pub(crate) enum Role {
     User,
     Assistant,
 }
@@ -221,14 +222,14 @@ impl Role {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChatMessage {
+pub(crate) struct ChatMessage {
     pub role: Role,
     pub text: String,
 }
 
 /// What a worker thread reports.
 #[derive(Debug)]
-pub enum Event {
+pub(crate) enum Event {
     /// More of the answer.
     Text(String),
     /// The answer is complete.
@@ -238,36 +239,36 @@ pub enum Event {
 
 /// Everything one request needs, copied so the worker owns it.
 #[derive(Debug, Clone)]
-pub struct Request {
+pub(crate) struct Request {
     pub settings: AiSettings,
     pub system: String,
     pub messages: Vec<ChatMessage>,
 }
 
 /// A running request: read its events, or cancel it.
-pub struct Chat {
+pub(crate) struct Chat {
     pub events: Receiver<Event>,
     cancel: Arc<AtomicBool>,
 }
 
 impl Chat {
-    pub fn cancel(&self) {
+    pub(crate) fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
-    pub fn cancelled(&self) -> bool {
+    pub(crate) fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
 
     /// The switch [`Chat::cancel`] throws, to watch it in a test.
     #[cfg(test)]
-    pub fn stop_switch(&self) -> Arc<AtomicBool> {
+    pub(crate) fn stop_switch(&self) -> Arc<AtomicBool> {
         self.cancel.clone()
     }
 
     /// A chat fed by hand, for tests.
     #[cfg(test)]
-    pub fn from_events(events: Receiver<Event>) -> Chat {
+    pub(crate) fn from_events(events: Receiver<Event>) -> Chat {
         Chat {
             events,
             cancel: Arc::default(),
@@ -277,7 +278,7 @@ impl Chat {
 
 /// Start `request` on a worker thread. `repaint` is called whenever
 /// something arrives, so the interface redraws.
-pub fn start(request: Request, repaint: impl Fn() + Send + 'static) -> Chat {
+pub(crate) fn start(request: Request, repaint: impl Fn() + Send + 'static) -> Chat {
     let (tx, rx) = channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
@@ -577,14 +578,14 @@ fn http_error(status: u16, body: &str) -> String {
 // ---- model lists (also used by Settings → Test) ----
 
 /// Names of the models an Ollama server has.
-pub fn ollama_models(url: &str) -> Result<Vec<String>, String> {
+pub(crate) fn ollama_models(url: &str) -> Result<Vec<String>, String> {
     let url = format!("{}/api/tags", url.trim().trim_end_matches('/'));
     let text = get(&url, &[])?;
     parse_ollama_models(&text)
 }
 
 /// Names of the models Claude offers this key.
-pub fn claude_models() -> Result<Vec<String>, String> {
+pub(crate) fn claude_models() -> Result<Vec<String>, String> {
     let key = key::get().ok_or("No Claude API key is saved.")?;
     let text = get(
         &format!("{CLAUDE_URL}/v1/models?limit=100"),

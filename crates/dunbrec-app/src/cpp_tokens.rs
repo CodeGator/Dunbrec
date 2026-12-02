@@ -222,7 +222,7 @@ fn quoted_end(b: &[u8], from: usize) -> usize {
 ///
 /// `in_comment` says whether the line starts inside a `/* ... */` comment, and
 /// is left saying whether the next one does.
-pub fn tokenize(line: &str, in_comment: &mut bool) -> Vec<(Range<usize>, Kind)> {
+pub(crate) fn tokenize(line: &str, in_comment: &mut bool) -> Vec<(Range<usize>, Kind)> {
     let b = line.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;

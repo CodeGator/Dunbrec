@@ -21,7 +21,7 @@ use dunbrec_sim::{
     TransientOptions,
 };
 
-pub enum Command {
+pub(crate) enum Command {
     Pause,
     Resume,
     /// Simulated seconds per real second.
@@ -46,7 +46,7 @@ pub enum Command {
     },
 }
 
-pub enum Event {
+pub(crate) enum Event {
     Samples(Vec<Sample>),
     /// Bytes sent on microcontroller serial ports.
     Serial(Vec<SerialByte>),
@@ -75,7 +75,7 @@ pub enum Event {
 /// Debugger settings a simulation starts with. Applied before the first
 /// step, so a breakpoint on the very first instruction is not missed.
 #[derive(Debug, Clone, Default)]
-pub struct DebugSetup {
+pub(crate) struct DebugSetup {
     /// Breakpoints (word addresses) per microcontroller index.
     pub breakpoints: Vec<(McuIndex, Vec<usize>)>,
     /// Start paused, at time zero, so the first instruction can be stepped.
@@ -103,7 +103,7 @@ const STEPS_PER_SLICE: usize = 400;
 /// off; this bounds how long that can hold up the worker.
 const STEP_LIMIT: usize = 2_000_000;
 
-pub struct LiveSim {
+pub(crate) struct LiveSim {
     commands: Sender<Command>,
     events: Receiver<Event>,
     /// Tells the worker to stop, also in the middle of a long task.
@@ -125,7 +125,7 @@ impl LiveSim {
     /// reported at once), then start the worker. No file is read for a
     /// microcontroller.
     #[cfg(test)]
-    pub fn start(
+    pub(crate) fn start(
         netlist: Netlist,
         models: ModelLibrary,
         max_step: f64,
@@ -143,7 +143,7 @@ impl LiveSim {
 
     /// [`start`](Self::start) with the files microcontrollers run read
     /// through `files`, and debugger settings applied before the first step.
-    pub fn start_debug(
+    pub(crate) fn start_debug(
         netlist: Netlist,
         models: ModelLibrary,
         max_step: f64,
@@ -180,7 +180,7 @@ impl LiveSim {
         })
     }
 
-    pub fn send(&mut self, command: Command) {
+    pub(crate) fn send(&mut self, command: Command) {
         match command {
             Command::Pause | Command::Step { .. } => self.paused = true,
             Command::Resume => self.paused = false,
@@ -193,7 +193,7 @@ impl LiveSim {
 
     /// What has happened since the last call. A worker that has gone without
     /// saying why is reported as an error, once.
-    pub fn poll(&self) -> Vec<Event> {
+    pub(crate) fn poll(&self) -> Vec<Event> {
         let mut all = Vec::new();
         loop {
             match self.events.try_recv() {

@@ -25,8 +25,8 @@ use serde_json::Value;
 use super::{ChatMessage, Delta, Event, Request, Role, SILENCE, TICK};
 
 /// The model names offered in Settings.
-pub const MODELS: [&str; 3] = ["sonnet", "opus", "haiku"];
-pub const DEFAULT_MODEL: &str = MODELS[0];
+pub(crate) const MODELS: [&str; 3] = ["sonnet", "opus", "haiku"];
+pub(crate) const DEFAULT_MODEL: &str = MODELS[0];
 
 const NOT_FOUND: &str = "Claude Code was not found on this computer. Install it, sign in, \
                          then press Test connection in Settings.";
@@ -39,7 +39,7 @@ const STATUS_LIMIT: Duration = Duration::from_secs(30);
 /// Zero-width space.
 const BREAK: char = '\u{200b}';
 /// Claude Code's program, if it is installed.
-pub fn find() -> Option<PathBuf> {
+pub(crate) fn find() -> Option<PathBuf> {
     let mut folders = process::search_folders();
     // Where its installers put it, in case the search path lacks it.
     if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
@@ -120,7 +120,7 @@ static SESSIONS: Sessions = Sessions {
 
 /// Stop Claude Code and remove what it was given, before Dunbrec ends: waits a
 /// moment for that to be done.
-pub fn close() {
+pub(crate) fn close() {
     SESSIONS.close(Duration::from_secs(5));
 }
 
@@ -131,7 +131,7 @@ const LEFT_BEHIND: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Remove the working folders that earlier runs left in the temporary folder
 /// (a crash, a computer switched off), which hold what was asked.
-pub fn tidy() {
+pub(crate) fn tidy() {
     remove_left_behind(&std::env::temp_dir(), SystemTime::now());
 }
 
@@ -394,7 +394,7 @@ fn describe_sign_in(text: &str) -> Result<String, String> {
 }
 
 /// Whether Claude Code is installed and signed in. Takes a moment.
-pub fn status() -> Result<String, String> {
+pub(crate) fn status() -> Result<String, String> {
     let program = find().ok_or(NOT_FOUND)?;
     let folder = WorkFolder::new()?;
     let mut asking = command(&program, &folder.0);

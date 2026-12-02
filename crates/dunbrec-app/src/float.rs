@@ -9,18 +9,18 @@
 use egui::{Align, Context, Id, Layout, Pos2, Ui, ViewportBuilder, ViewportId};
 
 /// The instruments that can be popped out, by window title.
-pub const OSCILLOSCOPE: &str = "Oscilloscope";
-pub const MULTIMETER: &str = "Multimeter";
-pub const LOGIC_ANALYSER: &str = "Logic analyser";
-pub const BODE_PLOTTER: &str = "Bode plotter";
-pub const DC_TRANSFER: &str = "DC transfer";
-pub const CURVE_TRACER: &str = "Curve tracer";
-pub const FUNCTION_GENERATOR: &str = "Function generator";
-pub const MCU_DEBUGGER: &str = "MCU debugger";
-pub const SERIAL_MONITOR: &str = "Serial monitor";
+pub(crate) const OSCILLOSCOPE: &str = "Oscilloscope";
+pub(crate) const MULTIMETER: &str = "Multimeter";
+pub(crate) const LOGIC_ANALYSER: &str = "Logic analyser";
+pub(crate) const BODE_PLOTTER: &str = "Bode plotter";
+pub(crate) const DC_TRANSFER: &str = "DC transfer";
+pub(crate) const CURVE_TRACER: &str = "Curve tracer";
+pub(crate) const FUNCTION_GENERATOR: &str = "Function generator";
+pub(crate) const MCU_DEBUGGER: &str = "MCU debugger";
+pub(crate) const SERIAL_MONITOR: &str = "Serial monitor";
 
 /// Every instrument above.
-pub const ALL: [&str; 9] = [
+pub(crate) const ALL: [&str; 9] = [
     OSCILLOSCOPE,
     MULTIMETER,
     LOGIC_ANALYSER,
@@ -33,7 +33,7 @@ pub const ALL: [&str; 9] = [
 ];
 
 /// How an instrument's window starts out.
-pub struct Spec {
+pub(crate) struct Spec {
     pub title: &'static str,
     pub size: [f32; 2],
     pub resizable: bool,
@@ -46,19 +46,19 @@ fn popped_key(title: &str) -> Id {
 }
 
 /// Whether the instrument called `title` is in a window of its own.
-pub fn is_popped(ctx: &Context, title: &str) -> bool {
+pub(crate) fn is_popped(ctx: &Context, title: &str) -> bool {
     ctx.data_mut(|d| d.get_persisted::<bool>(popped_key(title)))
         .unwrap_or(false)
 }
 
 /// Whether any instrument is in a window of its own.
-pub fn any_popped(ctx: &Context) -> bool {
+pub(crate) fn any_popped(ctx: &Context) -> bool {
     ALL.iter().any(|title| is_popped(ctx, title))
 }
 
 /// Bring every popped-out instrument back inside the main window: the way
 /// out if one ever misbehaves as a window of its own.
-pub fn dock_all(ctx: &Context) {
+pub(crate) fn dock_all(ctx: &Context) {
     for title in ALL {
         if is_popped(ctx, title) {
             ctx.data_mut(|d| d.insert_persisted(popped_key(title), false));
@@ -68,7 +68,7 @@ pub fn dock_all(ctx: &Context) {
 
 /// Draw the instrument while `open` is true. Closing the window, either
 /// kind, sets `open` to false.
-pub fn window(ctx: &Context, spec: Spec, open: &mut bool, body: impl FnOnce(&mut Ui)) {
+pub(crate) fn window(ctx: &Context, spec: Spec, open: &mut bool, body: impl FnOnce(&mut Ui)) {
     // A backend that cannot make real windows keeps everything inside.
     let can_pop = !ctx.embed_viewports();
     let mut popped = can_pop && is_popped(ctx, spec.title);

@@ -35,12 +35,12 @@ use serde::{Deserialize, Serialize};
 use crate::fence;
 
 /// Extension of a project file.
-pub const EXTENSION: &str = "dbrproj";
+pub(crate) const EXTENSION: &str = "dbrproj";
 
 /// What an entry of the project is, for the icon and for what a
 /// double-click does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryKind {
+pub(crate) enum EntryKind {
     Folder,
     /// A `.dbr` schematic.
     Schematic,
@@ -54,7 +54,7 @@ pub enum EntryKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Entry {
+pub(crate) struct Entry {
     pub name: String,
     pub path: PathBuf,
     pub kind: EntryKind,
@@ -65,7 +65,7 @@ pub struct Entry {
 }
 
 /// What an entry named `name` is, going by its extension.
-pub fn kind_of(name: &str) -> EntryKind {
+pub(crate) fn kind_of(name: &str) -> EntryKind {
     if let Some(language) = source_language_of(name) {
         return EntryKind::Source(language);
     }
@@ -82,7 +82,7 @@ pub fn kind_of(name: &str) -> EntryKind {
 }
 
 /// Every schematic under `entries`, depth first.
-pub fn schematics(entries: &[Entry]) -> Vec<PathBuf> {
+pub(crate) fn schematics(entries: &[Entry]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for e in entries {
         match e.kind {
@@ -97,7 +97,7 @@ pub fn schematics(entries: &[Entry]) -> Vec<PathBuf> {
 /// Why something could not be done with a project or its files. Each message
 /// is what the user is shown.
 #[derive(Debug, thiserror::Error)]
-pub enum ProjectError {
+pub(crate) enum ProjectError {
     #[error("cannot read {}: {source}", path.display())]
     Read { path: PathBuf, source: io::Error },
     #[error("cannot write {}: {source}", path.display())]
@@ -191,7 +191,7 @@ type Circuits = BTreeMap<PathBuf, (Stamp, Option<Schematic>)>;
 
 /// An open project: its file, and the tree of what it lists.
 #[derive(Debug, Clone)]
-pub struct Project {
+pub(crate) struct Project {
     /// The project file.
     pub file: PathBuf,
     /// The folder the project file is in; listed paths are relative to it.
@@ -259,7 +259,7 @@ impl Project {
     }
 
     /// Read a project file.
-    pub fn open(file: &Path) -> Result<Self, ProjectError> {
+    pub(crate) fn open(file: &Path) -> Result<Self, ProjectError> {
         let text = read_text(file, MOST_SOURCE).map_err(|source| ProjectError::Read {
             path: file.to_path_buf(),
             source,
@@ -304,7 +304,7 @@ impl Project {
     /// Make a new project: write the project file `file` (the extension is
     /// added if missing) and a first, empty circuit beside it, `Circuit 1` or
     /// the next name nothing there has. Returns the project and the circuit.
-    pub fn create(file: &Path) -> Result<(Self, PathBuf), ProjectError> {
+    pub(crate) fn create(file: &Path) -> Result<(Self, PathBuf), ProjectError> {
         let file = Self::new_file_path(file)?;
         let dir = file.parent().unwrap_or(Path::new("")).to_path_buf();
         let circuit = free_circuit_in(&dir);
@@ -323,7 +323,7 @@ impl Project {
     /// Make a new project around a circuit file that exists already: the
     /// project file `file` is written and lists `circuit` where it is. The
     /// circuit file is not moved or copied, and no new circuit is made.
-    pub fn create_for(file: &Path, circuit: &Path) -> Result<Self, ProjectError> {
+    pub(crate) fn create_for(file: &Path, circuit: &Path) -> Result<Self, ProjectError> {
         if !circuit.is_file() {
             return Err(ProjectError::Missing(circuit.to_path_buf()));
         }
@@ -341,7 +341,7 @@ impl Project {
     }
 
     /// Write the project file.
-    pub fn save(&self) -> Result<(), ProjectError> {
+    pub(crate) fn save(&self) -> Result<(), ProjectError> {
         let mut data = self.data.clone();
         data.version = FORMAT_VERSION;
         let text = serde_json::to_string_pretty(&data).map_err(ProjectError::Serialise)?;
@@ -349,7 +349,7 @@ impl Project {
     }
 
     /// The project's name: its file's name without the extension.
-    pub fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         self.file.file_stem().map_or_else(
             || self.file.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
@@ -366,7 +366,7 @@ impl Project {
     }
 
     /// Every listed file that is used, as a path.
-    pub fn files(&self) -> Vec<PathBuf> {
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
         self.data
             .files
             .iter()
@@ -394,17 +394,17 @@ impl Project {
     }
 
     /// The listed `.dbr` schematics.
-    pub fn schematics(&self) -> Vec<PathBuf> {
+    pub(crate) fn schematics(&self) -> Vec<PathBuf> {
         schematics(&self.entries)
     }
 
     /// True if the project lists `path`.
-    pub fn contains(&self, path: &Path) -> bool {
+    pub(crate) fn contains(&self, path: &Path) -> bool {
         self.files().iter().any(|f| path_eq(f, path))
     }
 
     /// List the files (those not listed yet). Returns how many were new.
-    pub fn add_files(&mut self, paths: &[PathBuf]) -> Result<usize, ProjectError> {
+    pub(crate) fn add_files(&mut self, paths: &[PathBuf]) -> Result<usize, ProjectError> {
         let mut added = 0;
         if let Some(path) = paths.iter().find(|p| !self.allows_file(&self.listed(p))) {
             return Err(ProjectError::NotAllowed(path.clone()));
@@ -430,7 +430,7 @@ impl Project {
 
     /// List `paths` and look at the disk again, once: for after files have
     /// been written, when what is listed already may have changed too.
-    pub fn list(&mut self, paths: &[PathBuf]) -> Result<(), ProjectError> {
+    pub(crate) fn list(&mut self, paths: &[PathBuf]) -> Result<(), ProjectError> {
         if self.add_files(paths)? == 0 {
             self.refresh();
         }
@@ -438,14 +438,14 @@ impl Project {
     }
 
     /// List one file. Returns true if it was new.
-    pub fn add_file(&mut self, path: &Path) -> Result<bool, ProjectError> {
+    pub(crate) fn add_file(&mut self, path: &Path) -> Result<bool, ProjectError> {
         Ok(self.add_files(&[path.to_path_buf()])? > 0)
     }
 
     /// Show a folder, even while nothing in it is listed. Nothing makes such
     /// folders any more, but older projects have them.
     #[cfg(test)]
-    pub fn add_folder(&mut self, path: &Path) -> Result<(), ProjectError> {
+    pub(crate) fn add_folder(&mut self, path: &Path) -> Result<(), ProjectError> {
         let listed = self.listed(path);
         if !self.data.folders.contains(&listed) {
             self.data.folders.push(listed);
@@ -458,12 +458,12 @@ impl Project {
     /// Take `path` out of the project: the file, or the folder with
     /// everything listed under it. The disk is not touched. Returns how many
     /// listed files went.
-    pub fn remove(&mut self, path: &Path) -> Result<usize, ProjectError> {
+    pub(crate) fn remove(&mut self, path: &Path) -> Result<usize, ProjectError> {
         self.remove_all(&[path])
     }
 
     /// [`remove`](Self::remove) for several, writing the project once.
-    pub fn remove_all(&mut self, paths: &[&Path]) -> Result<usize, ProjectError> {
+    pub(crate) fn remove_all(&mut self, paths: &[&Path]) -> Result<usize, ProjectError> {
         let before = self.data.files.len();
         let root = self.root.clone();
         let gone = |listed: &String| paths.iter().any(|p| under(&root.join(listed), p));
@@ -477,7 +477,7 @@ impl Project {
 
     /// Follow a file or folder that was renamed or moved on the disk: what
     /// the project listed at or under `from` is now under `to`.
-    pub fn moved(&mut self, from: &Path, to: &Path) -> Result<(), ProjectError> {
+    pub(crate) fn moved(&mut self, from: &Path, to: &Path) -> Result<(), ProjectError> {
         let (from, to) = (normalize(from), normalize(to));
         let root = self.root.clone();
         let remap = |listed: &mut String| {
@@ -498,7 +498,7 @@ impl Project {
     }
 
     /// Rebuild the tree from the list (and look again at what is on disk).
-    pub fn refresh(&mut self) {
+    pub(crate) fn refresh(&mut self) {
         let mut entries = Vec::new();
         let (folders, bad_folders): (Vec<_>, Vec<_>) = self
             .data
@@ -569,7 +569,7 @@ impl Project {
     }
 
     /// True if the project was given `path` as a folder to show, even empty.
-    pub fn lists_folder(&self, path: &Path) -> bool {
+    pub(crate) fn lists_folder(&self, path: &Path) -> bool {
         self.data
             .folders
             .iter()
@@ -578,7 +578,7 @@ impl Project {
 
     /// Read the project file again (it was edited by hand or by another
     /// program).
-    pub fn reload(&mut self) -> Result<(), ProjectError> {
+    pub(crate) fn reload(&mut self) -> Result<(), ProjectError> {
         *self = Self::open(&self.file)?;
         Ok(())
     }
@@ -646,7 +646,7 @@ fn free_circuit_in(dir: &Path) -> PathBuf {
 
 /// `path` with `.` and `..` resolved by reading it, without touching the
 /// disk.
-pub fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {
@@ -676,7 +676,7 @@ fn same_component(a: Component, b: Component) -> bool {
 /// What is left of `path` below `base`, if `path` is `base` or inside it.
 /// Like `Path::strip_prefix`, but ignoring case where the file system does,
 /// and reading `.` and `..` first.
-pub fn strip_prefix_ci(path: &Path, base: &Path) -> Option<PathBuf> {
+pub(crate) fn strip_prefix_ci(path: &Path, base: &Path) -> Option<PathBuf> {
     let (path, base) = (normalize(path), normalize(base));
     let (p, b): (Vec<_>, Vec<_>) = (path.components().collect(), base.components().collect());
     if b.len() > p.len() || !p.iter().zip(&b).all(|(x, y)| same_component(*x, *y)) {
@@ -686,12 +686,12 @@ pub fn strip_prefix_ci(path: &Path, base: &Path) -> Option<PathBuf> {
 }
 
 /// True if `path` is `base` or inside it (see [`strip_prefix_ci`]).
-pub fn starts_with_ci(path: &Path, base: &Path) -> bool {
+pub(crate) fn starts_with_ci(path: &Path, base: &Path) -> bool {
     strip_prefix_ci(path, base).is_some()
 }
 
 /// True if the two paths are the same place (see [`strip_prefix_ci`]).
-pub fn path_eq(a: &Path, b: &Path) -> bool {
+pub(crate) fn path_eq(a: &Path, b: &Path) -> bool {
     strip_prefix_ci(a, b).is_some_and(|rest| rest.as_os_str().is_empty())
         && strip_prefix_ci(b, a).is_some()
 }
@@ -699,7 +699,7 @@ pub fn path_eq(a: &Path, b: &Path) -> bool {
 /// The path of `target` relative to the folder `from`, with `/` separators
 /// (`../main.asm`, `fw/blink.ino`). If the two share no root (another
 /// drive), the full path of `target`.
-pub fn relative_to(from: &Path, target: &Path) -> String {
+pub(crate) fn relative_to(from: &Path, target: &Path) -> String {
     let (from, target) = (normalize(from), normalize(target));
     let (a, b): (Vec<_>, Vec<_>) = (from.components().collect(), target.components().collect());
     let common = a
@@ -726,7 +726,7 @@ fn slashes(path: &Path) -> String {
 
 /// A name for a file or folder: no separators or characters Windows rejects,
 /// no trailing dot or space, not a reserved name.
-pub fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     let name = name.trim();
     if name.is_empty() || name == "." || name == ".." || name.len() > 120 {
         return false;
@@ -765,7 +765,7 @@ fn reserved(stem: &str) -> bool {
 
 /// A source file a circuit's microcontrollers run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Use {
+pub(crate) struct Use {
     /// The name the circuit knows it by: its path from the circuit's folder.
     pub name: String,
     /// Where it is.
@@ -776,7 +776,7 @@ pub struct Use {
 
 /// A microcontroller and what it is set to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Chip {
+pub(crate) struct Chip {
     pub id: ComponentId,
     pub designator: String,
     pub firmware: String,
@@ -784,7 +784,7 @@ pub struct Chip {
 
 /// The microcontrollers of a circuit file and the source files they run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CircuitCode {
+pub(crate) struct CircuitCode {
     /// The circuit file.
     pub circuit: PathBuf,
     /// In the order of their names.
@@ -794,7 +794,7 @@ pub struct CircuitCode {
 
 impl CircuitCode {
     /// The circuit's name, as the Project panel and its tab show it.
-    pub fn name(&self) -> String {
+    pub(crate) fn name(&self) -> String {
         self.circuit.file_stem().map_or_else(
             || self.circuit.display().to_string(),
             |n| n.to_string_lossy().into_owned(),
@@ -802,7 +802,7 @@ impl CircuitCode {
     }
 
     /// How the circuit uses the file at `path`, if it does.
-    pub fn use_of(&self, path: &Path) -> Option<&Use> {
+    pub(crate) fn use_of(&self, path: &Path) -> Option<&Use> {
         self.uses.iter().find(|u| path_eq(&u.path, path))
     }
 }
@@ -810,7 +810,7 @@ impl CircuitCode {
 /// What the circuit `s`, whose file is `circuit`, runs, for the project in
 /// `root`: a source file outside it is not one of the circuit's. The chips'
 /// firmware settings are the one link between a circuit and a source file.
-pub fn code_of(s: &Schematic, circuit: &Path, root: &Path) -> CircuitCode {
+pub(crate) fn code_of(s: &Schematic, circuit: &Path, root: &Path) -> CircuitCode {
     let dir = circuit.parent().unwrap_or(Path::new(""));
     let chips: Vec<Chip> = s
         .components
@@ -847,7 +847,7 @@ pub fn code_of(s: &Schematic, circuit: &Path, root: &Path) -> CircuitCode {
 /// Give `s`, a circuit in the folder `dir`, a copy of its own of each source
 /// file in `names`: the file is copied beside it under a free name, and the
 /// chips that ran the old one run the copy. Returns the new files.
-pub fn copy_sources(
+pub(crate) fn copy_sources(
     s: &mut Schematic,
     root: &Path,
     dir: &Path,
@@ -878,7 +878,7 @@ pub fn copy_sources(
 /// Take the source file `gone`, or every one in the folder `gone`, away from
 /// `s`, a circuit in the folder `dir`: the chips that ran one are left with no
 /// program. Returns how many chips that was.
-pub fn forget_sources(s: &mut Schematic, dir: &Path, gone: &Path) -> usize {
+pub(crate) fn forget_sources(s: &mut Schematic, dir: &Path, gone: &Path) -> usize {
     let gone = normalize(gone);
     let lost =
         |name: &str| is_file_source(name) && starts_with_ci(&normalize(&dir.join(name)), &gone);
@@ -895,7 +895,7 @@ pub fn forget_sources(s: &mut Schematic, dir: &Path, gone: &Path) -> usize {
 
 /// What goes along when circuits leave the project or the disk.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Removal {
+pub(crate) struct Removal {
     /// Source files that only those circuits use, which go with them.
     pub extra: Vec<PathBuf>,
     /// Source files of theirs that stay, each with the names of the other
@@ -906,7 +906,7 @@ pub struct Removal {
 /// What goes with the circuits in `going` (a circuit file, or a folder holding
 /// some), given what every circuit runs. Files inside `going` go anyway, and
 /// are in neither list.
-pub fn removal(code: &[CircuitCode], going: &Path) -> Removal {
+pub(crate) fn removal(code: &[CircuitCode], going: &Path) -> Removal {
     let going = normalize(going);
     let leaves = |path: &Path| starts_with_ci(path, &going);
     let mut out = Removal::default();
@@ -939,13 +939,13 @@ pub fn removal(code: &[CircuitCode], going: &Path) -> Removal {
 
 /// What a new source file starts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NewSource {
+pub(crate) enum NewSource {
     Assembly,
     Sketch,
 }
 
 impl NewSource {
-    pub fn extension(self) -> &'static str {
+    pub(crate) fn extension(self) -> &'static str {
         match self {
             NewSource::Assembly => "asm",
             NewSource::Sketch => "ino",
@@ -954,7 +954,7 @@ impl NewSource {
 
     /// The starting text: the blink program for the first assembly file,
     /// an empty one after that, and the blink sketch for a sketch.
-    pub fn starter(self, name: &str, first: bool) -> String {
+    pub(crate) fn starter(self, name: &str, first: bool) -> String {
         match self {
             NewSource::Assembly if first => crate::code_ui::STARTER.to_string(),
             NewSource::Assembly => format!("; {name}\n"),
@@ -964,7 +964,7 @@ impl NewSource {
 }
 
 /// `name` with `ext` appended unless it already ends with it.
-pub fn with_extension(name: &str, ext: &str) -> String {
+pub(crate) fn with_extension(name: &str, ext: &str) -> String {
     let name = name.trim();
     if name.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
         name.to_string()
@@ -993,7 +993,7 @@ fn write_file(path: &Path, contents: impl AsRef<[u8]>) -> Result<(), ProjectErro
 /// missing), in the same folder. Only the project's own file changes: the
 /// circuit files it lists, and their folder, are left alone. Returns the new
 /// path.
-pub fn rename_file(file: &Path, name: &str) -> Result<PathBuf, ProjectError> {
+pub(crate) fn rename_file(file: &Path, name: &str) -> Result<PathBuf, ProjectError> {
     let name = with_extension(name, EXTENSION);
     if !valid_name(&name) {
         return Err(ProjectError::BadName(name));
@@ -1021,7 +1021,7 @@ pub fn rename_file(file: &Path, name: &str) -> Result<PathBuf, ProjectError> {
 }
 
 /// Create an empty schematic `name` (`.dbr` added) in `dir`.
-pub fn new_schematic(dir: &Path, name: &str) -> Result<PathBuf, ProjectError> {
+pub(crate) fn new_schematic(dir: &Path, name: &str) -> Result<PathBuf, ProjectError> {
     if !valid_name(name) {
         return Err(ProjectError::BadName(name.trim().to_string()));
     }
@@ -1033,7 +1033,7 @@ pub fn new_schematic(dir: &Path, name: &str) -> Result<PathBuf, ProjectError> {
 
 /// Create a source file `name` (its extension added unless it has one that
 /// says it is a source) in `dir`.
-pub fn new_source(
+pub(crate) fn new_source(
     root: &Path,
     dir: &Path,
     name: &str,
@@ -1058,7 +1058,7 @@ pub fn new_source(
 /// Write `text` to a new source file in `dir` called `base.extension`, or
 /// `base2.extension` and so on: never over a file that exists, nor under a
 /// name that is `taken`. Returns the file's name.
-pub fn new_source_copy(
+pub(crate) fn new_source_copy(
     root: &Path,
     dir: &Path,
     base: &str,
@@ -1109,7 +1109,7 @@ fn has_source(dir: &Path) -> bool {
 // ---------------------------------------------- sources and schematics ---
 
 /// Make the folder `path` and any above it that are missing.
-pub fn make_folders(path: &Path) -> Result<(), ProjectError> {
+pub(crate) fn make_folders(path: &Path) -> Result<(), ProjectError> {
     std::fs::create_dir_all(path).map_err(|source| ProjectError::CreateFolder {
         path: path.to_path_buf(),
         source,
@@ -1118,7 +1118,7 @@ pub fn make_folders(path: &Path) -> Result<(), ProjectError> {
 
 /// True if the source called `name` is a file (named like one) rather than
 /// text kept inside the schematic.
-pub fn is_file_source(name: &str) -> bool {
+pub(crate) fn is_file_source(name: &str) -> bool {
     source_language_of(name).is_some()
 }
 
@@ -1131,7 +1131,7 @@ fn firmware_refs(s: &mut Schematic) -> impl Iterator<Item = &mut String> {
 }
 
 /// The names of the source files the microcontrollers of `s` refer to.
-pub fn referenced_files(s: &Schematic) -> BTreeSet<String> {
+pub(crate) fn referenced_files(s: &Schematic) -> BTreeSet<String> {
     s.components
         .iter()
         .filter_map(|c| match &c.kind {
@@ -1155,7 +1155,7 @@ fn read_source(root: &Path, dir: &Path, name: &str) -> Result<SourceFile, Projec
 
 /// Open the source files `s` refers to: read each one from beside the
 /// schematic (`dir`) into `s.sources`. Returns what could not be read.
-pub fn hydrate(s: &mut Schematic, root: &Path, dir: &Path) -> Vec<String> {
+pub(crate) fn hydrate(s: &mut Schematic, root: &Path, dir: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     for name in referenced_files(s) {
         if s.sources.contains_key(&name) {
@@ -1173,7 +1173,12 @@ pub fn hydrate(s: &mut Schematic, root: &Path, dir: &Path) -> Vec<String> {
 
 /// Open the source file `name` (relative to `dir`) in `s`, if it is not
 /// open already.
-pub fn attach(s: &mut Schematic, root: &Path, dir: &Path, name: &str) -> Result<(), ProjectError> {
+pub(crate) fn attach(
+    s: &mut Schematic,
+    root: &Path,
+    dir: &Path,
+    name: &str,
+) -> Result<(), ProjectError> {
     if s.sources.contains_key(name) {
         return Ok(());
     }
@@ -1184,7 +1189,7 @@ pub fn attach(s: &mut Schematic, root: &Path, dir: &Path, name: &str) -> Result<
 
 /// The schematic as the `.dbr` file keeps it: without the texts of the
 /// source files, which have files of their own.
-pub fn for_saving(s: &Schematic) -> Schematic {
+pub(crate) fn for_saving(s: &Schematic) -> Schematic {
     let mut out = s.clone();
     out.sources.retain(|name, _| !is_file_source(name));
     out
@@ -1193,7 +1198,11 @@ pub fn for_saving(s: &Schematic) -> Schematic {
 /// Write the open source files to their files beside the schematic (`dir`),
 /// leaving alone those that already hold the same text. Returns the names
 /// written. If any of them is outside the project in `root`, none is written.
-pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<String>, ProjectError> {
+pub(crate) fn write_sources(
+    s: &Schematic,
+    root: &Path,
+    dir: &Path,
+) -> Result<Vec<String>, ProjectError> {
     let mut files = Vec::new();
     for (name, file) in &s.sources {
         if is_file_source(name) {
@@ -1219,7 +1228,7 @@ pub fn write_sources(s: &Schematic, root: &Path, dir: &Path) -> Result<Vec<Strin
 /// same unless the schematic's own folder was renamed); `from` and `to` are
 /// the file or folder before and after. References and open sources that
 /// named something under `from` are rewritten. Returns how many changed.
-pub fn rewrite_refs(
+pub(crate) fn rewrite_refs(
     s: &mut Schematic,
     dbr_dir_old: &Path,
     dbr_dir_new: &Path,
@@ -1266,7 +1275,7 @@ pub fn rewrite_refs(
 
 /// What renaming a file or folder did to the project's schematics.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Renamed {
+pub(crate) struct Renamed {
     /// Schematic files rewritten on disk to follow the rename.
     pub rewritten: Vec<PathBuf>,
     /// Schematic files that are there but could not be read, and so may still
@@ -1279,7 +1288,7 @@ pub struct Renamed {
 /// the project that referred to it, or to something in it, refer to the new
 /// place. `open` is the schematic open in the app, which is left alone: the
 /// caller updates it in memory with [`rewrite_refs`].
-pub fn rename(
+pub(crate) fn rename(
     project: &mut Project,
     from: &Path,
     to: &Path,
@@ -1332,7 +1341,7 @@ pub fn rename(
 /// Delete a file, or a folder with everything in it (if it is still there),
 /// by moving it to the Recycle Bin, and take it out of the project. The
 /// circuits that used it are the caller's to change (see [`forget_sources`]).
-pub fn delete(project: &mut Project, path: &Path) -> Result<(), ProjectError> {
+pub(crate) fn delete(project: &mut Project, path: &Path) -> Result<(), ProjectError> {
     if !fence::inside(&project.root, path) {
         return Err(ProjectError::WillNotDelete(path.to_path_buf()));
     }
@@ -1372,7 +1381,7 @@ fn discard(path: &Path) -> Result<(), ProjectError> {
 /// added if a different file has that name already), the microcontrollers
 /// are pointed at it, and the embedded text is dropped. Returns
 /// `(old name, file name)` pairs.
-pub fn extract_embedded(
+pub(crate) fn extract_embedded(
     s: &mut Schematic,
     root: &Path,
     dir: &Path,
@@ -1422,7 +1431,7 @@ pub fn extract_embedded(
 }
 
 /// How many sources `s` keeps inside itself (older style).
-pub fn embedded_count(s: &Schematic) -> usize {
+pub(crate) fn embedded_count(s: &Schematic) -> usize {
     s.sources.keys().filter(|n| !is_file_source(n)).count()
 }
 

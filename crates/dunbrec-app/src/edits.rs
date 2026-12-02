@@ -26,13 +26,13 @@ use crate::document::Document;
 use crate::part_edits::{self, NewPart};
 
 /// Fence tag of a block that changes part values.
-pub const SET_TAG: &str = "dunbrec-set";
+pub(crate) const SET_TAG: &str = "dunbrec-set";
 /// Fence tag of a block that replaces a firmware file (the file name follows).
-pub const FILE_TAG: &str = "dunbrec-file";
+pub(crate) const FILE_TAG: &str = "dunbrec-file";
 
 /// One suggested change.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Edit {
+pub(crate) enum Edit {
     Set(Vec<SetLine>),
     File {
         name: String,
@@ -46,7 +46,7 @@ pub enum Edit {
 
 /// `R2 = 1k`, or `RV1.wiper = 0.5`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SetLine {
+pub(crate) struct SetLine {
     pub part: String,
     pub wiper: bool,
     pub value: String,
@@ -54,7 +54,7 @@ pub struct SetLine {
 
 /// Read the lines of a `dunbrec-set` block. Blank lines and `#` or `//`
 /// comments are skipped.
-pub fn parse_set(body: &str) -> Result<Vec<SetLine>, String> {
+pub(crate) fn parse_set(body: &str) -> Result<Vec<SetLine>, String> {
     let mut lines = Vec::new();
     for raw in body.lines() {
         let line = raw.trim();
@@ -86,7 +86,7 @@ pub fn parse_set(body: &str) -> Result<Vec<SetLine>, String> {
 
 /// A value change that has been checked against the schematic.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Planned {
+pub(crate) struct Planned {
     pub id: ComponentId,
     pub kind: K,
     /// "R2: 100 Ω → 1 kΩ".
@@ -102,7 +102,7 @@ fn change(name: &str, old: f64, new: f64, unit: &str) -> String {
 }
 
 /// A relay's coil voltage, one of those sold ("12" or "12V").
-pub fn coil_voltage(value: &str) -> Result<f64, String> {
+pub(crate) fn coil_voltage(value: &str) -> Result<f64, String> {
     let number = value.strip_suffix(['v', 'V']).unwrap_or(value);
     parse_eng(number)
         .ok()
@@ -111,7 +111,7 @@ pub fn coil_voltage(value: &str) -> Result<f64, String> {
 }
 
 /// Work out what `line` would do, or why it cannot be done.
-pub fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String> {
+pub(crate) fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String> {
     let component = s
         .components
         .iter()
@@ -252,7 +252,7 @@ pub fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String> {
 
 /// How a line of a diff relates to the old text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DiffKind {
+pub(crate) enum DiffKind {
     Same,
     Added,
     Removed,
@@ -279,7 +279,7 @@ fn shared_ends(a: &[&str], b: &[&str]) -> (usize, usize) {
 
 /// Line-by-line difference between two texts, or `None` if what is left
 /// after their shared first and last lines is too large to compare.
-pub fn diff(old: &str, new: &str) -> Option<Vec<(DiffKind, String)>> {
+pub(crate) fn diff(old: &str, new: &str) -> Option<Vec<(DiffKind, String)>> {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
     let (prefix, suffix) = shared_ends(&a, &b);
@@ -336,7 +336,7 @@ fn middle_diff(a: &[&str], b: &[&str]) -> Vec<(DiffKind, String)> {
 
 /// How much of a file a replacement changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ChangeSize {
+pub(crate) struct ChangeSize {
     /// Lines in the file now.
     pub old_lines: usize,
     /// Lines taken out; when `exact` is false, the most that could be.
@@ -350,13 +350,13 @@ pub struct ChangeSize {
 impl ChangeSize {
     /// A replacement that takes out more than half of a file of some size:
     /// the sign of an answer that left most of it out.
-    pub fn drops_most(&self) -> bool {
+    pub(crate) fn drops_most(&self) -> bool {
         self.old_lines >= 10 && self.removed * 2 > self.old_lines
     }
 }
 
 /// Count what replacing `old` by `new` takes out and puts in.
-pub fn change_size(old: &str, new: &str) -> ChangeSize {
+pub(crate) fn change_size(old: &str, new: &str) -> ChangeSize {
     let old_lines = old.lines().count();
     if let Some(lines) = diff(old, new) {
         let count = |kind| lines.iter().filter(|(k, _)| *k == kind).count();
@@ -380,7 +380,10 @@ pub fn change_size(old: &str, new: &str) -> ChangeSize {
 
 /// A diff cut down to the changes and `context` lines around them. `None`
 /// marks where unchanged lines were left out.
-pub fn hunks(lines: &[(DiffKind, String)], context: usize) -> Vec<Option<&(DiffKind, String)>> {
+pub(crate) fn hunks(
+    lines: &[(DiffKind, String)],
+    context: usize,
+) -> Vec<Option<&(DiffKind, String)>> {
     let mut show = vec![false; lines.len()];
     for (i, (kind, _)) in lines.iter().enumerate() {
         if *kind != DiffKind::Same {
@@ -405,12 +408,12 @@ pub fn hunks(lines: &[(DiffKind, String)], context: usize) -> Vec<Option<&(DiffK
 
 /// The text a file block replaces a file with: the block's body with
 /// exactly one final line break.
-pub fn file_text(body: &str) -> String {
+pub(crate) fn file_text(body: &str) -> String {
     format!("{}\n", body.trim_end_matches(['\n', '\r']))
 }
 
 /// Check that a file replacement names a firmware file that exists.
-pub fn check_file(s: &Schematic, name: &str) -> Result<(), String> {
+pub(crate) fn check_file(s: &Schematic, name: &str) -> Result<(), String> {
     if s.sources.contains_key(name) {
         return Ok(());
     }
@@ -427,7 +430,7 @@ pub fn check_file(s: &Schematic, name: &str) -> Result<(), String> {
 
 /// Make the change, as one undo step. Returns a sentence saying what
 /// happened. Nothing changes if any part of the edit cannot be made.
-pub fn apply(doc: &mut Document, edit: &Edit) -> Result<String, String> {
+pub(crate) fn apply(doc: &mut Document, edit: &Edit) -> Result<String, String> {
     match edit {
         Edit::Set(lines) => {
             let plans = lines

@@ -4,20 +4,20 @@
 use dunbrec_core::units::format_value;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-pub struct Series {
+pub(crate) struct Series {
     pub label: String,
     pub color: Color32,
     pub points: Vec<(f64, f64)>,
 }
 
-pub struct Axis {
+pub(crate) struct Axis {
     pub label: &'static str,
     pub unit: &'static str,
     pub log: bool,
 }
 
 /// Distinct colours for plot series.
-pub const SERIES_COLORS: [Color32; 6] = [
+pub(crate) const SERIES_COLORS: [Color32; 6] = [
     Color32::from_rgb(250, 210, 30),
     Color32::from_rgb(40, 200, 255),
     Color32::from_rgb(255, 90, 200),
@@ -27,7 +27,7 @@ pub const SERIES_COLORS: [Color32; 6] = [
 ];
 
 /// "Nice" tick positions covering `[lo, hi]` (1-2-5 steps).
-pub fn linear_ticks(lo: f64, hi: f64, target: usize) -> Vec<f64> {
+pub(crate) fn linear_ticks(lo: f64, hi: f64, target: usize) -> Vec<f64> {
     if hi.is_nan() || lo.is_nan() || hi <= lo {
         return vec![lo];
     }
@@ -46,7 +46,7 @@ pub fn linear_ticks(lo: f64, hi: f64, target: usize) -> Vec<f64> {
 }
 
 /// Decade ticks covering `[lo, hi]` (both > 0).
-pub fn log_ticks(lo: f64, hi: f64) -> Vec<f64> {
+pub(crate) fn log_ticks(lo: f64, hi: f64) -> Vec<f64> {
     let (a, b) = (lo.log10().ceil() as i32, hi.log10().floor() as i32);
     (a..=b).map(|e| 10f64.powi(e)).collect()
 }
@@ -76,7 +76,7 @@ fn range(series: &[Series], pick: impl Fn(&(f64, f64)) -> f64, log: bool) -> (f6
 }
 
 /// Draw the plot; returns the x value under the pointer, if any.
-pub fn plot(
+pub(crate) fn plot(
     ui: &mut Ui,
     height: f32,
     x_axis: &Axis,
@@ -259,7 +259,7 @@ pub fn plot(
 }
 
 /// Linear interpolation of `points` (sorted by x) at `x`.
-pub fn interpolate(points: &[(f64, f64)], x: f64) -> Option<f64> {
+pub(crate) fn interpolate(points: &[(f64, f64)], x: f64) -> Option<f64> {
     let i = points.partition_point(|p| p.0 < x);
     if i == 0 || i >= points.len() {
         return None;

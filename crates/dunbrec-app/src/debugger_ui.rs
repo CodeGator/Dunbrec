@@ -20,7 +20,7 @@ use crate::live::{Command, DebugSetup, LiveSim};
 
 /// What the window asks the app to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
+pub(crate) enum Action {
     None,
     /// Start (or restart) the simulation paused at time zero, so the first
     /// instruction can be stepped.
@@ -88,14 +88,14 @@ struct Stopped {
 
 /// What the debugger knows about a source file, by line.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct SourceMarks {
+pub(crate) struct SourceMarks {
     pub breakpoints: BTreeSet<usize>,
     /// The line the program counter is on, while the circuit is paused.
     pub pc_line: Option<usize>,
 }
 
 #[derive(Default)]
-pub struct Debugger {
+pub(crate) struct Debugger {
     pub show: bool,
     mcus: Vec<Mcu>,
     selected: usize,
@@ -184,7 +184,7 @@ impl Debugger {
     /// Read each microcontroller's firmware (files through `files`) and
     /// disassemble it. Call when the circuit changes
     /// and when a simulation starts, since the file is reloaded then.
-    pub fn load(&mut self, netlist: &Netlist, files: &dyn FirmwareFiles) {
+    pub(crate) fn load(&mut self, netlist: &Netlist, files: &dyn FirmwareFiles) {
         let parts = mcu_parts(netlist);
         self.mcus = parts
             .into_iter()
@@ -212,7 +212,7 @@ impl Debugger {
 
     /// Breakpoints (and whether to start paused) for a new simulation of
     /// `netlist`.
-    pub fn setup(&self, netlist: &Netlist, start_paused: bool) -> DebugSetup {
+    pub(crate) fn setup(&self, netlist: &Netlist, start_paused: bool) -> DebugSetup {
         let breakpoints = mcu_parts(netlist)
             .iter()
             .enumerate()
@@ -227,13 +227,13 @@ impl Debugger {
         }
     }
 
-    pub fn sim_started(&mut self) {
+    pub(crate) fn sim_started(&mut self) {
         self.stopped = None;
         self.stale = true;
         self.scroll_to_pc = true;
     }
 
-    pub fn sim_stopped(&mut self) {
+    pub(crate) fn sim_stopped(&mut self) {
         self.stopped = None;
     }
 
@@ -242,7 +242,7 @@ impl Debugger {
     ///
     /// `sim_mcus` is the running simulation's list: its part numbers are
     /// only meaningful against it.
-    pub fn on_halt(&mut self, halt: McuHalt, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
+    pub(crate) fn on_halt(&mut self, halt: McuHalt, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
         if halt.reason == HaltReason::Breakpoint {
             self.show = true;
         }
@@ -253,7 +253,7 @@ impl Debugger {
     }
 
     /// The state asked for with a snapshot request.
-    pub fn on_state(&mut self, part: McuIndex, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
+    pub(crate) fn on_state(&mut self, part: McuIndex, snapshot: CpuSnapshot, sim_mcus: &[McuInfo]) {
         if self.index_of(part, sim_mcus) == Some(self.selected) {
             self.store(snapshot, None);
         }
@@ -352,7 +352,12 @@ impl Debugger {
 
     /// Breakpoints and the current instruction of source file `name`, as
     /// line numbers, for the code panel's gutter.
-    pub fn source_marks(&self, name: &str, text: &str, live: &Option<LiveSim>) -> SourceMarks {
+    pub(crate) fn source_marks(
+        &self,
+        name: &str,
+        text: &str,
+        live: &Option<LiveSim>,
+    ) -> SourceMarks {
         let mut marks = SourceMarks::default();
         let Some(index) = self.source_mcu(name, text) else {
             return marks;
@@ -376,7 +381,7 @@ impl Debugger {
 
     /// Set or clear the breakpoint on `line` of source file `name`. False
     /// if the line has no instruction (or the listing is out of date).
-    pub fn toggle_source_line(
+    pub(crate) fn toggle_source_line(
         &mut self,
         live: &mut Option<LiveSim>,
         name: &str,
@@ -401,7 +406,7 @@ impl Debugger {
     /// What the assistant is told about the microcontroller the debugger is
     /// showing: only while the simulation is paused and the window has
     /// fetched its state since (otherwise the registers would be old).
-    pub fn summary(&self, paused: bool) -> Option<Vec<String>> {
+    pub(crate) fn summary(&self, paused: bool) -> Option<Vec<String>> {
         if !paused || !self.show || self.stale {
             return None;
         }
@@ -442,7 +447,7 @@ impl Debugger {
     // ------------------------------------------------------------ window ---
 
     /// Draw the window if it is open.
-    pub fn window(&mut self, ctx: &egui::Context, live: &mut Option<LiveSim>) -> Action {
+    pub(crate) fn window(&mut self, ctx: &egui::Context, live: &mut Option<LiveSim>) -> Action {
         if !self.show {
             return Action::None;
         }

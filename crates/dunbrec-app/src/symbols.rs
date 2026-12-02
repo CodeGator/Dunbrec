@@ -10,7 +10,7 @@ use dunbrec_core::{
 use egui::{Pos2, Rect, pos2};
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Prim {
+pub(crate) enum Prim {
     /// Open polyline.
     Line(Vec<Pos2>),
     Circle {
@@ -28,7 +28,7 @@ pub enum Prim {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Symbol {
+pub(crate) struct Symbol {
     pub prims: Vec<Prim>,
     /// Where the designator/value text goes, in local coordinates.
     pub label_anchor: Pos2,
@@ -103,7 +103,7 @@ fn changeover_pole(prims: &mut Vec<Prim>, y: f32, up: f32, down: f32, thrown: bo
 }
 
 /// The corners of a relay coil's box, from its top left to its bottom right.
-pub const RELAY_COIL: [(f32, f32); 2] = [(-4.0, -1.2), (-2.0, 1.2)];
+pub(crate) const RELAY_COIL: [(f32, f32); 2] = [(-4.0, -1.2), (-2.0, 1.2)];
 /// How far apart a relay's contacts are drawn.
 const RELAY_POLE_SPACING: f32 = 8.0;
 
@@ -111,7 +111,7 @@ const RELAY_POLE_SPACING: f32 = 8.0;
 /// end at the bottom and its blade towards NC at the top left, or towards NO
 /// at the top right while `pulled_in`. A broken line shows the coil moving
 /// them.
-pub fn relay(form: RelayForm, pulled_in: bool) -> Symbol {
+pub(crate) fn relay(form: RelayForm, pulled_in: bool) -> Symbol {
     let mut p = Vec::new();
     let [(left, top), (right, bottom)] = RELAY_COIL;
     p.push(rect(left, top, right, bottom));
@@ -180,10 +180,10 @@ fn resistor_body(prims: &mut Vec<Prim>) {
 }
 
 /// The corners of an LED's triangle, closed.
-pub const LED_BODY: [(f32, f32); 4] = [(-0.8, -0.8), (-0.8, 0.8), (0.8, 0.0), (-0.8, -0.8)];
+pub(crate) const LED_BODY: [(f32, f32); 4] = [(-0.8, -0.8), (-0.8, 0.8), (0.8, 0.0), (-0.8, -0.8)];
 
 /// The lit area of LED `segment` (from 0) of a bar display.
-pub fn bar_segment(segment: usize) -> Rect {
+pub(crate) fn bar_segment(segment: usize) -> Rect {
     let row = -9.0 + 2.0 * segment as f32;
     Rect::from_min_max(pos2(-1.6, row - 0.6), pos2(1.6, row + 0.6))
 }
@@ -191,7 +191,12 @@ pub fn bar_segment(segment: usize) -> Rect {
 /// The lit area of LED `segment` (from 0) of a display, as a convex outline,
 /// widened all round by `grow`. A digit keeps the right way round when its
 /// part is `mirrored`: only its pins change sides.
-pub fn segment_area(kind: &ComponentKind, segment: usize, grow: f32, mirrored: bool) -> Vec<Pos2> {
+pub(crate) fn segment_area(
+    kind: &ComponentKind,
+    segment: usize,
+    grow: f32,
+    mirrored: bool,
+) -> Vec<Pos2> {
     if kind.digit_count() == 0 {
         let r = bar_segment(segment).expand(grow);
         return vec![
@@ -308,7 +313,7 @@ fn arrow_head(from: (f32, f32), tip: (f32, f32), size: f32) -> Prim {
 /// Symbol for a part; zener diodes are recognised by name (`Z…`) or as
 /// library parts with a breakdown voltage. Use [`symbol_styled`] when the
 /// schematic's own model is known.
-pub fn symbol(kind: &ComponentKind) -> Symbol {
+pub(crate) fn symbol(kind: &ComponentKind) -> Symbol {
     let zener = match kind {
         ComponentKind::Diode { model } => {
             model.to_ascii_uppercase().starts_with('Z')
@@ -390,7 +395,7 @@ fn clock_mark(x: f32, y: f32) -> Prim {
     line(&[(x, y - 0.4), (x + 0.5, y), (x, y + 0.4)])
 }
 
-pub fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
+pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
     let mut p = Vec::new();
     let mut label = pos2(0.0, -1.3);
     match kind {
@@ -911,7 +916,7 @@ pub fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
 }
 
 /// Apply a component's mirror, rotation and position to a local point.
-pub fn to_schematic(c: &Component, p: Pos2) -> Pos2 {
+pub(crate) fn to_schematic(c: &Component, p: Pos2) -> Pos2 {
     let x = if c.mirrored { -p.x } else { p.x };
     let (x, y) = match c.rotation {
         Rotation::R0 => (x, p.y),
@@ -923,7 +928,7 @@ pub fn to_schematic(c: &Component, p: Pos2) -> Pos2 {
 }
 
 /// Local bounding box of a symbol, including its pins.
-pub fn local_bounds(kind: &ComponentKind) -> Rect {
+pub(crate) fn local_bounds(kind: &ComponentKind) -> Rect {
     let mut r = Rect::NOTHING;
     for prim in symbol(kind).prims {
         match prim {
@@ -946,7 +951,7 @@ pub fn local_bounds(kind: &ComponentKind) -> Rect {
 }
 
 /// Bounding box of a placed component in schematic coordinates.
-pub fn bounds(c: &Component) -> Rect {
+pub(crate) fn bounds(c: &Component) -> Rect {
     let local = local_bounds(&c.kind);
     let corners = [
         local.left_top(),

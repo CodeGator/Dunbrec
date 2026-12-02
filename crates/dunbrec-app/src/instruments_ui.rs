@@ -14,7 +14,7 @@ use crate::canvas::{Marker, NodeMap};
 use crate::logic_ui::{LOGIC_CHANNELS, LOGIC_COLOR, LogicAnalyzer};
 
 /// Trace colours, as on a classic four-channel scope.
-pub const CHANNEL_COLORS: [Color32; CHANNELS] = [
+pub(crate) const CHANNEL_COLORS: [Color32; CHANNELS] = [
     Color32::from_rgb(250, 210, 30),
     Color32::from_rgb(40, 200, 255),
     Color32::from_rgb(255, 90, 200),
@@ -41,7 +41,7 @@ fn one_two_five(from: f64, to: f64) -> Vec<f64> {
 
 /// Which instrument input the next probe click connects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProbeSlot {
+pub(crate) enum ProbeSlot {
     Scope(usize),
     MeterPlus,
     MeterCom,
@@ -55,7 +55,7 @@ pub enum ProbeSlot {
 
 /// What a probe is connected to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProbeTarget {
+pub(crate) enum ProbeTarget {
     /// A point on a net (voltage).
     Node(Point),
     /// A part (current through it).
@@ -63,7 +63,7 @@ pub enum ProbeTarget {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Speed {
+pub(crate) enum Speed {
     /// Real time for a microcontroller circuit being watched without a
     /// time-based instrument, otherwise about four screen-widths of the
     /// scope per second (see [`Bench::run_speed`]).
@@ -73,7 +73,7 @@ pub enum Speed {
 }
 
 impl Speed {
-    pub fn value(self, scope: &Scope) -> f64 {
+    pub(crate) fn value(self, scope: &Scope) -> f64 {
         match self {
             Speed::Auto => 4.0 * scope.window(),
             Speed::Fixed(s) => s,
@@ -91,14 +91,14 @@ impl Speed {
 
 /// Resolved signal sources for the current netlist.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Signals {
+pub(crate) struct Signals {
     pub scope: [Option<NodeId>; CHANNELS],
     pub meter: MeterSignal,
     pub logic: [Option<NodeId>; LOGIC_CHANNELS],
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub enum MeterSignal {
+pub(crate) enum MeterSignal {
     #[default]
     None,
     Voltage(NodeId, NodeId),
@@ -106,7 +106,7 @@ pub enum MeterSignal {
     Current(usize),
 }
 
-pub struct Bench {
+pub(crate) struct Bench {
     pub scope: Scope,
     pub meter: Meter,
     pub scope_probes: [Option<Point>; CHANNELS],
@@ -154,7 +154,7 @@ impl Default for Bench {
 
 impl Bench {
     /// Largest simulation step for the scope to draw smooth traces.
-    pub fn max_step(&self) -> f64 {
+    pub(crate) fn max_step(&self) -> f64 {
         self.scope.window() / 250.0
     }
 
@@ -163,7 +163,7 @@ impl Bench {
     /// On "Auto" a circuit with a microcontroller runs in real time, as the
     /// board would, unless the oscilloscope or logic analyser is open: their
     /// traces need it slow enough to follow.
-    pub fn run_speed(&self, has_mcu: bool) -> f64 {
+    pub(crate) fn run_speed(&self, has_mcu: bool) -> f64 {
         let watching = self.show_scope || self.show_logic;
         match self.speed {
             Speed::Auto if has_mcu && !watching => 1.0,
@@ -171,20 +171,20 @@ impl Bench {
         }
     }
 
-    pub fn clear_readings(&mut self) {
+    pub(crate) fn clear_readings(&mut self) {
         self.scope.clear();
         self.meter.clear();
         self.logic.clear();
     }
 
     /// True if the probe being connected takes a part, not a point.
-    pub fn wants_part(&self) -> bool {
+    pub(crate) fn wants_part(&self) -> bool {
         self.active == ProbeSlot::MeterPlus && self.meter.mode.measures_current()
     }
 
     /// Connect the active probe to what was clicked. Returns a message if
     /// the click did not land on something usable.
-    pub fn connect(
+    pub(crate) fn connect(
         &mut self,
         at: Point,
         part: Option<ComponentId>,
@@ -244,7 +244,7 @@ impl Bench {
     }
 
     /// Resolve probe positions to nodes and elements of `netlist`.
-    pub fn resolve(&self, s: &Schematic, netlist: &Netlist, map: &NodeMap) -> Signals {
+    pub(crate) fn resolve(&self, s: &Schematic, netlist: &Netlist, map: &NodeMap) -> Signals {
         let node = |p: &Option<Point>| p.and_then(|p| map.node_at(s, netlist, p));
         let scope = [0, 1, 2, 3].map(|ch| node(&self.scope_probes[ch]));
         let meter = match (self.meter.mode.measures_current(), self.meter_plus) {
@@ -271,7 +271,7 @@ impl Bench {
     }
 
     /// Flags showing where the probes are, for the canvas.
-    pub fn markers(&self, s: &Schematic) -> Vec<Marker> {
+    pub(crate) fn markers(&self, s: &Schematic) -> Vec<Marker> {
         let mut out = Vec::new();
         for (ch, p) in self.scope_probes.iter().enumerate() {
             if let Some(at) = p {
@@ -368,7 +368,7 @@ impl Bench {
 
     /// The oscilloscope as a floating window. Returns (timebase changed, a
     /// probe button was clicked).
-    pub fn scope_window(
+    pub(crate) fn scope_window(
         &mut self,
         ctx: &egui::Context,
         s: &Schematic,
@@ -393,7 +393,7 @@ impl Bench {
     }
 
     /// Returns (timebase changed, a probe button was clicked).
-    pub fn scope_ui(
+    pub(crate) fn scope_ui(
         &mut self,
         ui: &mut Ui,
         s: &Schematic,
@@ -558,7 +558,7 @@ impl Bench {
 
     /// The multimeter as a floating window. Returns true if a probe button
     /// was clicked.
-    pub fn meter_window(
+    pub(crate) fn meter_window(
         &mut self,
         ctx: &egui::Context,
         s: &Schematic,
@@ -583,7 +583,7 @@ impl Bench {
     }
 
     /// Returns true if a probe button was clicked.
-    pub fn meter_ui(
+    pub(crate) fn meter_ui(
         &mut self,
         ui: &mut Ui,
         s: &Schematic,
@@ -698,7 +698,7 @@ impl Bench {
     }
 
     /// Returns true if a probe button was clicked.
-    pub fn logic_ui(
+    pub(crate) fn logic_ui(
         &mut self,
         ui: &mut Ui,
         s: &Schematic,
@@ -744,7 +744,7 @@ impl Bench {
 
     /// The logic analyser as a floating window. Returns true if a probe
     /// button was clicked.
-    pub fn logic_window(
+    pub(crate) fn logic_window(
         &mut self,
         ctx: &egui::Context,
         s: &Schematic,
@@ -767,7 +767,7 @@ impl Bench {
         probe_clicked
     }
 
-    pub fn speed_combo(&mut self, ui: &mut Ui) -> bool {
+    pub(crate) fn speed_combo(&mut self, ui: &mut Ui) -> bool {
         let before = self.speed;
         egui::ComboBox::from_id_salt("speed")
             .selected_text(self.speed.label())

@@ -188,7 +188,7 @@ struct Shown {
     speed: Speed,
 }
 
-pub struct DunbrecApp {
+pub(crate) struct DunbrecApp {
     /// The open circuits, each a tab. Never empty: with none open it holds a
     /// blank one that is not shown, and `circuit_open` is false.
     circuits: Vec<OpenCircuit>,
@@ -374,7 +374,7 @@ fn feed(bench: &mut Bench, signals: &Signals, s: &Sample) {
 
 impl DunbrecApp {
     /// The app as the command line asks for it.
-    pub fn start(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
+    pub(crate) fn start(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
         match startup {
             Startup::Nothing => Self::new(cc, None, None),
             Startup::Project(path) => Self::new(cc, None, Some(path)),
@@ -387,7 +387,7 @@ impl DunbrecApp {
         }
     }
 
-    pub fn new(
+    pub(crate) fn new(
         cc: &eframe::CreationContext<'_>,
         initial: Option<(Schematic, Option<PathBuf>)>,
         initial_project: Option<PathBuf>,

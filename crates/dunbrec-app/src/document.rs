@@ -20,7 +20,7 @@ fn next_generation() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-pub struct Document {
+pub(crate) struct Document {
     schematic: Schematic,
     path: Option<PathBuf>,
     /// Snapshots and the state id each one had.
@@ -41,7 +41,7 @@ impl Default for Document {
 }
 
 impl Document {
-    pub fn new(schematic: Schematic, path: Option<PathBuf>) -> Self {
+    pub(crate) fn new(schematic: Schematic, path: Option<PathBuf>) -> Self {
         Self {
             schematic,
             path,
@@ -54,13 +54,13 @@ impl Document {
         }
     }
 
-    pub fn schematic(&self) -> &Schematic {
+    pub(crate) fn schematic(&self) -> &Schematic {
         &self.schematic
     }
 
     /// Mutable access without an undo checkpoint (for continuous edits such
     /// as dragging, after a [`checkpoint`](Self::checkpoint) at the start).
-    pub fn schematic_mut(&mut self) -> &mut Schematic {
+    pub(crate) fn schematic_mut(&mut self) -> &mut Schematic {
         self.generation = next_generation();
         &mut self.schematic
     }
@@ -69,7 +69,7 @@ impl Document {
     /// already: more typing, the next step of a drag. If the document was
     /// saved since, this is a new change with a checkpoint of its own, or
     /// it would count as saved when it is not.
-    pub fn continue_edit(&mut self) -> &mut Schematic {
+    pub(crate) fn continue_edit(&mut self) -> &mut Schematic {
         if !self.is_dirty() {
             self.checkpoint();
         }
@@ -80,7 +80,7 @@ impl Document {
     /// here and in every undo and redo state that held the same as now, so
     /// that undoing something else cannot bring the old text back to be saved
     /// over the new. Not an edit: what is unsaved stays as it was.
-    pub fn take_from_disk(&mut self, name: &str, text: &str) {
+    pub(crate) fn take_from_disk(&mut self, name: &str, text: &str) {
         let Some(old) = self.schematic.sources.get(name).map(|f| f.text.clone()) else {
             return;
         };
@@ -99,7 +99,7 @@ impl Document {
     /// The file of the source `old` was renamed: so is the source, here and in
     /// every undo and redo state, so that undoing cannot bring the old name
     /// back to be saved. Not an edit.
-    pub fn rename_source(&mut self, old: &str, new: &str, language: SourceLanguage) {
+    pub(crate) fn rename_source(&mut self, old: &str, new: &str, language: SourceLanguage) {
         let rename = |s: &mut Schematic| {
             if let Some(mut file) = s.sources.remove(old) {
                 file.language = language;
@@ -113,7 +113,7 @@ impl Document {
     }
 
     /// Record the current state for undo before a change.
-    pub fn checkpoint(&mut self) {
+    pub(crate) fn checkpoint(&mut self) {
         self.undo.push((self.schematic.clone(), self.state_id));
         if self.undo.len() > UNDO_LIMIT {
             self.undo.remove(0);
@@ -124,20 +124,20 @@ impl Document {
     }
 
     /// Checkpoint, then apply `f`.
-    pub fn edit<R>(&mut self, f: impl FnOnce(&mut Schematic) -> R) -> R {
+    pub(crate) fn edit<R>(&mut self, f: impl FnOnce(&mut Schematic) -> R) -> R {
         self.checkpoint();
         f(self.schematic_mut())
     }
 
-    pub fn can_undo(&self) -> bool {
+    pub(crate) fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
 
-    pub fn can_redo(&self) -> bool {
+    pub(crate) fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
 
-    pub fn undo(&mut self) -> bool {
+    pub(crate) fn undo(&mut self) -> bool {
         let Some((previous, id)) = self.undo.pop() else {
             return false;
         };
@@ -148,7 +148,7 @@ impl Document {
         true
     }
 
-    pub fn redo(&mut self) -> bool {
+    pub(crate) fn redo(&mut self) -> bool {
         let Some((next, id)) = self.redo.pop() else {
             return false;
         };
@@ -159,38 +159,38 @@ impl Document {
         true
     }
 
-    pub fn generation(&self) -> u64 {
+    pub(crate) fn generation(&self) -> u64 {
         self.generation
     }
 
-    pub fn is_dirty(&self) -> bool {
+    pub(crate) fn is_dirty(&self) -> bool {
         self.state_id != self.saved_state_id
     }
 
-    pub fn path(&self) -> Option<&Path> {
+    pub(crate) fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
 
     /// Change where the document is saved without touching what counts as
     /// saved (its file was renamed or moved).
-    pub fn set_path(&mut self, path: PathBuf) {
+    pub(crate) fn set_path(&mut self, path: PathBuf) {
         self.path = Some(path);
     }
 
-    pub fn mark_saved(&mut self, path: PathBuf) {
+    pub(crate) fn mark_saved(&mut self, path: PathBuf) {
         self.path = Some(path);
         self.saved_state_id = self.state_id;
     }
 
     /// Count the document as having unsaved changes, with nothing to undo:
     /// it differs from its file from the start. Only saving clears this.
-    pub fn mark_unsaved(&mut self) {
+    pub(crate) fn mark_unsaved(&mut self) {
         // No state ever has this id.
         self.saved_state_id = u64::MAX;
     }
 
     /// File name for the window title, e.g. "amp.dbr" or "Untitled".
-    pub fn display_name(&self) -> String {
+    pub(crate) fn display_name(&self) -> String {
         self.path
             .as_ref()
             .and_then(|p| p.file_name())

@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub const STORAGE_KEY: &str = "dunbrec.settings";
+pub(crate) const STORAGE_KEY: &str = "dunbrec.settings";
 /// Most recent files remembered.
 const RECENT_LIMIT: usize = 8;
 /// Most projects the Projects screen remembers (it shows them in pages).
-pub const RECENT_PROJECT_LIMIT: usize = 50;
+pub(crate) const RECENT_PROJECT_LIMIT: usize = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Theme {
+pub(crate) enum Theme {
     #[default]
     System,
     Light,
@@ -19,7 +19,7 @@ pub enum Theme {
 }
 
 impl Theme {
-    pub fn preference(self) -> egui::ThemePreference {
+    pub(crate) fn preference(self) -> egui::ThemePreference {
         match self {
             Theme::System => egui::ThemePreference::System,
             Theme::Light => egui::ThemePreference::Light,
@@ -31,7 +31,7 @@ impl Theme {
 /// How large the menu bar, its menus and the toolbar are drawn, compared with
 /// the rest of the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum BarSize {
+pub(crate) enum BarSize {
     Small,
     #[default]
     Medium,
@@ -39,10 +39,10 @@ pub enum BarSize {
 }
 
 impl BarSize {
-    pub const ALL: [BarSize; 3] = [BarSize::Small, BarSize::Medium, BarSize::Large];
+    pub(crate) const ALL: [BarSize; 3] = [BarSize::Small, BarSize::Medium, BarSize::Large];
 
     /// What their text and buttons are multiplied by, on top of the text size.
-    pub fn factor(self) -> f32 {
+    pub(crate) fn factor(self) -> f32 {
         match self {
             BarSize::Small => 1.0,
             BarSize::Medium => 1.35,
@@ -50,7 +50,7 @@ impl BarSize {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             BarSize::Small => "Small",
             BarSize::Medium => "Medium",
@@ -61,7 +61,7 @@ impl BarSize {
 
 /// How large the whole interface is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum TextSize {
+pub(crate) enum TextSize {
     #[default]
     Normal,
     Large,
@@ -70,7 +70,7 @@ pub enum TextSize {
 }
 
 impl TextSize {
-    pub const ALL: [TextSize; 4] = [
+    pub(crate) const ALL: [TextSize; 4] = [
         TextSize::Normal,
         TextSize::Large,
         TextSize::ExtraLarge,
@@ -78,7 +78,7 @@ impl TextSize {
     ];
 
     /// What everything is multiplied by.
-    pub fn factor(self) -> f32 {
+    pub(crate) fn factor(self) -> f32 {
         match self {
             TextSize::Normal => 1.0,
             TextSize::Large => 1.25,
@@ -87,7 +87,7 @@ impl TextSize {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             TextSize::Normal => "Normal",
             TextSize::Large => "Large",
@@ -99,7 +99,7 @@ impl TextSize {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Settings {
+pub(crate) struct Settings {
     pub theme: Theme,
     pub text_size: TextSize,
     pub bar_size: BarSize,
@@ -151,7 +151,7 @@ impl Settings {
     /// The settings in `text`, as they were stored. A value this version does
     /// not know (a choice a newer Dunbrec saved, say) costs that setting
     /// alone, which starts at its default; the others are kept.
-    pub fn load(text: &str) -> Settings {
+    pub(crate) fn load(text: &str) -> Settings {
         if let Ok(all) = ron::from_str(text) {
             return all;
         }
@@ -173,20 +173,20 @@ impl Settings {
     }
 
     /// Put `path` at the top of the recent-files list.
-    pub fn remember(&mut self, path: &Path) {
+    pub(crate) fn remember(&mut self, path: &Path) {
         self.recent.retain(|p| p != path);
         self.recent.insert(0, path.to_path_buf());
         self.recent.truncate(RECENT_LIMIT);
     }
 
-    pub fn forget(&mut self, path: &Path) {
+    pub(crate) fn forget(&mut self, path: &Path) {
         self.recent.retain(|p| p != path);
     }
 
     /// Where a new project is offered to go: where the last one was put,
     /// else beside the folder of the latest project, else the user's
     /// documents; empty if none of those is there.
-    pub fn new_project_location(&self) -> PathBuf {
+    pub(crate) fn new_project_location(&self) -> PathBuf {
         let beside_latest = self
             .recent_projects
             .first()
@@ -203,28 +203,28 @@ impl Settings {
     }
 
     /// Put the project folder `path` at the top of the recent projects.
-    pub fn remember_project(&mut self, path: &Path) {
+    pub(crate) fn remember_project(&mut self, path: &Path) {
         self.recent_projects.retain(|p| p != path);
         self.recent_projects.insert(0, path.to_path_buf());
         self.recent_projects.truncate(RECENT_PROJECT_LIMIT);
     }
 
     /// Empty the recent-files list.
-    pub fn clear_recent(&mut self) {
+    pub(crate) fn clear_recent(&mut self) {
         self.recent.clear();
     }
 
     /// Empty the recent-projects list (the open project stays open).
-    pub fn clear_recent_projects(&mut self) {
+    pub(crate) fn clear_recent_projects(&mut self) {
         self.recent_projects.clear();
     }
 
-    pub fn forget_project(&mut self, path: &Path) {
+    pub(crate) fn forget_project(&mut self, path: &Path) {
         self.recent_projects.retain(|p| p != path);
     }
 
     /// A project file was renamed: its entry in the list follows it.
-    pub fn rename_project(&mut self, from: &Path, to: &Path) {
+    pub(crate) fn rename_project(&mut self, from: &Path, to: &Path) {
         for p in &mut self.recent_projects {
             if p == from {
                 *p = to.to_path_buf();
