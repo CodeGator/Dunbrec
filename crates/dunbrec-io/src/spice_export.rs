@@ -931,6 +931,7 @@ mod tests {
             (r(100.0), vec!["out", "gnd"]),
         ]);
         for (name, original) in [
+            ("UA741", amplifier("uA741")),
             ("TL072", amplifier("TL072")),
             ("NE5532", amplifier("NE5532")),
             ("LM386", power),
@@ -939,14 +940,18 @@ mod tests {
         ] {
             let text = export(&original, name, &[]).unwrap();
             assert!(text.contains(&format!(".subckt {name} ")), "{text}");
-            // The importer wants a subcircuit before its use: move it up.
-            let from = text.find(".subckt").unwrap();
-            let ends = format!(".ends {name}\n");
-            let to = text.find(&ends).unwrap() + ends.len();
-            let (title, rest) = text[..from].split_once('\n').unwrap();
-            let moved = format!("{title}\n{}{rest}{}", &text[from..to], &text[to..]);
-            let back = import(&moved).unwrap();
+            let back = import(&text).unwrap();
             assert!(back.warnings.is_empty(), "{name}: {:?}", back.warnings);
+            // The chip comes back as itself, and its models stay inside it.
+            let before = build_netlist(&original);
+            assert_eq!(back.parts.len(), before.elements.len(), "{name}");
+            for e in &before.elements {
+                if matches!(e.kind, K::OpAmp { .. } | K::Lm386 | K::Lm7805 | K::Lm317) {
+                    let part = back.parts.iter().find(|p| p.designator == e.designator);
+                    assert_eq!(part.map(|p| &p.kind), Some(&e.kind), "{name}");
+                }
+            }
+            assert_eq!(back.models, original.models, "{name}");
             let frequencies = [1e3, 1e5, 1e6];
             let (volts, gain) = measured(&original, &frequencies);
             let (volts_back, gain_back) = measured(&back.to_schematic(), &frequencies);

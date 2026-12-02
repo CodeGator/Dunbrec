@@ -290,8 +290,8 @@ const GUIDE: &[Section] = &[
             "• Cannot be exported: Logic parts, microcontrollers, 555 timers and CD4066 switches.",
             "• Relays: Exported with the contacts fixed in the coil-off position, so they will \
              not switch in the other simulator.",
-            "• Known limitation: Dunbrec cannot yet import its own exported netlist if the \
-             circuit contains a chip such as an op-amp.",
+            "• Chips: An op-amp, LM386, 7805 or LM317 exported by Dunbrec is imported as the \
+             same chip. If its model has been edited, the parts inside it are imported instead.",
         ],
         pictures: &[],
     },
