@@ -12,6 +12,9 @@ quotes; git has those.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes). Not yet tried with a request from an outside fork.
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
+- On `0.10.0` the user has also tried, and found working (2 December): the project panel after a
+  change of program, breakpoints, a rename to a taken name, re-importing a SPICE export that
+  holds a chip, and running a program file from the project.
 - The relays' 12 and 24 V coil resistances, inductances and switching times were not checked
   against a maker's data sheet.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
