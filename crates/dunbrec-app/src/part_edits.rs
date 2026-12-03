@@ -358,7 +358,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "npn" | "pnp" => bipolar(word, value)?,
         "nmos" | "pmos" => mosfet(word, value)?,
         "opamp" => op_amp(value)?,
-        "timer555" => (K::Timer555, "555 timer".to_string()),
+        "timer555" => (K::Timer555, "NE555 timer".to_string()),
         "tlc555" => (K::Tlc555, "TLC555 timer".to_string()),
         "lm393" => (K::Lm393, "LM393 comparator".to_string()),
         "lm386" => (K::Lm386, "LM386 audio amplifier".to_string()),

@@ -145,7 +145,7 @@ const GUIDE: &[Section] = &[
             "• Comparators: The LM393, one of the two in the chip. Its output only pulls \
              down, so it needs a resistor to a positive voltage.",
             "• Voltage regulators: The 7805 and LM317.",
-            "• Timers and clocks: The 555 timer, its CMOS version the TLC555, and a clock \
+            "• Timers and clocks: The NE555 timer, its CMOS version the TLC555, and a clock \
              source.",
             "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
              switches and logic LEDs.",
@@ -299,7 +299,7 @@ const GUIDE: &[Section] = &[
              schematic…. Designs with up to 60 parts are drawn with wires. Larger ones are \
              connected using net labels. The original layout of a KiCad schematic is not kept.",
             "File > Export SPICE netlist… saves the circuit for use in other simulators.",
-            "• Cannot be exported: Logic parts, microcontrollers, 555 and TLC555 timers, \
+            "• Cannot be exported: Logic parts, microcontrollers, NE555 and TLC555 timers, \
              LM393 comparators and CD4066 switches.",
             "• Relays: Exported with the contacts fixed in the coil-off position, so they will \
              not switch in the other simulator.",

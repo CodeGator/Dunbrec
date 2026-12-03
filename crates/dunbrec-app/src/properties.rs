@@ -1384,7 +1384,7 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::FourDigit { .. } => "4-digit 7-segment display",
         ComponentKind::Mcu { .. } => "Microcontroller (ATmega328P)",
         ComponentKind::OpAmp { .. } => "Operational amplifier",
-        ComponentKind::Timer555 => "555 timer",
+        ComponentKind::Timer555 => "NE555 timer",
         ComponentKind::Tlc555 => "CMOS 555 timer",
         ComponentKind::Lm393 => "Comparator",
         ComponentKind::Lm386 => "Audio power amplifier",
