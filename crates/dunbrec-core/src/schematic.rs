@@ -868,6 +868,12 @@ pub enum ComponentKind {
     /// NE555 timer: threshold and trigger comparators on an internal
     /// divider, a set/reset latch, a discharge switch and an output stage.
     Timer555,
+    /// TLC555 timer: the CMOS 555, from 2 to 15 V, whose output reaches both
+    /// supplies.
+    Tlc555,
+    /// LM393 comparator, one of the two in the chip, with the pins of an
+    /// op-amp. Its output only pulls down to V−.
+    Lm393,
     /// LM386 audio power amplifier, on a single supply, with a gain of 20
     /// that parts on pins 1 and 8 raise to as much as 200.
     Lm386,
@@ -1075,11 +1081,12 @@ pub struct Winding {
 
 /// Op-amps with a built-in macromodel, by part name. One placed part is one
 /// amplifier, also of a chip that holds two.
-pub const OPAMP_PARTS: &[&str] = &["uA741", "TL072", "NE5532"];
+pub const OPAMP_PARTS: &[&str] = &["uA741", "TL072", "NE5532", "LM358"];
 
 /// The SPICE text of the models made from [`crate::chips`].
 static TL072_SUBCKT: LazyLock<String> = LazyLock::new(|| built_subckt("TL072"));
 static NE5532_SUBCKT: LazyLock<String> = LazyLock::new(|| built_subckt("NE5532"));
+static LM358_SUBCKT: LazyLock<String> = LazyLock::new(|| built_subckt("LM358"));
 static LM386_SUBCKT: LazyLock<String> = LazyLock::new(|| crate::chips::lm386_circuit().spice());
 static LM7805_SUBCKT: LazyLock<String> = LazyLock::new(|| crate::chips::lm7805_circuit().spice());
 static LM317_SUBCKT: LazyLock<String> = LazyLock::new(|| crate::chips::lm317_circuit().spice());
@@ -1111,6 +1118,9 @@ pub fn opamp_subckt(part: &str) -> Option<(&'static str, &'static str)> {
         "ua741" | "741" | "lm741" => Some(("UA741", UA741_SUBCKT)),
         "tl072" | "tl071" | "tl074" => Some(("TL072", TL072_SUBCKT.as_str())),
         "ne5532" | "ne5532a" | "sa5532" => Some(("NE5532", NE5532_SUBCKT.as_str())),
+        "lm358" | "lm358a" | "lm158" | "lm258" | "lm2904" | "lm324" => {
+            Some(("LM358", LM358_SUBCKT.as_str()))
+        }
         _ => None,
     }
 }
@@ -1360,8 +1370,8 @@ impl ComponentKind {
             ComponentKind::SevenSegment { .. } => SEVEN_SEGMENT,
             ComponentKind::FourDigit { .. } => FOUR_DIGIT,
             ComponentKind::Mcu { .. } => MCU,
-            ComponentKind::OpAmp { .. } => OPAMP,
-            ComponentKind::Timer555 => TIMER555,
+            ComponentKind::OpAmp { .. } | ComponentKind::Lm393 => OPAMP,
+            ComponentKind::Timer555 | ComponentKind::Tlc555 => TIMER555,
             ComponentKind::Lm386 => LM386,
             ComponentKind::Lm7805 => LM7805,
             ComponentKind::Lm317 => LM317,
@@ -1402,6 +1412,8 @@ impl ComponentKind {
             | ComponentKind::Mcu { .. }
             | ComponentKind::OpAmp { .. }
             | ComponentKind::Timer555
+            | ComponentKind::Tlc555
+            | ComponentKind::Lm393
             | ComponentKind::Lm386
             | ComponentKind::Lm7805
             | ComponentKind::Lm317

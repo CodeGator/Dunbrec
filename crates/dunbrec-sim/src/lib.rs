@@ -75,6 +75,8 @@ mod regulator_tests;
 #[cfg(test)]
 mod relay_tests;
 #[cfg(test)]
+mod single_supply_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod transformer_tests;

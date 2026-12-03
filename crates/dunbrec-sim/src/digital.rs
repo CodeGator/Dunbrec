@@ -498,7 +498,8 @@ impl Part {
             | ComponentKind::Inverter { delay }
             | ComponentKind::DFlipFlop { delay }
             | ComponentKind::Counter4 { delay } => delay.max(0.0),
-            ComponentKind::Timer555 => TIMER555_DELAY,
+            ComponentKind::Timer555 | ComponentKind::Tlc555 => TIMER555_DELAY,
+            ComponentKind::Lm393 => LM393_DELAY,
             ComponentKind::Cd4066 { .. } => CD4066_DELAY,
             _ => 0.0,
         }
@@ -516,7 +517,13 @@ impl Part {
             ComponentKind::Clock { .. } => vec![Logic::from_bool(self.clock_high)],
             ComponentKind::LogicSwitch { high } => vec![Logic::from_bool(high)],
             // Output high side, output low side, discharge.
-            ComponentKind::Timer555 => vec![self.flop, self.flop.invert(), self.flop.invert()],
+            ComponentKind::Timer555 | ComponentKind::Tlc555 => {
+                vec![self.flop, self.flop.invert(), self.flop.invert()]
+            }
+            // The output transistor: on while in- is above in+, if powered.
+            ComponentKind::Lm393 => vec![Logic::from_bool(
+                self.inputs[1] == Logic::High && self.inputs[0] == Logic::Low,
+            )],
             // Each switch follows its control input.
             ComponentKind::Cd4066 { .. } => self.inputs.clone(),
             // One output for each contact, high when it is closed.
@@ -552,7 +559,10 @@ impl Part {
     /// [trigger, threshold, reset]: trigger active (high) sets it and wins
     /// over threshold, which resets it; the RESET pin low clears it.
     fn update_latch(&mut self) {
-        if let ComponentKind::Timer555 = self.spec.kind {
+        if matches!(
+            self.spec.kind,
+            ComponentKind::Timer555 | ComponentKind::Tlc555
+        ) {
             let [trigger, threshold, reset] = [self.inputs[0], self.inputs[1], self.inputs[2]];
             if reset == Logic::Low {
                 self.flop = Logic::Low;
@@ -571,6 +581,10 @@ pub const CD4066_DELAY: f64 = 20e-9;
 
 /// Propagation delay of the 555 from a comparator to its outputs (s).
 pub const TIMER555_DELAY: f64 = 100e-9;
+
+/// Response time of the LM393 (s): its data sheet's for a logic-level step.
+/// A small overdrive takes the real one up to 1.3 µs.
+pub const LM393_DELAY: f64 = 300e-9;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum EventKind {

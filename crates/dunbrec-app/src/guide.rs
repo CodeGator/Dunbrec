@@ -138,10 +138,15 @@ const GUIDE: &[Section] = &[
             "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
              uses your computer's audio. The speaker shows how much power it receives. The \
              microphone produces a sine-wave signal and must be powered through a resistor.",
-            "• Amplifiers: The 741, TL072 and NE5532 op-amps and the LM386 audio amplifier. \
-             Each op-amp symbol is one amplifier. The TL072 and NE5532 chips each contain two.",
+            "• Amplifiers: The 741, LM358, TL072 and NE5532 op-amps and the LM386 audio \
+             amplifier. Each op-amp symbol is one amplifier. The LM358, TL072 and NE5532 \
+             chips each contain two. Use the LM358 for a circuit on one supply: its inputs \
+             and output work down to ground.",
+            "• Comparators: The LM393, one of the two in the chip. Its output only pulls \
+             down, so it needs a resistor to a positive voltage.",
             "• Voltage regulators: The 7805 and LM317.",
-            "• Timers and clocks: The 555 timer and a clock source.",
+            "• Timers and clocks: The 555 timer, its CMOS version the TLC555, and a clock \
+             source.",
             "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
              switches and logic LEDs.",
             "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano.",
@@ -279,8 +284,8 @@ const GUIDE: &[Section] = &[
             "• Listed separately: Voltage and current sources, controlled sources, clocks, \
              logic switches and logic LEDs, because they are not parts to buy. Ground symbols \
              and junctions are not listed at all.",
-            "• Chips: Two TL072 or NE5532 op-amps count as one chip, because each chip holds \
-             two amplifiers. Logic gates, flip-flops and counters are listed by function, not \
+            "• Chips: Two LM358, TL072 or NE5532 op-amps, or two LM393 comparators, count as \
+             one chip, because each chip holds two. Logic gates, flip-flops and counters are listed by function, not \
              by chip.",
             "• Not included: Switch positions, potentiometer and variable capacitor settings, \
              and ratings such as wattage or maximum voltage, which Dunbrec does not record.",
@@ -294,7 +299,8 @@ const GUIDE: &[Section] = &[
              schematic…. Designs with up to 60 parts are drawn with wires. Larger ones are \
              connected using net labels. The original layout of a KiCad schematic is not kept.",
             "File > Export SPICE netlist… saves the circuit for use in other simulators.",
-            "• Cannot be exported: Logic parts, microcontrollers, 555 timers and CD4066 switches.",
+            "• Cannot be exported: Logic parts, microcontrollers, 555 and TLC555 timers, \
+             LM393 comparators and CD4066 switches.",
             "• Relays: Exported with the contacts fixed in the coil-off position, so they will \
              not switch in the other simulator.",
             "• Chips: An op-amp, LM386, 7805 or LM317 exported by Dunbrec is imported as the \

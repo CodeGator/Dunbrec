@@ -376,6 +376,13 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "LM358 op-amp",
+            group: "Amplifiers",
+            make: || ComponentKind::OpAmp {
+                part: "LM358".into(),
+            },
+        },
+        PaletteEntry {
             name: "TL072 op-amp",
             group: "Amplifiers",
             make: || ComponentKind::OpAmp {
@@ -395,6 +402,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Lm386,
         },
         PaletteEntry {
+            name: "LM393 comparator",
+            group: "Comparators",
+            make: || ComponentKind::Lm393,
+        },
+        PaletteEntry {
             name: "7805 regulator (5 V)",
             group: "Voltage regulators",
             make: || ComponentKind::Lm7805,
@@ -408,6 +420,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "555 timer",
             group: "Timers and clocks",
             make: || ComponentKind::Timer555,
+        },
+        PaletteEntry {
+            name: "TLC555 timer (CMOS)",
+            group: "Timers and clocks",
+            make: || ComponentKind::Tlc555,
         },
         PaletteEntry {
             name: "Clock",
@@ -574,6 +591,8 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Lm386 | K::Cd4066 { .. } => "chip ic",
         K::Lm7805 | K::Lm317 => "power supply chip ic",
         K::Timer555 => "ne555 oscillator chip ic",
+        K::Tlc555 => "lmc555 icm7555 7555 oscillator chip ic",
+        K::Lm393 => "lm2903 chip ic",
         K::Clock { .. } => "oscillator square wave",
         K::Gate { .. } | K::Inverter { .. } | K::DFlipFlop { .. } | K::Counter4 { .. } => {
             "logic chip ic"
@@ -735,6 +754,7 @@ mod tests {
                 "LEDs and displays",
                 "Sound",
                 "Amplifiers",
+                "Comparators",
                 "Voltage regulators",
                 "Timers and clocks",
                 "Digital",
@@ -762,6 +782,9 @@ mod tests {
             ("LM386 audio amplifier", "Amplifiers"),
             ("LM317 adjustable regulator", "Voltage regulators"),
             ("555 timer", "Timers and clocks"),
+            ("TLC555 timer (CMOS)", "Timers and clocks"),
+            ("LM358 op-amp", "Amplifiers"),
+            ("LM393 comparator", "Comparators"),
             ("Clock", "Timers and clocks"),
             ("AND gate", "Digital"),
         ] {
@@ -787,6 +810,8 @@ mod tests {
             ("variable resistor", "Potentiometer"),
             ("opamp", "TL072 op-amp"),
             ("chip", "555 timer"),
+            ("7555", "TLC555 timer (CMOS)"),
+            ("comparator", "LM393 comparator"),
             ("switch", "Push button (normally open)"),
             ("transistor", "N-MOSFET"),
             ("headphone", "Crystal earphone"),

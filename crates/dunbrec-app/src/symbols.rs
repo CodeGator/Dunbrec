@@ -446,11 +446,12 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::LogicLed => logic_led(&mut p),
         ComponentKind::Mcu { .. } => microcontroller(&mut p, kind),
         ComponentKind::OpAmp { .. } => op_amp(&mut p),
+        ComponentKind::Lm393 => comparator(&mut p),
         ComponentKind::Microphone { .. } => microphone(&mut p),
         ComponentKind::Speaker { .. } => speaker(&mut p),
         ComponentKind::Lm7805 | ComponentKind::Lm317 => regulator(&mut p, kind),
         ComponentKind::Lm386 => lm386(&mut p, kind),
-        ComponentKind::Timer555 => timer_555(&mut p, kind),
+        ComponentKind::Timer555 | ComponentKind::Tlc555 => timer_555(&mut p, kind),
         ComponentKind::Cd4066 { .. } => cd4066(&mut p, kind),
         ComponentKind::Vcvs { .. }
         | ComponentKind::Vccs { .. }
@@ -888,6 +889,21 @@ fn op_amp(p: &mut Vec<Prim>) -> Pos2 {
     pos2(2.1, -2.3)
 }
 
+/// A comparator whose output only pulls down: the op-amp's triangle, marked
+/// with the sign for an open collector, a diamond with a line under it.
+fn comparator(p: &mut Vec<Prim>) -> Pos2 {
+    let label_at = op_amp(p);
+    p.push(line(&[
+        (0.5, -0.35),
+        (0.85, 0.0),
+        (0.5, 0.35),
+        (0.15, 0.0),
+        (0.5, -0.35),
+    ]));
+    p.push(line(&[(0.15, 0.55), (0.85, 0.55)]));
+    label_at
+}
+
 /// An electret microphone.
 fn microphone(p: &mut Vec<Prim>) -> Pos2 {
     // The capsule, and the flat diaphragm on the side it hears from.
@@ -988,6 +1004,9 @@ fn timer_555(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
         p.push(text(name_at.0, name_at.1, pin.name, 0.5));
     }
     p.push(text(0.2, 0.0, "555", 0.9));
+    if matches!(kind, ComponentKind::Tlc555) {
+        p.push(text(0.2, 1.2, "CMOS", 0.5));
+    }
     pos2(2.6, -5.0)
 }
 

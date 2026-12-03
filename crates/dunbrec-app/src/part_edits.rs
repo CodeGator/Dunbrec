@@ -254,6 +254,8 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("pmos", "generic", "generic"),
     ("opamp", "TL072", OPAMPS),
     ("timer555", "default", "the word default"),
+    ("tlc555", "default", "the word default"),
+    ("lm393", "default", "the word default"),
     ("lm386", "default", "the word default"),
     ("lm7805", "default", "the word default"),
     ("lm317", "default", "the word default"),
@@ -290,7 +292,8 @@ const TURNS: &str = "the turns ratio, primary to the whole secondary: 10:1 steps
 const COIL: &str = "the coil voltage: 5, 12 or 24";
 
 /// What the value of an op-amp is.
-const OPAMPS: &str = "the part, one amplifier: TL072 or NE5532 for audio, or uA741";
+const OPAMPS: &str = "the part, one amplifier: TL072 or NE5532 for audio, LM358 for a \
+                      single supply, or uA741";
 
 /// What the value of a LED or display is.
 const COLOURS: &str = "the colour: red, yellow, green, blue or white";
@@ -350,6 +353,8 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "nmos" | "pmos" => mosfet(word, value)?,
         "opamp" => op_amp(value)?,
         "timer555" => (K::Timer555, "555 timer".to_string()),
+        "tlc555" => (K::Tlc555, "TLC555 timer".to_string()),
+        "lm393" => (K::Lm393, "LM393 comparator".to_string()),
         "lm386" => (K::Lm386, "LM386 audio amplifier".to_string()),
         "lm7805" => (K::Lm7805, "7805 regulator".to_string()),
         "lm317" => (K::Lm317, "LM317 regulator".to_string()),

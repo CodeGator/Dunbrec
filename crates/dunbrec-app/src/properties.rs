@@ -286,6 +286,8 @@ impl Properties {
             ComponentKind::Lm317 => description(ui, ABOUT_LM317),
             ComponentKind::Lm386 => description(ui, ABOUT_LM386),
             ComponentKind::Timer555 => description(ui, ABOUT_555),
+            ComponentKind::Tlc555 => description(ui, ABOUT_TLC555),
+            ComponentKind::Lm393 => description(ui, ABOUT_LM393),
             ComponentKind::Mcu { firmware, clock } => {
                 self.microcontroller(ui, schematic, id, firmware, clock)
             }
@@ -1235,6 +1237,24 @@ const ABOUT_LM386: &str = "LM386 audio power amplifier, with a single 4 to 12 V 
      measured from ground. A capacitor from BYP to ground keeps out \
      supply noise.";
 
+const ABOUT_TLC555: &str = "CMOS version of the 555, 2 to 15 V supply, with the \
+     same pins.\n\n\
+     The output goes high (to VCC) when TRIG falls below 1/3 VCC. It goes low (to \
+     GND) when THR rises above CTRL, which sits at 2/3 VCC. While the output is low, \
+     DIS is shorted to GND.\n\n\
+     RESET below about 1.1 V forces the output low. If you do not use RESET, connect \
+     it to VCC.\n\n\
+     It takes far less supply current than the NE555, and its inputs draw nothing. \
+     Its output can supply much less current.";
+
+const ABOUT_LM393: &str = "One of the two comparators in an LM393. It needs a supply \
+     on V+ and V−, 2 to 36 V.\n\n\
+     The output only pulls down: it connects to V− while the − input is above the + \
+     input, and otherwise lets go. Connect a resistor, such as 10 kΩ, from the output \
+     to a positive voltage to get a high level.\n\n\
+     It answers in about 0.3 µs. Input voltage limits, input current and offset are \
+     not simulated.";
+
 const ABOUT_555: &str = "Bipolar NE555, 4.5 to 16 V supply.\n\n\
      The output goes high (VCC − 1.4 V) when TRIG falls below \
      1/3 VCC. It goes low when THR rises above CTRL, which sits \
@@ -1365,6 +1385,8 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Mcu { .. } => "Microcontroller (ATmega328P)",
         ComponentKind::OpAmp { .. } => "Operational amplifier",
         ComponentKind::Timer555 => "555 timer",
+        ComponentKind::Tlc555 => "CMOS 555 timer",
+        ComponentKind::Lm393 => "Comparator",
         ComponentKind::Lm386 => "Audio power amplifier",
         ComponentKind::Lm7805 | ComponentKind::Lm317 => "Voltage regulator",
         ComponentKind::Speaker { .. } => "Loudspeaker",
@@ -1390,6 +1412,13 @@ fn opamp_help(part: &str) -> String {
             "One of the two amplifiers in a TL072. Its FET inputs draw almost no current. \
              Gain-bandwidth is 3 MHz and slew rate 13 V/µs. Good for audio preamplifiers \
              and tone controls. The output reaches to within about 1.5 V of the supplies."
+        }
+        "LM358" => {
+            "One of the two amplifiers in an LM358, made for a single supply. Its inputs \
+             work down to V−, and its output goes from V− to about 1.5 V below V+. \
+             Gain-bandwidth is 0.7 MHz and slew rate 0.3 V/µs. Each input gives out about \
+             20 nA. The real chip pulls current in only weakly when its output is near \
+             V−; the model does not show this."
         }
         "NE5532" => {
             "One of the two amplifiers in an NE5532, a low-noise audio op-amp. \

@@ -174,6 +174,38 @@ fn regulator_at_12_volts() -> Schematic {
     s
 }
 
+/// An LM358 on a single 5 V supply, amplifying 0.2 V by 11 into 10 kΩ.
+fn lm358_on_5_volts() -> Schematic {
+    use dunbrec_core::{ComponentKind as K, Point, Waveform};
+    let mut s = Schematic::new();
+    let source = |volts| K::VoltageSource {
+        waveform: Waveform::Dc(volts),
+    };
+    let r = |ohms| K::Resistor { resistance: ohms };
+    let amplifier = K::OpAmp {
+        part: "LM358".into(),
+    };
+    part(&mut s, source(5.0), 0, &["VCC", "GND"]);
+    part(&mut s, source(0.2), 10, &["VIN", "GND"]);
+    part(&mut s, amplifier, 20, &["VIN", "INV", "VCC", "GND", "VOUT"]);
+    part(&mut s, r(10e3), 30, &["VOUT", "INV"]);
+    part(&mut s, r(1e3), 40, &["INV", "GND"]);
+    part(&mut s, r(10e3), 50, &["VOUT", "GND"]);
+    s.add_component(K::Ground, Point::new(60, 60));
+    s.add_label("GND", Point::new(60, 60));
+    s
+}
+
+#[test]
+fn lm358_matches_ngspice() {
+    let Some(program) = find_ngspice() else {
+        eprintln!("ngspice not found (set NGSPICE): skipping");
+        return;
+    };
+    let problems = compare(&program, "LM358 on 5 V", &lm358_on_5_volts()).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
 #[test]
 fn regulator_at_12_volts_matches_ngspice() {
     let Some(program) = find_ngspice() else {
@@ -699,7 +731,7 @@ fn compare_currents(
     Ok((compared, problems))
 }
 
-/// Every example that can be exported, and the powered 7805.
+/// Every example that can be exported, the powered 7805 and the LM358.
 fn exportable() -> Vec<(String, Schematic)> {
     let mut cases: Vec<(String, Schematic)> = examples()
         .iter()
@@ -707,6 +739,7 @@ fn exportable() -> Vec<(String, Schematic)> {
         .filter(|(name, s)| export(s, name, &[]).is_ok())
         .collect();
     cases.push(("7805 at 12 V".to_string(), regulator_at_12_volts()));
+    cases.push(("LM358 on 5 V".to_string(), lm358_on_5_volts()));
     cases
 }
 

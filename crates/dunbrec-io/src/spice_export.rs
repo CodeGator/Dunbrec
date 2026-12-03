@@ -32,8 +32,8 @@ pub enum ExportError {
     #[error("the schematic has problems that must be fixed before exporting: {0:?}")]
     Netlist(Vec<String>),
     #[error(
-        "logic parts, microcontrollers and 555 timers cannot be written as a plain SPICE \
-         netlist: {}",
+        "logic parts, microcontrollers, 555 timers and comparators cannot be written as a \
+         plain SPICE netlist: {}",
         .0.join(", ")
     )]
     Digital(Vec<String>),
@@ -176,7 +176,13 @@ pub fn export(
     let digital: Vec<String> = netlist
         .elements
         .iter()
-        .filter(|e| e.kind.is_digital() || matches!(e.kind, K::Timer555 | K::Cd4066 { .. }))
+        .filter(|e| {
+            e.kind.is_digital()
+                || matches!(
+                    e.kind,
+                    K::Timer555 | K::Tlc555 | K::Lm393 | K::Cd4066 { .. }
+                )
+        })
         .map(|e| e.designator.clone())
         .collect();
     if !digital.is_empty() {
@@ -225,6 +231,8 @@ fn write_netlist(
             | K::LogicLed
             | K::Mcu { .. }
             | K::Timer555
+            | K::Tlc555
+            | K::Lm393
             | K::Cd4066 { .. } => continue,
             K::OpAmp { part } => match dunbrec_core::schematic::opamp_subckt(part) {
                 Some((name, text)) => {
@@ -994,6 +1002,7 @@ mod tests {
             ("UA741", amplifier("uA741")),
             ("TL072", amplifier("TL072")),
             ("NE5532", amplifier("NE5532")),
+            ("LM358", amplifier("LM358")),
             ("LM386", power),
             ("LM7805", fixed),
             ("LM317", adjustable),

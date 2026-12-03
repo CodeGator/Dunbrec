@@ -157,7 +157,8 @@ impl ChipCircuit {
 /// Pins of a single op-amp, as its circuits name them.
 const OPAMP_PORTS: &[&str] = &["inp", "inn", "vp", "vn", "out"];
 
-/// What a data sheet says of one amplifier, typically, at ±15 V and 25 °C.
+/// What a data sheet says of one amplifier, typically, at 25 °C and ±15 V (the
+/// LM358's at 5 V and 15 V).
 struct OpAmpFigures {
     name: &'static str,
     title: &'static str,
@@ -175,6 +176,12 @@ struct OpAmpFigures {
     supply: f64,
     /// How far short of either supply the output stops (V).
     headroom: f64,
+    /// For an amplifier made for a single supply: its inputs are PNP, and work
+    /// down to the negative supply, and its output comes this close to it (V),
+    /// with the model of the diode that holds it there.
+    to_ground: Option<(f64, &'static str)>,
+    /// Common-mode rejection (dB).
+    rejection: f64,
     /// Output short-circuit current (A).
     short_circuit: f64,
     /// The two parts of the open-loop output resistance (Ω).
@@ -199,6 +206,8 @@ const TL072: OpAmpFigures = OpAmpFigures {
     bias: 65e-12,
     supply: 1.4e-3,
     headroom: 1.5,
+    to_ground: None,
+    rejection: 100.0,
     short_circuit: 26e-3,
     output: (50.0, 75.0),
     input_resistance: None,
@@ -218,10 +227,33 @@ const NE5532: OpAmpFigures = OpAmpFigures {
     bias: 200e-9,
     supply: 4e-3,
     headroom: 2.0,
+    to_ground: None,
+    rejection: 100.0,
     short_circuit: 38e-3,
     output: (25.0, 25.0),
     input_resistance: Some(520e3),
     input_diodes: true,
+};
+
+/// TI SLOS068 (LM358). The output sinks as much as it sources, at any voltage:
+/// the real one sinks very little within half a volt of the negative supply.
+const LM358: OpAmpFigures = OpAmpFigures {
+    name: "LM358",
+    title: "LM358 operational amplifier, one of two (Dunbrec's model)",
+    diode_model: "DLM358",
+    transistor_model: "QLM358",
+    bandwidth: 0.7e6,
+    slew: 0.3e6,
+    gain: 100e3,
+    bias: 20e-9,
+    supply: 500e-6,
+    headroom: 1.5,
+    to_ground: Some((0.005, "DLM358L")),
+    rejection: 80.0,
+    short_circuit: 40e-3,
+    output: (150.0, 150.0),
+    input_resistance: None,
+    input_diodes: false,
 };
 
 /// The circuit of an op-amp other than the uA741, by part name. Chips with
@@ -230,6 +262,7 @@ pub fn opamp_circuit(part: &str) -> Option<ChipCircuit> {
     match part.to_ascii_lowercase().as_str() {
         "tl072" | "tl071" | "tl074" => Some(boyle(&TL072)),
         "ne5532" | "ne5532a" | "sa5532" => Some(boyle(&NE5532)),
+        "lm358" | "lm358a" | "lm158" | "lm258" | "lm2904" | "lm324" => Some(boyle(&LM358)),
         _ => None,
     }
 }
@@ -259,9 +292,16 @@ fn boyle(f: &OpAmpFigures) -> ChipCircuit {
     let ga = 1.0 / rc;
     let feedback = f.gain * rc / f.output.1;
     let swing = f.headroom + DROP;
+    // A sharper diode, a tenth of the others' drop, lets the output come
+    // right down to the negative supply.
+    let low_swing = f.to_ground.map_or(swing, |(short, _)| short + DROP / 10.0);
     let limit = f.short_circuit * 1e3 - DROP;
 
     let (d, q) = (f.diode_model, f.transistor_model);
+    let (polarity, kind) = match f.to_ground {
+        None => (Polarity::N, ModelKind::Npn),
+        Some(_) => (Polarity::P, ModelKind::Pnp),
+    };
     let mut c = ChipCircuit {
         name: f.name,
         title: f.title,
@@ -271,20 +311,31 @@ fn boyle(f: &OpAmpFigures) -> ChipCircuit {
             DeviceModel::new(d, ModelKind::Diode)
                 .with("IS", 800e-18)
                 .with("RS", 1.0),
-            DeviceModel::new(q, ModelKind::Npn)
+            DeviceModel::new(q, kind)
                 .with("IS", 800e-18)
                 .with("BF", tail / 2.0 / f.bias),
         ],
     };
-    // Input stage.
-    c.bjt("Q1", Polarity::N, ["11", "inn", "13"], q);
-    c.bjt("Q2", Polarity::N, ["12", "inp", "14"], q);
-    c.r("RC1", "vp", "11", rc);
-    c.r("RC2", "vp", "12", rc);
+    if let Some((_, name)) = f.to_ground {
+        let low = DeviceModel::new(name, ModelKind::Diode)
+            .with("IS", 800e-18)
+            .with("N", 0.1);
+        c.models.push(low);
+    }
+    // Input stage. The pair hangs from the positive supply when it is PNP,
+    // and so reaches down to the negative one.
+    c.bjt("Q1", polarity, ["11", "inn", "13"], q);
+    c.bjt("Q2", polarity, ["12", "inp", "14"], q);
+    let loads = if polarity == Polarity::N { "vp" } else { "vn" };
+    c.r("RC1", loads, "11", rc);
+    c.r("RC2", loads, "12", rc);
     c.c("C1", "11", "12", c1);
     c.r("RE1", "13", "10", degeneration);
     c.r("RE2", "14", "10", degeneration);
-    c.i("IEE", "10", "vn", tail);
+    match polarity {
+        Polarity::N => c.i("IEE", "10", "vn", tail),
+        Polarity::P => c.i("IEE", "vp", "10", tail),
+    }
     c.r("REE", "10", "99", 200.0 / tail);
     c.r("RP", "vp", "vn", 30.0 / (f.supply - tail));
     if let Some(ohms) = f.input_resistance {
@@ -301,8 +352,9 @@ fn boyle(f: &OpAmpFigures) -> ChipCircuit {
     // Gain stage with Miller compensation.
     let gm = |transconductance| K::Vccs { transconductance };
     c.add("GA", gm(ga), &["6", "0", "11", "12"]);
-    // Common-mode rejection of 100 dB.
-    c.add("GCM", gm(ga * 1e-5), &["0", "6", "10", "99"]);
+    // Common-mode rejection.
+    let common = ga * 10f64.powf(-f.rejection / 20.0);
+    c.add("GCM", gm(common), &["0", "6", "10", "99"]);
     c.r("R2", "6", "9", R2);
     c.c("C2", "6", "7", C2);
     // The output follows the current in R2, less what the clamps take.
@@ -310,7 +362,7 @@ fn boyle(f: &OpAmpFigures) -> ChipCircuit {
     c.add("FB_VB", f_(feedback), &["7", "99", "9", "0"]);
     c.v("VC", "vp", "vcs", swing);
     c.add("FB_VC", f_(-CLAMP), &["7", "99", "vcs", "53"]);
-    c.v("VE", "54", "ves", swing);
+    c.v("VE", "54", "ves", low_swing);
     c.add("FB_VE", f_(CLAMP), &["7", "99", "ves", "vn"]);
     c.v("VLP", "91", "vlps", limit);
     c.add("FB_VLP", f_(CLAMP), &["7", "99", "vlps", "0"]);
@@ -327,7 +379,8 @@ fn boyle(f: &OpAmpFigures) -> ChipCircuit {
     );
     c.r("RO1", "8", "out", f.output.0);
     c.diode("DC", "out", "53", d);
-    c.diode("DE", "54", "out", d);
+    let low = f.to_ground.map_or(d, |(_, name)| name);
+    c.diode("DE", "54", "out", low);
     c.diode("DLP", "90", "91", d);
     c.diode("DLN", "92", "90", d);
     c.diode("DP", "vn", "vp", d);
@@ -607,6 +660,7 @@ mod tests {
         let circuits = [
             opamp_circuit("TL072").unwrap(),
             opamp_circuit("NE5532").unwrap(),
+            opamp_circuit("LM358").unwrap(),
             lm386_circuit(),
             lm7805_circuit(),
             lm317_circuit(),
@@ -636,7 +690,7 @@ mod tests {
 
     #[test]
     fn opamp_sizes_are_possible() {
-        for part in ["TL072", "NE5532"] {
+        for part in ["TL072", "NE5532", "LM358"] {
             for e in opamp_circuit(part).unwrap().elements {
                 if let ComponentKind::Resistor { resistance } = e.kind {
                     assert!(resistance > 0.0, "{part} {}: {resistance}", e.name);

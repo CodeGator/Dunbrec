@@ -66,7 +66,7 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   `Composite` device with internal nodes `U1#<net>`; device indices still match netlist elements.
   - The 741 is the published Boyle macromodel, written twice: keep `macromodel::ua741` in step
     with its text in `dunbrec_core::opamp_subckt`, which SPICE export writes.
-  - The TL072, NE5532, LM386, 7805 and LM317 are defined once, in `dunbrec_core::chips`: the
+  - The LM358, TL072, NE5532, LM386, 7805 and LM317 are defined once, in `dunbrec_core::chips`: the
     simulator and the exported subcircuit both come from it. They are our own, from data sheet
     figures; don't paste in a maker's model file. A new op-amp needs its figures there and entries in
     `OPAMP_PARTS`, `opamp_subckt` and the properties help. `audio_ic_tests.rs` checks them.
@@ -77,6 +77,9 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
     through them. The LM386's bypass capacitor takes about 0.3 s to settle at 10 µF.
   - The 555's analog half is a composite; its comparators and latch are a digital part
     (`timer555_logic`). `ic_tests.rs` checks data-sheet behaviour.
+  - The TLC555 shares that logic. The LM393 is a digital part too (`lm393_logic`): a comparator
+    driving a switch, so neither exports to SPICE. `single_supply_tests.rs` checks them and the
+    LM358, whose PNP inputs and sharper lower clamp diode let it work down to ground.
 - **Live edits** go through `Transient::update_element`; `Ok(false)` means a restart is needed.
 - At 2.5 V an ADC reads 511 or 512, depending on source impedance.
 
