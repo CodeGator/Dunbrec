@@ -36,7 +36,9 @@ quotes; git has those.
   not yet tried in a window.
 - The assistant can make a new program file for a chip (`dunbrec-newfile`); the user tried it
   and it looked good (3 December).
-- 849 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+- A 555 or TLC555 oscillator now starts without a starting voltage on its capacitor (3
+  December); tested, not yet tried in a window.
+- 850 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -165,30 +167,28 @@ cargo fmt --all
    user tried both (3 December). Also open: no logic analyser data
    in its context; local models are weak at explaining circuits (untried idea: give them each
    net with everything on it).
-4. **A 555 or TLC555 oscillator never starts** unless its timing capacitor is given a starting
-   voltage (a real one starts by itself); the examples give one. Not fixed.
-5. **MCU firmware:** phases A–C built, D (more chips) not. See
+4. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
-6. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
+5. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
    expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
    Dunbrec has, and KiCad transformers with a split primary or two secondaries.
-7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
+6. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
    only files its circuit already has. A circuit waiting on the Projects screen is not opened by opening a project there.
-8. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
+7. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
    same-named open files may share a cursor and undo (untested).
-9. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
+8. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
    it did not happen again. If it does, record the file's changes while repeating the steps.
-10. **Responsiveness:** the DC operating point is calculated on its own thread
+9. **Responsiveness:** the DC operating point is calculated on its own thread
     (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
     first solve and reading the project's files are still on the interface thread: move them
     only if sluggishness shows, and agreed first.
-11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
+10. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
     as "singular", as transformers did before they were guarded (see the development notes).
     A relay's coil with its diode is guarded and tested.
-12. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
+11. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
     holds them will not work. Supporting them is not planned or agreed.
-13. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
+12. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
     one end of the jump may end the run as "timestep too small" (see Relays in the
     development notes).
 

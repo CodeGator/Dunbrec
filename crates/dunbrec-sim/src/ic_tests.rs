@@ -294,6 +294,38 @@ fn ne555_astable_frequency_and_duty() {
     );
 }
 
+/// A real 555 astable starts by itself: nothing has to say what its
+/// capacitor holds at the start.
+#[test]
+fn an_astable_starts_without_a_starting_voltage() {
+    let (ra, rb, cap) = (1e3, 10e3, 100e-9);
+    for kind in [K::Timer555, K::Tlc555] {
+        let netlist = NetlistBuilder::new()
+            .element("VCC", K::VoltageSource { waveform: dc(9.0) }, &["vcc", "0"])
+            .element("RA", r(ra), &["vcc", "dis"])
+            .element("RB", r(rb), &["dis", "timing"])
+            .element("CT", c(cap), &["timing", "0"])
+            .element("CC", c(10e-9), &["ctrl", "0"])
+            .element("RL", r(10e3), &["out", "0"])
+            .element(
+                "U1",
+                kind.clone(),
+                &["0", "timing", "out", "vcc", "ctrl", "timing", "dis", "vcc"],
+            )
+            .build();
+        let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+        let res = transient(circuit, TransientOptions::new(10e-3).with_max_step(20e-6)).unwrap();
+        let rises = rising_crossings(&res.times, res.voltage("out").unwrap(), 4.5);
+        assert!(rises.len() >= 5, "{kind:?}: rises {rises:?}");
+        let expected = std::f64::consts::LN_2 * (ra + 2.0 * rb) * cap;
+        let period = rises[rises.len() - 1] - rises[rises.len() - 2];
+        assert!(
+            (period / expected - 1.0).abs() < 0.03,
+            "{kind:?}: period {period} vs {expected}"
+        );
+    }
+}
+
 #[test]
 fn ne555_monostable_pulse_width() {
     // R = 10 kΩ, C = 100 nF: one 1.1 RC = 1.1 ms pulse per trigger.

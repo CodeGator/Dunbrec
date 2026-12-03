@@ -748,9 +748,12 @@ impl DigitalSystem {
 
     /// Begin event-driven simulation at `time`: clocks start ticking, and
     /// any output not yet consistent with its inputs (e.g. in a ring
-    /// oscillator, which has no steady state) is scheduled to change.
+    /// oscillator, which has no steady state) is scheduled to change. A
+    /// latch acts on what its inputs read now: in a 555 oscillator they
+    /// disagree with it, and nothing would cross a threshold to tell it.
     pub fn start(&mut self, time: f64) {
         for p in 0..self.parts.len() {
+            self.parts[p].update_latch();
             self.schedule_outputs(p, time);
             self.schedule_clock(p, time);
         }
