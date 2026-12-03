@@ -56,6 +56,9 @@ pub(crate) enum Event {
         time: f64,
         keeping_up: f64,
     },
+    /// The microcontroller pins that have carried too much, each with the
+    /// most it carried; sent when that changes.
+    Overloads(Vec<(String, f64)>),
     /// A live edit changed the circuit's structure; restart required.
     NeedsRestart,
     /// A microcontroller stopped at a breakpoint or finished a step. The
@@ -301,6 +304,8 @@ fn run(
     let mut keeping_up = 1.0;
     // Whether the interface has not been taking what is sent.
     let mut backed_up = false;
+    // The overloaded pins the interface has been told of.
+    let mut told: Vec<(String, f64)> = Vec::new();
 
     while !stop.load(Ordering::Relaxed) {
         // Commands.
@@ -391,6 +396,11 @@ fn run(
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
+        }
+
+        let overloads = sim.pin_overloads();
+        if overloads != told && events.try_send(Event::Overloads(overloads.clone())).is_ok() {
+            told = overloads;
         }
 
         if backed_up {

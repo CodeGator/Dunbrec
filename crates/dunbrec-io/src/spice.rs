@@ -681,10 +681,8 @@ impl Importer {
                     let model = t[5].clone();
                     let w = param("W").map(|v| value(v, number, "W")).transpose()?;
                     let l = param("L").map(|v| value(v, number, "L")).transpose()?;
-                    if w.is_some() || l.is_some() {
-                        self.mos_geometry
-                            .push((self.parts.len(), model.clone(), w, l));
-                    }
+                    self.mos_geometry
+                        .push((self.parts.len(), model.clone(), w, l));
                     let polarity = match self.models.get(&model).map(|m| m.kind) {
                         Some(ModelKind::Pmos) => Polarity::P,
                         _ => Polarity::N,
@@ -978,21 +976,53 @@ impl Importer {
             .collect();
     }
 
-    /// MOSFETs with their own W/L get a copy of their model with that size.
-    fn apply_mos_geometry(&mut self) {
-        for (index, model, w, l) in std::mem::take(&mut self.mos_geometry) {
-            let Some(base) = self.models.get(&model).cloned() else {
+    /// Give every MOSFET the size SPICE would: what its line states, else
+    /// what its model gives, else `default`. Dunbrec takes a size its model
+    /// does not give to be 1. Where the lines state nothing the size goes on
+    /// the model itself; one that states another size gets a copy.
+    fn apply_mos_geometry(&mut self, default: [f64; 2]) {
+        const SIZE: [&str; 2] = ["W", "L"];
+        let geometry = std::mem::take(&mut self.mos_geometry);
+        let originals = self.models.clone();
+        let wanted = |base: &DeviceModel, stated: [Option<f64>; 2]| {
+            [0, 1].map(|i| {
+                stated[i]
+                    .or_else(|| base.params.get(SIZE[i]).copied())
+                    .unwrap_or(default[i])
+            })
+        };
+        let size_of = |m: &DeviceModel| SIZE.map(|p| m.get_or(p, 1.0));
+        let resize = |m: &mut DeviceModel, size: [f64; 2]| {
+            for (p, v) in SIZE.into_iter().zip(size) {
+                if m.get_or(p, 1.0) != v {
+                    m.set(p, v);
+                }
+            }
+        };
+        for (_, model, w, l) in &geometry {
+            if w.is_none()
+                && l.is_none()
+                && let Some(base) = originals.get(model)
+            {
+                let mut sized = base.clone();
+                resize(&mut sized, wanted(base, [None, None]));
+                self.models.insert(sized);
+            }
+        }
+        for (index, model, w, l) in geometry {
+            if w.is_none() && l.is_none() {
+                continue;
+            }
+            let (Some(base), Some(now)) = (originals.get(&model), self.models.get(&model)) else {
                 continue;
             };
-            let designator = self.parts[index].designator.clone();
-            let mut sized = base;
-            sized.name = format!("{model}_{designator}");
-            if let Some(w) = w {
-                sized.set("W", w);
+            let size = wanted(base, [w, l]);
+            if size == size_of(now) {
+                continue;
             }
-            if let Some(l) = l {
-                sized.set("L", l);
-            }
+            let mut sized = base.clone();
+            sized.name = format!("{model}_{}", self.parts[index].designator);
+            resize(&mut sized, size);
             if let K::Mosfet { model, .. } = &mut self.parts[index].kind {
                 model.clone_from(&sized.name);
             }
@@ -1105,6 +1135,38 @@ fn transformer_name(c: &Coupling, taken: &mut HashSet<String>) -> String {
     name
 }
 
+/// The width and length (m) SPICE gives a MOSFET whose line and model state
+/// none: 100 µm, or what `.options defw=` and `defl=` say. In a netlist
+/// Dunbrec exported it is 1: those it writes now state every size, and older
+/// ones left out the size where Dunbrec meant 1.
+fn default_mos_size(text: &str, lines: &[Line]) -> [f64; 2] {
+    if text
+        .lines()
+        .nth(1)
+        .is_some_and(|l| l.starts_with("* Exported by Dunbrec "))
+    {
+        return [1.0, 1.0];
+    }
+    let mut size = [1e-4, 1e-4];
+    for line in outside_chips(lines) {
+        let t = tokens(&line.text);
+        if !t.first().is_some_and(|f| {
+            f.eq_ignore_ascii_case(".options") || f.eq_ignore_ascii_case(".option")
+        }) {
+            continue;
+        }
+        for (key, value) in t.iter().filter_map(|word| word.split_once('=')) {
+            let at = ["defw", "defl"]
+                .iter()
+                .position(|k| key.eq_ignore_ascii_case(k));
+            if let (Some(at), Ok(v)) = (at, parse_spice(value)) {
+                size[at] = v;
+            }
+        }
+    }
+    size
+}
+
 /// Read a SPICE netlist.
 ///
 /// # Errors
@@ -1135,7 +1197,7 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
     }
     imp.lines(&lines, "", &HashMap::new(), 0)?;
     imp.resolve_current_controlled()?;
-    imp.apply_mos_geometry();
+    imp.apply_mos_geometry(default_mos_size(text, &lines));
     // Last, as it takes parts out, and the steps above count them.
     imp.make_transformers();
 
@@ -1365,6 +1427,42 @@ mod tests {
         let sized = imp.models.get(model).unwrap();
         assert_eq!(sized.get_or("W", 0.0), 10e-6);
         assert_eq!(sized.get_or("KP", 0.0), 2e-5);
+    }
+
+    #[test]
+    fn a_mosfet_with_no_size_gets_the_one_spice_would_give() {
+        // The size each MOSFET of `deck` ends up with, and its model's name.
+        let sizes = |deck: &str| -> Vec<(String, f64, f64)> {
+            let imp = import(deck).unwrap();
+            imp.parts
+                .iter()
+                .filter_map(|p| match &p.kind {
+                    K::Mosfet { model, .. } => {
+                        let m = imp.models.get(model).unwrap();
+                        Some((model.clone(), m.get_or("W", 1.0), m.get_or("L", 1.0)))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let size = |model: &str, w: f64, l: f64| (model.to_string(), w, l);
+        let plain = "t\nM1 d g 0 0 MN\n.model MN NMOS(KP=1m)\n";
+        assert_eq!(sizes(plain), [size("MN", 1e-4, 1e-4)]);
+        // What the line leaves out comes from the model, then from 100 um.
+        let partly = "t\nM1 d g 0 0 MN\nM2 d g 0 0 MN W=20u\n\
+                      .model MN NMOS(KP=1m L=5u)\n";
+        assert_eq!(
+            sizes(partly),
+            [size("MN", 1e-4, 5e-6), size("MN_M2", 20e-6, 5e-6)]
+        );
+        // The netlist's own defaults.
+        let options = "t\nM1 d g 0 0 MN\n.options defw=30u defl=3u\n\
+                       .model MN NMOS(KP=1m)\n";
+        assert_eq!(sizes(options), [size("MN", 30e-6, 3e-6)]);
+        // An export of Dunbrec's from before it stated every size meant 1.
+        let old = "t\n* Exported by Dunbrec 0.11.0\nM1 d g 0 0 MN\n\
+                   .model MN NMOS(KP=1m)\n";
+        assert_eq!(sizes(old), [size("MN", 1.0, 1.0)]);
     }
 
     #[test]

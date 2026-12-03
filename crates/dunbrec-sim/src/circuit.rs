@@ -16,8 +16,9 @@ use crate::digital::{CMOS_5V, DigitalDriver, InputSense, NullDevice, PartSpec, S
 use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
-    CD4066_EDGE, CD4066_R_OFF, Composite, TIMER555_EDGE, TIMER555_PORTS, TIMER555_R_OFF,
-    TIMER555_R_ON, cd4066, earphone, led_display, lm317, lm386, lm7805, opamp, speaker, timer555,
+    CD4066_EDGE, CD4066_R_OFF, Composite, LM393_EDGE, LM393_PORTS, LM393_R_ON, TIMER555_EDGE,
+    TIMER555_PORTS, TIMER555_R_OFF, TIMER555_R_ON, TLC555_EDGE, TLC555_R_ON, cd4066, earphone,
+    led_display, lm317, lm386, lm393, lm7805, opamp, speaker, timer555, tlc555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
@@ -132,7 +133,17 @@ impl Circuit {
                 digital.push(spec);
                 continue;
             }
-            if let ComponentKind::Timer555 = element.kind {
+            if let ComponentKind::Lm393 = element.kind {
+                let (spec, switch) = lm393_logic(index, element, devices.len());
+                devices.push(Box::new(switch));
+                slots.push((None, None));
+                digital.push(spec);
+                continue;
+            }
+            if matches!(
+                element.kind,
+                ComponentKind::Timer555 | ComponentKind::Tlc555
+            ) {
                 let (spec, switches) = timer555_logic(
                     index,
                     element,
@@ -416,9 +427,52 @@ const TIMER555_HYSTERESIS: f64 = 1e-3;
 /// The 555's RESET pin clears it below about 0.7 V (rising and falling
 /// switching points, V).
 const TIMER555_RESET: (f64, f64) = (0.8, 0.6);
+/// The same for the TLC555, about 1.1 V.
+const TLC555_RESET: (f64, f64) = (1.2, 1.0);
+
+/// The LM393 counts as powered above these supply voltages (rising and
+/// falling, V); below, its output is let go.
+const LM393_POWERED: (f64, f64) = (1.9, 1.8);
+
+/// The logic half of an LM393 comparator: it compares its inputs, and its
+/// output transistor, returned for the caller to add to the circuit as device
+/// `driver`, conducts while `in-` is above `in+`.
+fn lm393_logic(index: usize, element: &Element, driver: usize) -> (PartSpec, SwitchDriver) {
+    let pin = |name: &str| {
+        let i = LM393_PORTS
+            .iter()
+            .position(|&p| p == name)
+            .expect("LM393 pin");
+        element.nodes[i]
+    };
+    let inputs = vec![
+        InputSense::comparator(pin("in+"), pin("in-"), TIMER555_HYSTERESIS),
+        InputSense {
+            p: pin("V+"),
+            n: pin("V-"),
+            rise: LM393_POWERED.0,
+            fall: LM393_POWERED.1,
+        },
+    ];
+    let switch = SwitchDriver::new(
+        format!("{}:out", element.designator),
+        (pin("out"), pin("V-")),
+        (LM393_R_ON, TIMER555_R_OFF),
+        LM393_EDGE,
+        CMOS_5V,
+    );
+    let spec = PartSpec {
+        element: index,
+        kind: element.kind.clone(),
+        inputs,
+        drivers: vec![driver],
+        output_nodes: vec![None],
+    };
+    (spec, switch)
+}
 
 /// The logic half of a 555 placed as element `index`, whose analog half is
-/// `device` (a [`Composite`] of [`timer555`]): the trigger comparator (high
+/// `device` (a [`Composite`] of [`timer555`] or [`tlc555`]): the trigger comparator (high
 /// while TRIG is below the 1/3 VCC tap), the threshold comparator (high while
 /// THR is above CTRL, 2/3 VCC), the RESET input, and three switches — output
 /// to the high-side supply, output to GND, and DIS to GND. The switches are
@@ -447,30 +501,39 @@ fn timer555_logic(
         NodeId(first_internal.expect("555 has internal nets").0 + k)
     };
     let (gnd, out) = (pin("GND"), pin("OUT"));
+    let reset = match element.kind {
+        ComponentKind::Tlc555 => TLC555_RESET,
+        _ => TIMER555_RESET,
+    };
     let inputs = vec![
         InputSense::comparator(internal("mid"), pin("TRIG"), TIMER555_HYSTERESIS),
         InputSense::comparator(pin("THR"), pin("CTRL"), TIMER555_HYSTERESIS),
         InputSense {
             p: pin("RESET"),
             n: gnd,
-            rise: TIMER555_RESET.0,
-            fall: TIMER555_RESET.1,
+            rise: reset.0,
+            fall: reset.1,
         },
     ];
+    // The bipolar chip's output stops short of VCC; the CMOS one reaches it.
+    let (high, r_on, edge) = match element.kind {
+        ComponentKind::Tlc555 => (pin("VCC"), TLC555_R_ON, TLC555_EDGE),
+        _ => (internal("high"), TIMER555_R_ON, TIMER555_EDGE),
+    };
     let paths = [
-        ("out-high", internal("high"), out),
+        ("out-high", high, out),
         ("out-low", out, gnd),
         ("discharge", pin("DIS"), gnd),
     ];
     let switches: Vec<SwitchDriver> = paths
         .iter()
-        .zip(TIMER555_R_ON)
+        .zip(r_on)
         .map(|(&(what, a, b), r_on)| {
             SwitchDriver::new(
                 format!("{}:{what}", element.designator),
                 (a, b),
                 (r_on, TIMER555_R_OFF),
-                TIMER555_EDGE,
+                edge,
                 CMOS_5V,
             )
         })
@@ -679,6 +742,8 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         }
         ComponentKind::OpAmp { part } => op_amp(e, part)?,
         ComponentKind::Timer555 => Box::new(Composite::new(name, timer555(), &e.nodes)?),
+        ComponentKind::Tlc555 => Box::new(Composite::new(name, tlc555(), &e.nodes)?),
+        ComponentKind::Lm393 => Box::new(Composite::new(name, lm393(), &e.nodes)?),
         ComponentKind::Lm386 => Box::new(Composite::new(name, lm386(), &e.nodes)?),
         ComponentKind::Lm7805 => Box::new(Composite::new(name, lm7805(), &e.nodes)?),
         ComponentKind::Lm317 => Box::new(Composite::new(name, lm317(), &e.nodes)?),

@@ -986,6 +986,8 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Mcu { firmware, .. } => firmware_label(firmware),
         ComponentKind::OpAmp { part } => part.clone(),
         ComponentKind::Timer555 => "NE555".into(),
+        ComponentKind::Tlc555 => "TLC555".into(),
+        ComponentKind::Lm393 => "LM393".into(),
         ComponentKind::Lm386 => "LM386".into(),
         ComponentKind::Lm7805 => "7805".into(),
         ComponentKind::Lm317 => "LM317".into(),

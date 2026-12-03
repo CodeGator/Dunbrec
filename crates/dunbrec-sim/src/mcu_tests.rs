@@ -33,6 +33,33 @@ fn mcu(firmware: &str) -> K {
     }
 }
 
+/// A pin driven high into a load is reported only if the load takes more
+/// than the pin is meant to give.
+#[test]
+fn a_pin_that_carries_too_much_is_reported() {
+    for (ohms, too_much) in [(100.0, true), (330.0, false)] {
+        let mut a = Asm::new();
+        a.sbi(io::DDRB, 5);
+        a.sbi(io::PORTB, 5);
+        a.label("loop");
+        a.rjmp("loop");
+        let b = NetlistBuilder::new().element("RL", r(ohms), &["D13", "0"]);
+        let tag = format!("load{ohms}");
+        let circuit = circuit_with_program(b, &a, &tag);
+        let mut sim = start(circuit, TransientOptions::new(1e-3).with_max_step(5e-6)).unwrap();
+        while sim.step().unwrap().is_some() {}
+        let found = sim.pin_overloads();
+        if too_much {
+            let expected = 5.0 / (ohms + MCU_R_OUT);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].0, "U1:D13");
+            assert!((found[0].1 - expected).abs() < 1e-3, "{found:?}");
+        } else {
+            assert!(found.is_empty(), "{found:?}");
+        }
+    }
+}
+
 /// MCU pin nets: "D0".."D13", "A0".."A5".
 fn pins() -> Vec<String> {
     dunbrec_mcu::ARDUINO_NAMES

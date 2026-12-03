@@ -1,7 +1,8 @@
-//! Cross-check of Dunbrec's DC operating point against ngspice.
+//! Cross-check of Dunbrec's results against ngspice: the DC operating point
+//! (voltages and currents), small-signal (AC) responses and transients.
 //!
 //! Each example that can be exported as a SPICE netlist is exported, solved by
-//! ngspice (`.op`) and by Dunbrec, and the voltages of every net are compared.
+//! ngspice and by Dunbrec, and the two sets of results are compared.
 //! ngspice is a development reference only: it is never shipped, and these
 //! tests do nothing when it is not installed.
 //!
@@ -171,6 +172,38 @@ fn regulator_at_12_volts() -> Schematic {
     s.add_component(K::Ground, Point::new(30, 30));
     s.add_label("GND", Point::new(30, 30));
     s
+}
+
+/// An LM358 on a single 5 V supply, amplifying 0.2 V by 11 into 10 kΩ.
+fn lm358_on_5_volts() -> Schematic {
+    use dunbrec_core::{ComponentKind as K, Point, Waveform};
+    let mut s = Schematic::new();
+    let source = |volts| K::VoltageSource {
+        waveform: Waveform::Dc(volts),
+    };
+    let r = |ohms| K::Resistor { resistance: ohms };
+    let amplifier = K::OpAmp {
+        part: "LM358".into(),
+    };
+    part(&mut s, source(5.0), 0, &["VCC", "GND"]);
+    part(&mut s, source(0.2), 10, &["VIN", "GND"]);
+    part(&mut s, amplifier, 20, &["VIN", "INV", "VCC", "GND", "VOUT"]);
+    part(&mut s, r(10e3), 30, &["VOUT", "INV"]);
+    part(&mut s, r(1e3), 40, &["INV", "GND"]);
+    part(&mut s, r(10e3), 50, &["VOUT", "GND"]);
+    s.add_component(K::Ground, Point::new(60, 60));
+    s.add_label("GND", Point::new(60, 60));
+    s
+}
+
+#[test]
+fn lm358_matches_ngspice() {
+    let Some(program) = find_ngspice() else {
+        eprintln!("ngspice not found (set NGSPICE): skipping");
+        return;
+    };
+    let problems = compare(&program, "LM358 on 5 V", &lm358_on_5_volts()).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
 }
 
 #[test]
@@ -548,4 +581,451 @@ fn transients_match_ngspice() {
     }
     eprintln!("skipped:\n  {}", skipped.join("\n  "));
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// Currents at the DC operating point
+
+/// Currents this close are the same (A): well above ngspice's `abstol` of
+/// 1 pA and the leakage across a junction, well below anything of interest.
+const CURRENT_ABSOLUTE: f64 = 1e-9;
+
+/// What the exporter calls the element of the part `designator`, in lower
+/// case: it starts with SPICE's letter for it.
+fn spice_element(letter: char, designator: &str) -> String {
+    let d: String = designator
+        .chars()
+        .map(|c| match c {
+            c if c.is_ascii_alphanumeric() || c == '_' || c == '.' => c.to_ascii_lowercase(),
+            _ => '_',
+        })
+        .collect();
+    if d.starts_with(letter) {
+        d
+    } else {
+        format!("{letter}{d}")
+    }
+}
+
+/// ngspice's own tolerance is loose enough that a current read from a steep
+/// junction is still 0.3 % out, so it is asked to settle further.
+const SETTLE: &str = "option reltol=1e-6";
+
+/// For each current Dunbrec lists for `element` that ngspice can give too:
+/// Dunbrec's name for it, and the ngspice vectors that add up to it. Nothing
+/// for capacitors (no current at DC) and for chips, which are subcircuits.
+fn current_vectors(element: &dunbrec_core::Element) -> Vec<(String, Vec<String>)> {
+    use dunbrec_core::ComponentKind as K;
+    let d = element.designator.as_str();
+    let one = |vector: String| vec![(d.to_string(), vec![vector])];
+    let resistor = |suffix: &str| format!("@{}{suffix}[i]", spice_element('r', d));
+    let diode = |suffix: &str| format!("@{}{suffix}[id]", spice_element('d', d));
+    match &element.kind {
+        K::Resistor { .. } | K::Switch { .. } | K::Speaker { .. } => one(resistor("")),
+        K::Potentiometer { .. } => one(resistor("_a")),
+        K::MultiSwitch { .. } => one(resistor("_1")),
+        // The coil's wire, and the losses beside it.
+        K::Relay { .. } => vec![(d.to_string(), vec![resistor(""), resistor("_loss")])],
+        K::Inductor { .. } => one(format!("{}#branch", spice_element('l', d))),
+        K::VoltageSource { .. } => one(format!("{}#branch", spice_element('v', d))),
+        K::CurrentSource { .. } | K::Microphone { .. } => {
+            one(format!("@{}[current]", spice_element('i', d)))
+        }
+        K::Transformer { .. } => {
+            let first = element.kind.windings()[0].name.to_ascii_lowercase();
+            one(format!("l{}_{first}#branch", d.to_ascii_lowercase()))
+        }
+        K::Diode { .. } | K::Led { .. } => one(diode("")),
+        K::Bjt { .. } => one(format!("@{}[ic]", spice_element('q', d))),
+        K::Mosfet { .. } => one(format!("@{}[id]", spice_element('m', d))),
+        kind => {
+            let segments = kind.led_segments().map_or(0, |s| s.1.len());
+            (0..segments)
+                .map(|i| {
+                    let segment = kind.segment_name(i);
+                    (
+                        dunbrec_sim::lamp_name(d, segment),
+                        vec![diode(&format!("_{}", segment.to_ascii_lowercase()))],
+                    )
+                })
+                .collect()
+        }
+    }
+}
+
+/// The currents compared and the differences found for one schematic.
+fn compare_currents(
+    program: &PathBuf,
+    name: &str,
+    s: &Schematic,
+) -> Result<(usize, Vec<String>), String> {
+    let nl = build_netlist(s);
+    let wanted: Vec<(String, Vec<String>)> = nl.elements.iter().flat_map(current_vectors).collect();
+    let mut directives = vec![
+        ".control".to_string(),
+        "set numdgt=12".to_string(),
+        SETTLE.to_string(),
+        "op".to_string(),
+    ];
+    directives.extend(
+        wanted
+            .iter()
+            .flat_map(|(_, vectors)| vectors)
+            .map(|v| format!("print {v}")),
+    );
+    directives.push(".endc".to_string());
+    let netlist = export(s, name, &directives).map_err(|e| format!("{e:?}"))?;
+    let tag = format!("{}-current", name.replace(' ', "_"));
+    let file =
+        std::env::temp_dir().join(format!("dunbrec-ngspice-{}-{tag}.cir", std::process::id()));
+    std::fs::write(&file, &netlist).map_err(|e| e.to_string())?;
+    let output = Command::new(program).arg("-b").arg(&file).output();
+    let _ = std::fs::remove_file(&file);
+    let text = String::from_utf8_lossy(&output.map_err(|e| e.to_string())?.stdout).into_owned();
+    // Lines of the form `@r1[i] = 1.0e-03`.
+    let theirs = |vector: &str| {
+        text.lines().find_map(|line| {
+            let (left, right) = line.split_once('=')?;
+            (left.trim().eq_ignore_ascii_case(vector)).then(|| right.trim().parse::<f64>().ok())?
+        })
+    };
+    let circuit = Circuit::from_netlist(&nl, &s.models).map_err(|e| format!("{e:?}"))?;
+    let op = operating_point(&circuit).map_err(|e| format!("{e:?}"))?;
+    let tolerance = Tolerance {
+        relative: RELATIVE,
+        absolute: CURRENT_ABSOLUTE,
+    };
+    let mut problems = Vec::new();
+    let mut compared = 0;
+    for (ours_name, vectors) in &wanted {
+        let ours = op
+            .current(ours_name)
+            .ok_or_else(|| format!("Dunbrec lists no current for {ours_name}"))?;
+        let Some(parts) = vectors
+            .iter()
+            .map(|v| theirs(v))
+            .collect::<Option<Vec<_>>>()
+        else {
+            problems.push(format!("{name}: {ours_name}: ngspice gave no {vectors:?}"));
+            continue;
+        };
+        let reversed = nl.elements.iter().any(|e| {
+            e.designator == *ours_name
+                && matches!(
+                    e.kind,
+                    dunbrec_core::ComponentKind::Mosfet {
+                        polarity: dunbrec_core::Polarity::P,
+                        ..
+                    }
+                )
+        });
+        // ngspice gives a P-channel MOSFET's current the other way round.
+        let their: f64 = parts.iter().sum::<f64>() * if reversed { -1.0 } else { 1.0 };
+        compared += 1;
+        if !agree(ours, their, tolerance) {
+            problems.push(format!(
+                "{name}: I({ours_name}): Dunbrec {ours:.6e}, ngspice {their:.6e}"
+            ));
+        }
+    }
+    Ok((compared, problems))
+}
+
+/// Every example that can be exported, the powered 7805 and the LM358.
+fn exportable() -> Vec<(String, Schematic)> {
+    let mut cases: Vec<(String, Schematic)> = examples()
+        .iter()
+        .map(|ex| (ex.name.to_string(), (ex.build)()))
+        .filter(|(name, s)| export(s, name, &[]).is_ok())
+        .collect();
+    cases.push(("7805 at 12 V".to_string(), regulator_at_12_volts()));
+    cases.push(("LM358 on 5 V".to_string(), lm358_on_5_volts()));
+    cases
+}
+
+#[test]
+fn currents_match_ngspice() {
+    let Some(program) = find_ngspice() else {
+        eprintln!("ngspice not found (set NGSPICE): skipping");
+        return;
+    };
+    let mut problems = Vec::new();
+    for (name, s) in exportable() {
+        let (compared, found) = compare_currents(&program, &name, &s).unwrap();
+        eprintln!("{name:<32} {compared} currents, {} differ", found.len());
+        problems.extend(found);
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// AC analysis
+
+/// Gains this close are the same, in volts for each volt (or amp) put in: a
+/// millionth is 120 dB down.
+const AC_ABSOLUTE: f64 = 1e-6;
+/// The largest difference, as a share of the larger of the two responses.
+const AC_RELATIVE: f64 = 2e-3;
+const AC_FROM: f64 = 1.0;
+const AC_TO: f64 = 1e7;
+const AC_PER_DECADE: usize = 10;
+
+/// The worst difference between the two programs' responses to the source
+/// `source`, over every net and frequency: as a share of the response, with
+/// where it was. `None` if no net responds at all.
+fn compare_ac(
+    program: &PathBuf,
+    name: &str,
+    s: &Schematic,
+    source: &str,
+) -> Result<Option<(f64, String)>, String> {
+    use dunbrec_sim::{ac_analysis, log_frequencies};
+    let nl = build_netlist(s);
+    let spice_names = dunbrec_io::spice_export::net_names(&nl);
+    let nets: Vec<(usize, &String)> = spice_names
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !dunbrec_core::NodeId(*i).is_ground())
+        .collect();
+    let columns: Vec<String> = nets.iter().map(|(_, n)| format!("v({n})")).collect();
+    let tag = format!("{}-{source}-ac", name.replace(' ', "_"));
+    let out = format!("dunbrec-ngspice-{}-{tag}.out", std::process::id());
+    let directives = vec![
+        ".control".to_string(),
+        "set numdgt=12".to_string(),
+        SETTLE.to_string(),
+        format!("ac dec {AC_PER_DECADE} {AC_FROM:e} {AC_TO:e}"),
+        format!("wrdata {out} {}", columns.join(" ")),
+        ".endc".to_string(),
+    ];
+    let netlist = export(s, name, &directives).map_err(|e| format!("{e:?}"))?;
+    // Drive the one source: `AC 1` at the end of its line.
+    let element = nl
+        .elements
+        .iter()
+        .find(|e| e.designator == source)
+        .ok_or_else(|| format!("no {source}"))?;
+    let letter = match element.kind {
+        dunbrec_core::ComponentKind::VoltageSource { .. } => 'v',
+        _ => 'i',
+    };
+    let wanted = spice_element(letter, source);
+    let netlist: String = netlist
+        .lines()
+        .map(|line| {
+            let first = line.split_whitespace().next().unwrap_or("");
+            if first.eq_ignore_ascii_case(&wanted) {
+                format!("{line} AC 1\n")
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+
+    let dir = std::env::temp_dir();
+    let cir = format!("dunbrec-ngspice-{}-{tag}.cir", std::process::id());
+    std::fs::write(dir.join(&cir), netlist).map_err(|e| e.to_string())?;
+    let run = Command::new(program)
+        .current_dir(&dir)
+        .args(["-b", &cir])
+        .output();
+    let data = std::fs::read_to_string(dir.join(&out));
+    let _ = std::fs::remove_file(dir.join(&cir));
+    let _ = std::fs::remove_file(dir.join(&out));
+    run.map_err(|e| e.to_string())?;
+    let data = data.map_err(|e| format!("ngspice wrote no results: {e}"))?;
+    // Rows of (frequency, real, imaginary), three for each net asked for.
+    let rows: Vec<Vec<f64>> = data
+        .lines()
+        .map(|line| {
+            line.split_whitespace()
+                .filter_map(|w| w.parse().ok())
+                .collect::<Vec<f64>>()
+        })
+        .filter(|row| row.len() == 3 * nets.len())
+        .collect();
+
+    let frequencies = log_frequencies(AC_FROM, AC_TO, AC_PER_DECADE);
+    if rows.len() != frequencies.len() {
+        return Err(format!(
+            "ngspice gave {} frequencies, not {}",
+            rows.len(),
+            frequencies.len()
+        ));
+    }
+    let ours = ac_analysis(&nl, &s.models, source, &frequencies).map_err(|e| e.to_string())?;
+    let mut worst: Option<(f64, String)> = None;
+    for (column, (index, _)) in nets.iter().enumerate() {
+        let Some(node) = ours.node(&nl.nodes[*index].name) else {
+            continue;
+        };
+        for ((row, a), f) in rows.iter().zip(ours.response(node)).zip(&frequencies) {
+            if (row[3 * column] / f - 1.0).abs() > 1e-6 {
+                return Err(format!("frequencies differ: {} and {f}", row[3 * column]));
+            }
+            let (re, im) = (row[3 * column + 1], row[3 * column + 2]);
+            let size = a.norm().max(re.hypot(im));
+            if size <= AC_ABSOLUTE {
+                continue;
+            }
+            let apart = (a.re - re).hypot(a.im - im);
+            let share = (apart - AC_ABSOLUTE).max(0.0) / size;
+            if worst.as_ref().is_none_or(|(w, _)| share > *w) {
+                let at = format!(
+                    "{} at {f:.4e} Hz: Dunbrec {:.6e}, ngspice {:.6e}",
+                    nl.nodes[*index].name,
+                    a.norm(),
+                    re.hypot(im)
+                );
+                worst = Some((share, at));
+            }
+        }
+    }
+    Ok(worst)
+}
+
+#[test]
+fn ac_responses_match_ngspice() {
+    use dunbrec_core::ComponentKind as K;
+    let Some(program) = find_ngspice() else {
+        eprintln!("ngspice not found (set NGSPICE): skipping");
+        return;
+    };
+    let mut problems = Vec::new();
+    let mut responding = 0;
+    for (name, s) in exportable() {
+        let sources: Vec<String> = build_netlist(&s)
+            .elements
+            .iter()
+            .filter(|e| matches!(e.kind, K::VoltageSource { .. } | K::CurrentSource { .. }))
+            .map(|e| e.designator.clone())
+            .collect();
+        for source in sources {
+            match compare_ac(&program, &name, &s, &source) {
+                Ok(Some((share, at))) => {
+                    responding += 1;
+                    eprintln!("{name:<32} {source}: worst {:.4} % ({at})", 100.0 * share);
+                    if share > AC_RELATIVE {
+                        problems.push(format!("{name} from {source}: {at}"));
+                    }
+                }
+                Ok(None) => eprintln!("{name:<32} {source}: no net responds"),
+                Err(e) => problems.push(format!("{name} from {source}: {e}")),
+            }
+        }
+    }
+    assert!(responding > 10, "only {responding} comparisons");
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// Netlists from elsewhere
+
+/// A MOSFET amplifier as someone else might write it: `size` after the
+/// model's name on the MOSFET, `model` among the model's parameters, and the
+/// line `options`. The capacitances are per metre of width, as SPICE has them.
+fn foreign_amplifier(size: &str, model: &str, options: &str) -> String {
+    format!(
+        "foreign amplifier\n\
+         V1 vdd 0 DC 5\n\
+         V2 in 0 DC 2\n\
+         RG in g 10k\n\
+         RD vdd d 1k\n\
+         M1 d g 0 0 MN {size}\n\
+         .model MN NMOS(VTO=1 KP=2m CGSO=2e-7 CGDO=1e-7 CBD=5p {model})\n\
+         {options}\n"
+    )
+}
+
+/// However such a netlist states a MOSFET's size, or leaves it out, what
+/// Dunbrec imports behaves as ngspice has the netlist itself.
+#[test]
+fn imported_mosfet_sizes_match_ngspice() {
+    use dunbrec_sim::{ac_analysis, log_frequencies};
+    let Some(program) = find_ngspice() else {
+        eprintln!("ngspice not found (set NGSPICE): skipping");
+        return;
+    };
+    let frequencies = log_frequencies(AC_FROM, AC_TO, AC_PER_DECADE);
+    for (tag, size, model, options) in [
+        ("both", "W=100u L=10u", "", ""),
+        ("neither", "", "", ""),
+        ("width", "W=100u", "", ""),
+        ("length", "L=10u", "", ""),
+        ("model", "", "W=100u L=10u", ""),
+        ("options", "", "", ".options defw=100u defl=10u"),
+    ] {
+        let text = foreign_amplifier(size, model, options);
+
+        // ngspice, on the netlist as written.
+        let out = format!("dunbrec-ngspice-{}-{tag}.out", std::process::id());
+        let cir = format!("dunbrec-ngspice-{}-{tag}.cir", std::process::id());
+        let dir = std::env::temp_dir();
+        let deck = format!(
+            "{}.control\n\
+             set numdgt=12\n\
+             {SETTLE}\n\
+             op\n\
+             print v(d)\n\
+             ac dec {AC_PER_DECADE} {AC_FROM:e} {AC_TO:e}\n\
+             wrdata {out} v(d)\n\
+             .endc\n\
+             .end\n",
+            text.replace("V2 in 0 DC 2", "V2 in 0 DC 2 AC 1")
+        );
+        std::fs::write(dir.join(&cir), deck).unwrap();
+        let run = Command::new(&program)
+            .current_dir(&dir)
+            .args(["-b", &cir])
+            .output()
+            .unwrap();
+        let data = std::fs::read_to_string(dir.join(&out)).unwrap();
+        let _ = std::fs::remove_file(dir.join(&cir));
+        let _ = std::fs::remove_file(dir.join(&out));
+        let their_dc: f64 = String::from_utf8_lossy(&run.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix("v(d) = ")?.trim().parse().ok())
+            .expect("v(d)");
+        let their_ac: Vec<(f64, f64)> = data
+            .lines()
+            .filter_map(|l| {
+                let n: Vec<f64> = l
+                    .split_whitespace()
+                    .filter_map(|w| w.parse().ok())
+                    .collect();
+                (n.len() == 3).then(|| (n[1], n[2]))
+            })
+            .collect();
+        assert_eq!(their_ac.len(), frequencies.len());
+
+        // Dunbrec, on what it imports.
+        let s = dunbrec_io::spice::import(&text).unwrap().to_schematic();
+        let nl = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&nl, &s.models).unwrap();
+        let drain = nl
+            .nodes
+            .iter()
+            .position(|n| n.name.eq_ignore_ascii_case("d"))
+            .expect("net d");
+        let name = &nl.nodes[drain].name;
+        let our_dc = operating_point(&circuit)
+            .unwrap()
+            .voltage_by_name(name)
+            .unwrap();
+        let ac = ac_analysis(&nl, &s.models, "V2", &frequencies).unwrap();
+        let ours = ac.response(ac.node(name).unwrap());
+
+        assert!(
+            agree(our_dc, their_dc, STANDARD),
+            "{tag}: v(d) Dunbrec {our_dc}, ngspice {their_dc}"
+        );
+        for ((a, &(re, im)), f) in ours.iter().zip(&their_ac).zip(&frequencies) {
+            let apart = (a.re - re).hypot(a.im - im);
+            let size = a.norm().max(re.hypot(im));
+            assert!(
+                apart <= AC_ABSOLUTE + AC_RELATIVE * size,
+                "{tag} at {f:.4e} Hz: Dunbrec {a}, ngspice {re}{im:+}i"
+            );
+        }
+    }
 }

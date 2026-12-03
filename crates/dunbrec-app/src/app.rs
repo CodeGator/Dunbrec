@@ -245,8 +245,8 @@ pub(crate) struct DunbrecApp {
     /// A circuit is open (opened, made, or imported). With none open the
     /// schematic is not shown and nothing that acts on a circuit can be done.
     circuit_open: bool,
-    /// A circuit file the program was started with that is in no project;
-    /// the Projects screen offers to make one for it.
+    /// A circuit file the program was started with for which no project was
+    /// found; the Projects screen offers to make one for it.
     waiting_circuit: Option<PathBuf>,
     assistant: crate::assistant::Assistant,
 
@@ -381,8 +381,9 @@ impl DunbrecApp {
         cc.egui_ctx.set_fonts(crate::fonts::definitions());
         cc.egui_ctx.set_theme(settings.theme.preference());
         cc.egui_ctx.set_zoom_factor(settings.text_size.factor());
-        // A circuit file given at start with no project to put it in waits on
-        // the Projects screen; nothing of it is opened until it has a project.
+        // A circuit file given at start waits until it has a project: the one
+        // that lists it, if one is found, or else one the Projects screen
+        // offers to make. Nothing of it is opened before then.
         let mut waiting_circuit = None;
         let initial = match initial {
             Some((_, Some(path))) if initial_project.is_none() => {
@@ -468,6 +469,7 @@ impl DunbrecApp {
         if let Some(file) = initial_project {
             app.open_project(&file);
         }
+        app.open_waiting_in_its_project();
         // A circuit given at start does not come through `add_circuit`.
         if app.circuit_open {
             app.active_mut().give_builtins_files(|_| false);
@@ -562,6 +564,18 @@ fn live_currents(netlist: &Netlist, sample: &Sample) -> Vec<(String, f64)> {
         }
     }
     named
+}
+
+/// What to say of a microcontroller pin, named `U1:D9`, that has carried
+/// `amps`.
+pub(crate) fn overload_warning(name: &str, amps: f64) -> String {
+    let (chip, pin) = name.split_once(':').unwrap_or((name, ""));
+    format!(
+        "{chip} pin {pin} has carried {}. A pin is meant for {} at most, and twice that can \
+         damage it: use a larger resistor, or switch the load with a transistor.",
+        format_value(amps, "A"),
+        format_value(dunbrec_sim::MCU_PIN_RATING, "A")
+    )
 }
 
 /// Explain a netlist problem in a sentence.
@@ -794,6 +808,7 @@ fn values_ui(
     netlist: &Netlist,
     running: bool,
     latest: Option<&Sample>,
+    overloads: &[(String, f64)],
     dc: &Option<DcResults>,
     dc_pending: bool,
 ) {
@@ -802,6 +817,11 @@ fn values_ui(
             "Live values at t = {}",
             format_value(sample.time, "s")
         ));
+        for (name, amps) in overloads {
+            ui.label(
+                RichText::new(overload_warning(name, *amps)).color(Color32::from_rgb(220, 160, 40)),
+            );
+        }
         egui::ScrollArea::vertical()
             .id_salt("live")
             .auto_shrink([false, false])

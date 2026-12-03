@@ -208,6 +208,29 @@ pub(crate) struct Project {
     read: Circuits,
 }
 
+/// The project that lists the circuit file `circuit`, looked for in the
+/// circuit's folder and then in each folder above it, the nearest first. One
+/// folder's projects are tried in order of their names; a project file that
+/// cannot be read is passed over.
+pub(crate) fn listing(circuit: &Path) -> Option<Project> {
+    let circuit = normalize(&std::path::absolute(circuit).ok()?);
+    circuit.ancestors().skip(1).find_map(|dir| {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+            .ok()?
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+            })
+            .collect();
+        files.sort();
+        files
+            .iter()
+            .filter_map(|file| Project::open(file).ok())
+            .find(|project| project.contains(&circuit))
+    })
+}
+
 /// True if `path` is `base` or inside it, by reading the paths.
 fn under(path: &Path, base: &Path) -> bool {
     starts_with_ci(path, base)
@@ -1502,6 +1525,31 @@ mod tests {
         // Not over an existing project, and not around a file that is not there.
         assert!(Project::create_for(&file, &circuit).is_err());
         assert!(Project::create_for(&dir.join("x"), &dir.join("nope.dbr")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_circuit_files_project_is_found_beside_it_or_above() {
+        let dir = scratch("listing");
+        let below = dir.join("circuits");
+        std::fs::create_dir_all(&below).unwrap();
+        let circuit = below.join("amp.dbr");
+        let other = below.join("other.dbr");
+        for file in [&circuit, &other] {
+            dunbrec_io::dbr::save(&Schematic::new(), file).unwrap();
+        }
+        assert!(listing(&circuit).is_none());
+        // Above the circuit, listing it.
+        let above = Project::create_for(&dir.join("above"), &circuit).unwrap();
+        assert_eq!(listing(&circuit).unwrap().file, above.file);
+        // A nearer one that does not list it, and one that cannot be read, are
+        // passed over...
+        Project::create_for(&below.join("a"), &other).unwrap();
+        std::fs::write(below.join("0.dbrproj"), "not a project").unwrap();
+        assert_eq!(listing(&circuit).unwrap().file, above.file);
+        // ...and a nearer one that does list it comes first.
+        let beside = Project::create_for(&below.join("b"), &circuit).unwrap();
+        assert_eq!(listing(&circuit).unwrap().file, beside.file);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

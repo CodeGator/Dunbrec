@@ -311,6 +311,83 @@ pub(crate) fn timer555() -> MacroModel {
     }
 }
 
+/// On-resistances of the TLC555 (Ω): output high side, output low side,
+/// discharge. Between what its data sheet (TI SLFS043) shows at 5 V and 15 V.
+pub(crate) const TLC555_R_ON: [f64; 3] = [100.0, 18.0, 7.0];
+/// Output rise and fall time of the TLC555 (s).
+pub(crate) const TLC555_EDGE: f64 = 20e-9;
+/// Each of the TLC555's three divider resistors (Ω): its CTRL pin then has
+/// the data sheet's 50 kΩ.
+const TLC555_DIVIDER: f64 = 75e3;
+
+/// A current of `amps` from `from` to `to` that stops when there is no
+/// voltage to drive it: a transistor held by two diodes' drop.
+fn supply_current(e: &mut Elements, from: &'static str, to: &'static str, amps: f64) {
+    use ComponentKind as K;
+    let diode = || K::Diode {
+        model: "DSINK".into(),
+    };
+    e.r("RQB", from, "qb", 1e6);
+    e.add("DQ1", diode(), &["qb", "qm"]);
+    e.add("DQ2", diode(), &["qm", to]);
+    let kind = K::Bjt {
+        polarity: Polarity::N,
+        model: "QSINK".into(),
+    };
+    e.add("QQ", kind, &[from, "qb", "qe"]);
+    // About 0.41 V stands across the emitter's resistor.
+    e.r("RQE", "qe", to, 0.41 / amps);
+}
+
+fn supply_current_models() -> ModelLibrary {
+    let mut models = ModelLibrary::new();
+    models.insert(DeviceModel::new("DSINK", ModelKind::Diode).with("IS", 1e-14));
+    models.insert(
+        DeviceModel::new("QSINK", ModelKind::Npn)
+            .with("IS", 1e-14)
+            .with("BF", 1e3),
+    );
+    models
+}
+
+/// Analog half of the TLC555: its divider, and its supply current, about
+/// 180 µA at 5 V.
+pub(crate) fn tlc555() -> MacroModel {
+    let mut e = Elements(Vec::new());
+    e.r("R1", "VCC", "CTRL", TLC555_DIVIDER);
+    e.r("R2", "CTRL", "mid", TLC555_DIVIDER);
+    e.r("R3", "mid", "GND", TLC555_DIVIDER);
+    supply_current(&mut e, "VCC", "GND", 160e-6);
+    MacroModel {
+        ports: TIMER555_PORTS,
+        elements: e.0,
+        models: supply_current_models(),
+        lamps: 0,
+        through: None,
+    }
+}
+
+/// Pin names of one LM393 comparator.
+pub(crate) const LM393_PORTS: &[&str] = &["in+", "in-", "V+", "V-", "out"];
+/// On-resistance of the LM393's output transistor (Ω): 150 mV at 4 mA.
+pub(crate) const LM393_R_ON: f64 = 37.0;
+/// Output fall and rise time of the LM393's transistor (s).
+pub(crate) const LM393_EDGE: f64 = 50e-9;
+
+/// Analog half of one LM393 comparator: its share of the chip's supply
+/// current. The inputs draw nothing.
+pub(crate) fn lm393() -> MacroModel {
+    let mut e = Elements(Vec::new());
+    supply_current(&mut e, "V+", "V-", 400e-6);
+    MacroModel {
+        ports: LM393_PORTS,
+        elements: e.0,
+        models: supply_current_models(),
+        lamps: 0,
+        through: None,
+    }
+}
+
 /// Output rise and fall time of a CD4066B switch (s): its on/off change
 /// follows the control pin within the data sheet's tens of nanoseconds.
 pub(crate) const CD4066_EDGE: f64 = 10e-9;

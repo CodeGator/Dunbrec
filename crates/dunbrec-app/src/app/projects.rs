@@ -17,6 +17,24 @@ impl DunbrecApp {
         }
     }
 
+    /// If a project lists the circuit file that is waiting, open that project
+    /// and the circuit in it.
+    pub(super) fn open_waiting_in_its_project(&mut self) {
+        let Some(circuit) = &self.waiting_circuit else {
+            return;
+        };
+        // In full, as the project lists it: it may have been given relative.
+        let Ok(circuit) = std::path::absolute(circuit) else {
+            return;
+        };
+        let Some(project) = project::listing(&circuit) else {
+            return;
+        };
+        self.waiting_circuit = None;
+        self.show_project(project);
+        self.request(Pending::OpenPath(circuit));
+    }
+
     /// Close the project, and with it every open circuit (the user was asked
     /// about unsaved changes first): with no project open only the Projects
     /// screen is shown.

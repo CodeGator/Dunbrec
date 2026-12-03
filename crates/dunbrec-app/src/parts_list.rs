@@ -126,6 +126,8 @@ fn item(kind: &K) -> Option<Item> {
         | K::Gate { .. }
         | K::OpAmp { .. }
         | K::Timer555
+        | K::Tlc555
+        | K::Lm393
         | K::Lm386
         | K::Lm7805
         | K::Lm317
@@ -151,6 +153,7 @@ fn item(kind: &K) -> Option<Item> {
     );
     let per_package = match kind {
         K::OpAmp { part } => amplifiers_per_chip(part),
+        K::Lm393 => 2,
         _ => 1,
     };
     Some(Item {
@@ -178,7 +181,7 @@ fn model_text(model: &str) -> String {
 /// How many op-amps one chip of `part` holds.
 fn amplifiers_per_chip(part: &str) -> usize {
     match part.to_ascii_lowercase().as_str() {
-        "tl072" | "ne5532" | "ne5532a" | "sa5532" => 2,
+        "tl072" | "lm358" | "ne5532" | "ne5532a" | "sa5532" => 2,
         "tl074" => 4,
         _ => 1,
     }

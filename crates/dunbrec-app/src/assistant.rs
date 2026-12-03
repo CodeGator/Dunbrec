@@ -17,7 +17,7 @@ use egui::{Align, Color32, FontId, Layout, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::ai::{self, AiSettings, Chat, ChatMessage, Event, Provider, Request, Role};
 use crate::edits::{self, DiffKind, Edit};
-use crate::part_edits::{self, NewPart};
+use crate::part_edits;
 
 /// Lines of text the question box shows before it scrolls.
 const INPUT_ROWS: usize = 6;
@@ -64,7 +64,17 @@ file name, containing the complete new text of that file (never a fragment):
 ```dunbrec-file main.ino
 ...whole file...
 ```
-The file must already exist in the document (see the Firmware sections below).
+The file must already exist in the document (see the Firmware sections below). For a \
+program that does not exist yet, use dunbrec-newfile instead, followed by a file name \
+ending in .ino (Arduino C++) or .asm (AVR assembly) and the designator of the \
+microcontroller that is to run it:
+```dunbrec-newfile blink.ino U1
+...whole file...
+```
+Applying it makes the file and sets that chip to run it. No file is ever written over: if \
+the name is taken, the new one gets a number after it. Do not use it to change a file \
+that is there. If you add the microcontroller too, put its dunbrec-add block first, and \
+tell the user to apply it first.
 
 3. To add parts, write a fenced block tagged dunbrec-add with one part per line: \
 DESIGNATOR kind value, then the net of each pin in pin order. Net 0 is ground. To join \
@@ -89,9 +99,9 @@ Q1 npn 2N3904 COL BASE EMIT
 ```
 Kinds, what the value means, and the order of the pins (list the nets in that order):
 {PARTS}
-Choose designators that are not already in use. A two-pin part between nets that already \
-exist is drawn beside them with real wires; any other part goes below the drawing, joined \
-by net labels.
+Choose designators that are not already in use. Parts of up to eight pins that join nets \
+already there are drawn beside them with real wires where there is room; any other part \
+goes below the drawing, joined by net labels.
 
 To join a pin of a part already in the circuit, whether or not its net has a name, write \
 DESIGNATOR.PIN as the net: U1.D5 is pin D5 of U1. When the user names a pin, use exactly \
@@ -109,7 +119,7 @@ R3 resistor 220 U1.D3 SEGB
 Every LED, and every segment of a display, needs its own resistor in series (about 220 Ω \
 from 5 V, 150 Ω for blue or white). The ATmega328P is powered at 5 V without any wiring. \
 A new one has no program unless its value names a file the circuit already has: to give it \
-one, ask the user to choose or create a program in the chip's properties first. Controlled \
+a new one, follow it with a dunbrec-newfile block. Controlled \
 sources take their two output pins and then their two control pins. A transformer passes \
 only changing signals; the top ends of its windings, P1 and S1, are in phase, and each \
 side needs a net joined to ground. A relay's coil, A1 and A2, takes far more current \
@@ -121,6 +131,16 @@ needs about 47k across it.
 
 4. To remove parts, write a fenced block tagged dunbrec-remove with one designator per \
 line. Wires the user drew to a part stay where they are.
+
+5. To move a pin of a part already in the circuit to another net, write a fenced block \
+tagged dunbrec-rewire with one line per pin, DESIGNATOR.PIN = NET, with pin names as in \
+the list of kinds below. NET is a net's name, 0 for ground, DESIGNATOR.PIN for whatever \
+net that pin is on, or a new name. No part moves, and only that pin's own wire is \
+replaced. Move pins this way rather than removing a part and adding it again.
+```dunbrec-rewire
+R2.b = 0
+U1.D9 = LED1.a
+```
 
 A new part, including an input signal, is always added with dunbrec-add (an AC source is \
 vsine with the value amplitude@frequency, such as 0.01@1k); dunbrec-set only changes the \
@@ -695,6 +715,15 @@ fn proposal(lang: &str, text: &str) -> Option<Result<Edit, String>> {
     if lang == part_edits::REMOVE_TAG {
         return Some(part_edits::parse_remove(text).map(Edit::Remove));
     }
+    if lang == part_edits::REWIRE_TAG {
+        return Some(part_edits::parse_rewire(text).map(Edit::Rewire));
+    }
+    if let Some(after) = lang.strip_prefix(edits::NEW_FILE_TAG) {
+        if !after.is_empty() && !after.starts_with(char::is_whitespace) {
+            return None;
+        }
+        return Some(edits::parse_new_file(after, text).map(Edit::NewFile));
+    }
     let name = lang.strip_prefix(edits::FILE_TAG)?;
     // "dunbrec-filefoo" is not ours; the tag is followed by a space.
     if !name.is_empty() && !name.starts_with(char::is_whitespace) {
@@ -713,6 +742,7 @@ fn proposal(lang: &str, text: &str) -> Option<Result<Edit, String>> {
 
 const GOOD: Color32 = Color32::from_rgb(90, 170, 110);
 const BAD: Color32 = Color32::from_rgb(210, 65, 65);
+const CAUTION: Color32 = Color32::from_rgb(220, 160, 40);
 
 /// A suggested change with its preview and Apply / Dismiss buttons. Returns
 /// the change when Apply is pressed.
@@ -733,7 +763,9 @@ fn card(
                 Ok(Edit::Set(_)) => "Suggested change: values".to_string(),
                 Ok(Edit::Add(_)) => "Suggested change: add parts".to_string(),
                 Ok(Edit::Remove(_)) => "Suggested change: remove parts".to_string(),
+                Ok(Edit::Rewire(_)) => "Suggested change: rewire".to_string(),
                 Ok(Edit::File { name, .. }) => format!("Suggested change: {name}"),
+                Ok(Edit::NewFile(p)) => format!("Suggested change: new file {}", p.name()),
                 Err(_) => "Suggested change".to_string(),
             };
             ui.label(RichText::new(title).strong());
@@ -787,27 +819,49 @@ fn card(
     apply
 }
 
-/// What [`part_edits::check_add`] says of `parts`. Trying them means drawing
-/// them, too much work for every frame, so the answer is kept until the
-/// circuit or the parts differ.
-fn tried_add(
+/// What `check` says of a change that has to be drawn to be judged. That is
+/// too much work for every frame, so the answer is kept until the circuit or
+/// the change differs.
+fn tried<T: Clone + PartialEq + Send + Sync + 'static>(
     ui: &Ui,
     key: Key,
     schematic: &Schematic,
-    parts: &[NewPart],
+    change: &[T],
+    check: impl Fn(&Schematic, &[T]) -> Result<Vec<String>, String>,
 ) -> Result<Vec<String>, String> {
-    type Tried = (Schematic, Vec<NewPart>, Result<Vec<String>, String>);
+    type Tried<T> = (Schematic, Vec<T>, Result<Vec<String>, String>);
     let id = egui::Id::new(("assistant tried", key));
-    if let Some(tried) = ui.data(|d| d.get_temp::<Arc<Tried>>(id))
+    if let Some(tried) = ui.data(|d| d.get_temp::<Arc<Tried<T>>>(id))
         && tried.0 == *schematic
-        && tried.1 == parts
+        && tried.1 == change
     {
         return tried.2.clone();
     }
-    let result = part_edits::check_add(schematic, parts);
-    let tried: Arc<Tried> = Arc::new((schematic.clone(), parts.to_vec(), result.clone()));
-    ui.data_mut(|d| d.insert_temp(id, tried));
+    let result = check(schematic, change);
+    let kept: Arc<Tried<T>> = Arc::new((schematic.clone(), change.to_vec(), result.clone()));
+    ui.data_mut(|d| d.insert_temp(id, kept));
     result
+}
+
+/// The notes of a change that was tried, or why it cannot be made; true if it
+/// can.
+fn outcome_of(ui: &mut Ui, tried: Result<Vec<String>, String>) -> bool {
+    match tried {
+        Ok(notes) => {
+            for n in &notes {
+                if n.starts_with(part_edits::WARNING) {
+                    ui.colored_label(CAUTION, format!("⚠ {n}"));
+                } else {
+                    ui.label(RichText::new(n).weak());
+                }
+            }
+            true
+        }
+        Err(e) => {
+            ui.colored_label(BAD, format!("✗ {e}"));
+            false
+        }
+    }
 }
 
 /// Show what `edit` would do; true if it can be done and does something.
@@ -840,18 +894,15 @@ fn preview(ui: &mut Ui, key: Key, edit: &Edit, schematic: &Schematic) -> bool {
                     ),
                 );
             }
-            match tried_add(ui, key, schematic, parts) {
-                Ok(notes) => {
-                    for n in &notes {
-                        ui.label(RichText::new(n).weak());
-                    }
-                    true
-                }
-                Err(e) => {
-                    ui.colored_label(BAD, format!("✗ {e}"));
-                    false
-                }
+            let result = tried(ui, key, schematic, parts, part_edits::check_add);
+            outcome_of(ui, result)
+        }
+        Edit::Rewire(moves) => {
+            for m in moves {
+                ui.colored_label(GOOD, format!("↪ {} to {}", m.pin, m.net));
             }
+            let result = tried(ui, key, schematic, moves, part_edits::check_rewire);
+            outcome_of(ui, result)
         }
         Edit::Remove(names) => {
             for n in names {
@@ -869,6 +920,33 @@ fn preview(ui: &mut Ui, key: Key, edit: &Edit, schematic: &Schematic) -> bool {
                 ui.label(RichText::new("Wires you drew to these parts are left in place.").weak());
             }
             ok
+        }
+        Edit::NewFile(program) => {
+            let (id, chip) = match edits::program_chip(schematic, program) {
+                Ok(found) => found,
+                Err(e) => {
+                    ui.colored_label(BAD, e);
+                    return false;
+                }
+            };
+            let name = program.name();
+            ui.colored_label(GOOD, format!("✓ New program {name} for {chip}"));
+            if let Some(dunbrec_core::ComponentKind::Mcu { firmware, .. }) =
+                schematic.component(id).map(|c| &c.kind)
+                && !firmware.is_empty()
+            {
+                ui.label(format!(
+                    "{chip} runs {firmware} now. It will run the new program instead; \
+                     {firmware} is kept."
+                ));
+            }
+            match edits::diff("", &program.text) {
+                Some(lines) => diff_view(ui, &lines),
+                None => {
+                    ui.label("The file is too large to show here.");
+                }
+            }
+            true
         }
         Edit::File { name, text } => {
             if let Err(e) = edits::check_file(schematic, name) {

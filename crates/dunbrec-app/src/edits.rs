@@ -14,13 +14,19 @@
 //! ```
 //! ````
 //!
+//! ````text
+//! ```dunbrec-newfile blink.ino U1
+//! (the complete text of a new program for U1)
+//! ```
+//! ````
+//!
 //! Blocks that add and remove parts are in [`crate::part_edits`].
 //!
 //! Nothing here touches the document until [`apply`] is called, which the
 //! user triggers with an Apply button. Applying is one undo step.
 
 use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
-use dunbrec_core::{ComponentId, ComponentKind as K, Schematic, Waveform};
+use dunbrec_core::{ComponentId, ComponentKind as K, Schematic, SourceLanguage, Waveform};
 
 use crate::document::Document;
 use crate::part_edits::{self, NewPart};
@@ -30,6 +36,102 @@ pub(crate) const SET_TAG: &str = "dunbrec-set";
 /// Fence tag of a block that replaces a firmware file (the file name follows).
 pub(crate) const FILE_TAG: &str = "dunbrec-file";
 
+/// Fence tag of a block that makes a new firmware file (the file name and the
+/// chip that is to run it follow).
+pub(crate) const NEW_FILE_TAG: &str = "dunbrec-newfile";
+
+/// A program file to make, and the microcontroller to give it to.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct NewProgram {
+    /// The file name without its extension. The file made may get a number
+    /// after it, so that no file is written over.
+    pub base: String,
+    pub language: SourceLanguage,
+    /// The chip's designator; empty for the only chip there is.
+    pub chip: String,
+    pub text: String,
+}
+
+impl NewProgram {
+    /// The name asked for.
+    pub(crate) fn name(&self) -> String {
+        let extension = match self.language {
+            SourceLanguage::Asm => "asm",
+            SourceLanguage::Cpp => "ino",
+        };
+        format!("{}.{extension}", self.base)
+    }
+}
+
+/// Read what follows the tag of a `dunbrec-newfile` block, `NAME CHIP`, and
+/// its body.
+pub(crate) fn parse_new_file(after_tag: &str, body: &str) -> Result<NewProgram, String> {
+    let words: Vec<&str> = after_tag.split_whitespace().collect();
+    let (name, chip) = match words[..] {
+        [name] => (name, ""),
+        [name, chip] => (name, chip),
+        _ => return Err("A new file block should read: dunbrec-newfile NAME CHIP.".into()),
+    };
+    let usual = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let (base, language) = name
+        .rsplit_once('.')
+        .and_then(
+            |(base, extension)| match extension.to_ascii_lowercase().as_str() {
+                "ino" => Some((base, SourceLanguage::Cpp)),
+                "asm" => Some((base, SourceLanguage::Asm)),
+                _ => None,
+            },
+        )
+        .ok_or_else(|| format!("{name}: a program file ends in .ino or .asm."))?;
+    // Nothing that could name a folder, or a device.
+    if base.is_empty()
+        || base.len() > 40
+        || !base.chars().all(usual)
+        || !crate::project::valid_name(name)
+    {
+        return Err(format!(
+            "{name} is not a usable file name: use letters, digits, - and _."
+        ));
+    }
+    if body.trim().is_empty() {
+        return Err(format!("{name}: the block is empty."));
+    }
+    Ok(NewProgram {
+        base: base.to_string(),
+        language,
+        chip: chip.to_string(),
+        text: file_text(body),
+    })
+}
+
+/// The microcontroller a new program is for, and its designator.
+pub(crate) fn program_chip(
+    s: &Schematic,
+    program: &NewProgram,
+) -> Result<(ComponentId, String), String> {
+    let chips: Vec<(ComponentId, &str)> = s
+        .components
+        .iter()
+        .filter(|c| matches!(c.kind, K::Mcu { .. }))
+        .map(|c| (c.id, c.designator.as_str()))
+        .collect();
+    let found = if program.chip.is_empty() {
+        match chips[..] {
+            [only] => Some(only),
+            [] => return Err("There is no microcontroller in the circuit.".into()),
+            _ => return Err("Say which microcontroller the program is for.".into()),
+        }
+    } else {
+        chips
+            .iter()
+            .copied()
+            .find(|(_, d)| d.eq_ignore_ascii_case(&program.chip))
+    };
+    found
+        .map(|(id, d)| (id, d.to_string()))
+        .ok_or_else(|| format!("There is no microcontroller called {}.", program.chip))
+}
+
 /// One suggested change.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Edit {
@@ -38,10 +140,14 @@ pub(crate) enum Edit {
         name: String,
         text: String,
     },
+    /// A new program file for a microcontroller.
+    NewFile(NewProgram),
     /// New parts, below the drawing.
     Add(Vec<NewPart>),
     /// Parts to take out, by designator.
     Remove(Vec<String>),
+    /// Pins of parts already there to move to other nets.
+    Rewire(Vec<part_edits::Move>),
 }
 
 /// `R2 = 1k`, or `RV1.wiper = 0.5`.
@@ -463,6 +569,15 @@ pub(crate) fn apply(doc: &mut Document, edit: &Edit) -> Result<String, String> {
             });
             Ok(format!("Removed {}.", names.join(", ")))
         }
+        Edit::Rewire(moves) => {
+            let notes = part_edits::check_rewire(doc.schematic(), moves)?;
+            doc.edit(|s| {
+                let _ = part_edits::rewire(s, moves);
+            });
+            Ok(notes.join(" "))
+        }
+        // Writing a file is the app's work, not the document's.
+        Edit::NewFile(_) => Err("A new file cannot be made from here.".into()),
         Edit::File { name, text } => {
             check_file(doc.schematic(), name)?;
             doc.edit(|s| {
@@ -692,6 +807,68 @@ mod tests {
         let bad = Edit::Remove(vec!["R99".into()]);
         assert!(apply(&mut d, &bad).is_err());
         assert_eq!(d.can_undo(), steps);
+    }
+
+    #[test]
+    fn rewiring_is_one_undo_step_and_a_refused_move_changes_nothing() {
+        let mut d = Document::new(crate::examples::voltage_divider(), None);
+        let start = d.schematic().clone();
+        let moves = part_edits::parse_rewire("R2.p = 0").unwrap();
+        let msg = apply(&mut d, &Edit::Rewire(moves)).unwrap();
+        assert!(msg.contains("ground"), "{msg}");
+        assert_ne!(*d.schematic(), start);
+        assert!(d.undo());
+        assert_eq!(*d.schematic(), start);
+        assert!(!d.undo());
+        let bad = part_edits::parse_rewire("R2.p = 0\nR9.p = 0").unwrap();
+        assert!(apply(&mut d, &Edit::Rewire(bad)).is_err());
+        assert_eq!(*d.schematic(), start);
+        assert!(!d.can_undo());
+    }
+
+    #[test]
+    fn a_new_program_file_is_read() {
+        let p = parse_new_file(" blink.ino U1", "void loop() {}\n\n").unwrap();
+        assert_eq!((p.base.as_str(), p.chip.as_str()), ("blink", "U1"));
+        assert_eq!(p.language, SourceLanguage::Cpp);
+        assert_eq!(p.name(), "blink.ino");
+        assert_eq!(p.text, "void loop() {}\n");
+        let p = parse_new_file("main.ASM", "nop").unwrap();
+        assert_eq!((p.language, p.chip.as_str()), (SourceLanguage::Asm, ""));
+        for bad in [
+            "",
+            "blink",
+            "blink.txt",
+            ".ino",
+            "../blink.ino",
+            "a\\b.ino",
+            "C:x.ino",
+            "CON.ino",
+            "a.b.ino",
+            "blink.ino U1 U2",
+        ] {
+            assert!(parse_new_file(bad, "nop").is_err(), "{bad}");
+        }
+        assert!(parse_new_file("blink.ino", " \n").is_err());
+    }
+
+    #[test]
+    fn a_new_program_goes_to_the_chip_it_names() {
+        let program = |chip: &str| parse_new_file(&format!("a.ino {chip}"), "nop").unwrap();
+        let mut s = Schematic::new();
+        assert!(program_chip(&s, &program("")).is_err());
+        let chip = || K::Mcu {
+            firmware: String::new(),
+            clock: dunbrec_core::DEFAULT_MCU_CLOCK,
+        };
+        let first = s.add_component_named(chip(), "U1".to_string(), dunbrec_core::Point::new(0, 0));
+        assert_eq!(program_chip(&s, &program("")).unwrap().0, first);
+        assert_eq!(program_chip(&s, &program("u1")).unwrap().1, "U1");
+        assert!(program_chip(&s, &program("U7")).is_err());
+        s.add_component_named(chip(), "U2".to_string(), dunbrec_core::Point::new(40, 0));
+        // With two there is no telling.
+        assert!(program_chip(&s, &program("")).is_err());
+        assert_eq!(program_chip(&s, &program("U2")).unwrap().1, "U2");
     }
 
     #[test]

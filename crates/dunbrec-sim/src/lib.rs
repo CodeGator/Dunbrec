@@ -47,7 +47,10 @@ pub use circuit::Circuit;
 pub use dc::{OperatingPoint, lamp_name, operating_point};
 pub use dunbrec_mcu::firmware::{FileError, FirmwareError, FirmwareFiles, NoFiles};
 pub use error::{SimError, SimWarning};
-pub use mcu::{HaltReason, McuHalt, McuIndex, McuInfo, SerialByte, load_firmware, unbuilt_sketch};
+pub use mcu::{
+    HaltReason, MCU_PIN_RATING, McuHalt, McuIndex, McuInfo, SerialByte, load_firmware,
+    unbuilt_sketch,
+};
 pub use sweep::{DcSweeper, dc_sweep, linear_steps};
 pub use transient::{
     Crossing, Edge, Sample, StepResult, Transient, TransientOptions, TransientResult, Watch,
@@ -74,6 +77,8 @@ mod radio_tests;
 mod regulator_tests;
 #[cfg(test)]
 mod relay_tests;
+#[cfg(test)]
+mod single_supply_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

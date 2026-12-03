@@ -8,21 +8,41 @@ quotes; git has those.
 
 ## Status (2026-12-02)
 
-- **0.10.0** is released and published. **0.11.0** is on branch `0.11.0`.
+- **0.11.0** is released and published. **0.12.0** is on branch `0.12.0`.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
-  development notes). Not yet tried with a request from an outside fork.
+  development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
 - In 0.10.0 the user has also tried, and found working (2 December): the project panel after a
   change of program, breakpoints, a rename to a taken name, re-importing a SPICE export that
   holds a chip, and running a program file from the project.
-- The relays' 12 and 24 V coil resistances, inductances and switching times were not checked
-  against a maker's data sheet.
+- In 0.11.0 the user ran the app after the changes (2 December): simulation states and the
+  last build looked good, and a breakpoint now scrolls into view. The "Calculating" message
+  looked good with an artificially slowed DC calculation (3 December, on 0.12.0).
+- Relay figures checked against data sheets (3 December): coil resistances and thresholds match
+  Songle's SRD (0.36 W), and the switching times are within its 10 ms limits. It gives no
+  inductance; Dunbrec's are a quarter to a half below those of Omron's G5V-2-H, a different
+  relay with the same resistances. Left as they are.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
   this file and commit messages). The user asked for the fixes to be made for them: most are
-  done and released in 0.9.0 and 0.10.0; the larger reorganisations are not done. The report records the
-  state of each item.
-- 816 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
-  Windows 11.
+  done and released in 0.9.0 to 0.11.0; a few reorganisations are only partly done, by the user's
+  choice. The report records the state of each item.
+- In 0.12.0 a circuit file given at start opens in the project that lists it, if that is
+  in its folder or above (`project::listing`). The user saw it work (3 December).
+- 0.12.0's installer associates only project files. The user reports the installer tested
+  (3 December).
+- 0.12.0 adds the LM358, LM393 and TLC555, built from TI's data sheets and checked by tests.
+  The user asks for them to be taken as tried (3 December) and will report any problem.
+- The assistant can make a new program file for a chip (`dunbrec-newfile`); the user tried it
+  and it looked good (3 December).
+- A 555 or TLC555 oscillator now starts without a starting voltage on its capacitor (3
+  December); tested, not yet tried in a window.
+- The assistant's card warns of new parts that join the circuit only at ground, and a run
+  warns of a microcontroller pin that has carried over 20 mA for 10 µs (3 December); the
+  user tried them and they looked good.
+- Fixed (3 December): in two circuits with same-named programs, Ctrl+Z in one could put in
+  the other's text. Project folders may still have subfolders.
+- 853 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+  Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
@@ -72,6 +92,9 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- Windows ties only project files to Dunbrec, not circuit files (3 December). So a circuit
+  given with Open with that no project lists is left unopened if another project is opened:
+  accepted.
 - Add a person to `CONTRIBUTORS.md` only with their agreement.
 - Updates are checked for only from Help > Check for updates, never at startup. It opens the
   release's download page; Dunbrec downloads and installs nothing.
@@ -114,10 +137,9 @@ cargo fmt --all
 **Parts**
 
 - Transformers are two coupled coils: no saturating core, no ideal version.
-- Radio: the user wants to build radio circuits. The first set (above) was agreed. Proposed,
-  not agreed: a quartz crystal, a JFET, a tapped coil, a spectrum view and oscilloscope settings
-  faster than 1 µs a division; later a mixer chip. FM broadcast frequencies are left out. Test
-  that a crystal oscillator starts and is on frequency before promising it.
+- Radio: the user only wanted the radio example, which is built, and is not much interested in
+  radio circuits (3 December): don't propose more radio parts. FM broadcast frequencies are left
+  out.
 - The antenna makes up its stations; its other end is ground.
 - Relays are electrically real (coil resistance, inductance, pull-in, drop-out, switching
   times), with SPDT or DPDT contacts. Left out: bounce, sound, latching, solid-state and
@@ -135,50 +157,38 @@ cargo fmt --all
 
 ## Open items
 
-1. **ngspice cross-check:** done for DC operating points and for transients (`ngspice_tests.rs`:
-   every exportable example, a powered 7805 and three examples driven by a changing source;
-   0.1 % DC, 0.5 % RMS in time; the transient test is `#[ignore]`d, about 40 s). Not done:
-   branch currents and AC. The diode reads `NBV` as ngspice does; neither program uses `IBVL`
-   and `NBVL`, and Dunbrec ignores the recombination current `ISR` and `NR` (nanoamps).
+1. **ngspice cross-check** (`ngspice_tests.rs`: every exportable example and a powered 7805):
+   DC voltages and currents agree to 0.1 %, AC to 0.2 %, transients to 0.5 % RMS (`#[ignore]`d,
+   about 40 s; also three examples with a changing source). Currents of chips
+   (subcircuits) and AC from an antenna are not compared. A MOSFET imported from a netlist gets
+   the size SPICE would give it, except in a Dunbrec export, where one left out means 1. The diode reads `NBV` as ngspice does;
+   neither program uses `IBVL` and `NBVL`, and Dunbrec ignores the recombination current `ISR`
+   and `NR` (nanoamps).
 2. **Real Arduino firmware tests** (need `arduino-cli`; about a minute) now cover `millis`,
    `analogWrite` and `analogRead`, `Serial`, `attachInterrupt` (both pins, all modes), Timer1
    interrupts, `tone`, `pulseIn` and `shiftOut`. Not covered: pin-change interrupts, Timer1 input
    capture, PWM on pins 9 and 10, `Wire` and `SPI` (unsupported).
-3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only;
-   no rewiring; it cannot create a program file (a new one must not overwrite an existing name);
-   a replaced file shows its changes line by line, with a warning when most of it is taken out;
-   no logic analyser data in its context. Local models are weak at explaining circuits (untried
-   idea: give them each net with everything on it).
-4. **More chips:** LM358, LM393, TLC555.
-5. **MCU firmware:** phases A–C built, D (more chips) not. See
+3. **Assistant:** wires for added parts of up to 8 pins and rewiring of pins are built, and the
+   user tried both (3 December). Also open: no logic analyser data
+   in its context; local models are weak at explaining circuits (untried idea: give them each
+   net with everything on it).
+4. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
-6. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
+5. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
    expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
    Dunbrec has, and KiCad transformers with a split primary or two secondaries.
-7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
-   only files its circuit already has; the installer's project-file association is untried.
-8. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
-   same-named open files may share a cursor and undo (untested).
-9. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
-   it did not happen again. If it does, record the file's changes while repeating the steps.
-10. **Responsiveness:** the DC operating point is calculated on its own thread
-    (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
-    first solve and reading the project's files are still on the interface thread: move them
-    only if sluggishness shows, and agreed first.
-11. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
-    as "singular", as transformers did before they were guarded (see the development notes).
-    A relay's coil with its diode is guarded and tested.
-12. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
-    holds them will not work. Supporting them is not planned or agreed.
-13. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
-    one end of the jump may end the run as "timestep too small" (see Relays in the
-    development notes).
+6. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
+   only files its circuit already has.
+7. **Responsiveness:** the DC operating point is calculated on its own thread
+   (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
+   first solve and reading the project's files are still on the interface thread: move them
+   only if sluggishness shows, and agreed first.
+8. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
+   holds them will not work. Supporting them is not planned or agreed.
 
 ## Offered, not agreed (ask first)
 
-- Warn on an assistant card when new parts join nothing but ground.
-- Warn when a chip pin carries more than 20 mA.
 - Fan chains on neighbouring pins into evenly spaced rows.
 - Crash recovery: keep a copy of unsaved work.
 - Keep KiCad's own arrangement when importing.

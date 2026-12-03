@@ -35,6 +35,8 @@ pub(super) struct PaneViewer<'a> {
     /// Whether the DC operating point is still being calculated.
     pub(super) dc_pending: bool,
     pub(super) latest: Option<&'a Sample>,
+    /// The running circuit's overloaded microcontroller pins.
+    pub(super) overloads: &'a [(String, f64)],
     /// What the assistant is told the circuit is doing.
     pub(super) readings: &'a dyn Fn() -> crate::assistant::Readings,
     pub(super) running: bool,
@@ -47,6 +49,8 @@ pub(super) struct PaneViewer<'a> {
     /// What the Project panel asked for this frame.
     pub(super) project_command: &'a mut Option<project_ui::Command>,
     pub(super) assistant: &'a mut crate::assistant::Assistant,
+    /// A new program file the user applied: the app writes it.
+    pub(super) new_program: &'a mut Option<(crate::assistant::Key, crate::edits::NewProgram)>,
     pub(super) ai: &'a crate::ai::AiSettings,
     pub(super) title: &'a str,
     pub(super) open_settings: &'a mut bool,
@@ -143,6 +147,7 @@ impl TabViewer for PaneViewer<'_> {
                 self.netlist,
                 self.running,
                 self.latest,
+                self.overloads,
                 self.dc,
                 self.dc_pending,
             ),
@@ -174,6 +179,10 @@ impl TabViewer for PaneViewer<'_> {
                 };
                 match self.assistant.show(ui, &view) {
                     Some(crate::assistant::Command::OpenSettings) => *self.open_settings = true,
+                    Some(crate::assistant::Command::Apply {
+                        key,
+                        edit: crate::edits::Edit::NewFile(program),
+                    }) => *self.new_program = Some((key, program)),
                     Some(crate::assistant::Command::Apply { key, edit }) => {
                         let result = crate::edits::apply(self.doc, &edit);
                         self.assistant.record(key, result);

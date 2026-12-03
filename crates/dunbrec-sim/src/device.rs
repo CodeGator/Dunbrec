@@ -174,6 +174,12 @@ pub(crate) trait Device: Send + std::fmt::Debug {
     /// Initialise transient state from the initial operating point.
     fn begin_transient(&mut self, _sol: &SolutionView, _time: f64) {}
 
+    /// The most a microcontroller pin has carried (A), if that has been more
+    /// than it is meant for.
+    fn overload(&self) -> Option<f64> {
+        None
+    }
+
     /// A trial step was accepted: update internal state. `restart` is true on
     /// the first step after a breakpoint, when history should be discarded.
     fn accept_step(&mut self, _sol: &SolutionView, _ctx: &StampContext, _restart: bool) {}

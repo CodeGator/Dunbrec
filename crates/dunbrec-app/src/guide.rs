@@ -53,6 +53,11 @@ const GUIDE: &[Section] = &[
              search and sort this list, rename a project, or remove it from the list.",
             "A new project gets its own folder unless you untick that option. Dunbrec starts \
              without reopening your last project.",
+            "Double-clicking a project file in Windows opens the project. Circuit files are \
+             not tied to Dunbrec: open their project, then pick the circuit in the project \
+             panel. If you give Dunbrec a circuit file with Open with, it opens the project \
+             that lists it, if that is in the file's folder or a folder above it, and \
+             otherwise offers to make a project for it.",
             "To try a circuit that already works, open a project and choose File > Open \
              example…. The examples are grouped by category, and each has a short description. \
              Open one, press Run, and experiment with it.",
@@ -135,10 +140,15 @@ const GUIDE: &[Section] = &[
             "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
              uses your computer's audio. The speaker shows how much power it receives. The \
              microphone produces a sine-wave signal and must be powered through a resistor.",
-            "• Amplifiers: The 741, TL072 and NE5532 op-amps and the LM386 audio amplifier. \
-             Each op-amp symbol is one amplifier. The TL072 and NE5532 chips each contain two.",
+            "• Amplifiers: The 741, LM358, TL072 and NE5532 op-amps and the LM386 audio \
+             amplifier. Each op-amp symbol is one amplifier. The LM358, TL072 and NE5532 \
+             chips each contain two. Use the LM358 for a circuit on one supply: its inputs \
+             and output work down to ground.",
+            "• Comparators: The LM393, one of the two in the chip. Its output only pulls \
+             down, so it needs a resistor to a positive voltage.",
             "• Voltage regulators: The 7805 and LM317.",
-            "• Timers and clocks: The 555 timer and a clock source.",
+            "• Timers and clocks: The NE555 timer, its CMOS version the TLC555, and a clock \
+             source.",
             "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
              switches and logic LEDs.",
             "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano.",
@@ -220,6 +230,8 @@ const GUIDE: &[Section] = &[
             "Sketches need the Arduino command-line tool and its AVR core. To install them, run \
              “winget install ArduinoSA.CLI” and then “arduino-cli core install arduino:avr”. \
              Assembly files need no extra software.",
+            "A pin is meant for 20 mA at most. If one carries more while the circuit runs, a \
+             warning appears beside the speed in the toolbar and in the Values panel.",
             "Not simulated: SPI, I²C, EEPROM, the watchdog timer and serial input.",
         ],
         pictures: &[picture!("arduino")],
@@ -276,8 +288,8 @@ const GUIDE: &[Section] = &[
             "• Listed separately: Voltage and current sources, controlled sources, clocks, \
              logic switches and logic LEDs, because they are not parts to buy. Ground symbols \
              and junctions are not listed at all.",
-            "• Chips: Two TL072 or NE5532 op-amps count as one chip, because each chip holds \
-             two amplifiers. Logic gates, flip-flops and counters are listed by function, not \
+            "• Chips: Two LM358, TL072 or NE5532 op-amps, or two LM393 comparators, count as \
+             one chip, because each chip holds two. Logic gates, flip-flops and counters are listed by function, not \
              by chip.",
             "• Not included: Switch positions, potentiometer and variable capacitor settings, \
              and ratings such as wattage or maximum voltage, which Dunbrec does not record.",
@@ -291,7 +303,8 @@ const GUIDE: &[Section] = &[
              schematic…. Designs with up to 60 parts are drawn with wires. Larger ones are \
              connected using net labels. The original layout of a KiCad schematic is not kept.",
             "File > Export SPICE netlist… saves the circuit for use in other simulators.",
-            "• Cannot be exported: Logic parts, microcontrollers, 555 timers and CD4066 switches.",
+            "• Cannot be exported: Logic parts, microcontrollers, NE555 and TLC555 timers, \
+             LM393 comparators and CD4066 switches.",
             "• Relays: Exported with the contacts fixed in the coil-off position, so they will \
              not switch in the other simulator.",
             "• Chips: An op-amp, LM386, 7805 or LM317 exported by Dunbrec is imported as the \
@@ -310,6 +323,18 @@ const GUIDE: &[Section] = &[
              sent to the one you choose.",
             "Press Enter to send, or Shift+Enter for a new line. A suggested change is made \
              only when you press Apply, and you can reverse it with Undo.",
+            "Parts it adds are drawn beside what they join, with wires, where there is room. \
+             Chips and displays with more than eight pins, and parts it cannot place tidily, \
+             go below the drawing and are joined by net labels.",
+            "The card warns if parts it adds would join the circuit only at ground, or not \
+             at all.",
+            "It can also move a pin of a part to another net. No part moves: only the wire \
+             that serves that pin is replaced, or it is joined by name. If that would disturb \
+             any other connection, the card says why and nothing is changed.",
+            "It can also suggest a new program for a microcontroller. Apply writes the file \
+             beside the circuit and sets the chip to run it. No file is written over: if the \
+             name is taken, the new one gets a number after it. Undo gives the chip its old \
+             setting back, and the new file stays in the folder.",
         ],
         pictures: &[],
     },

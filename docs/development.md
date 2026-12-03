@@ -37,7 +37,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo test -p dunbrec-mcu --release speed -- --ignored --nocapture   # emulator speed
-NGSPICE=<folder with ngspice_con> cargo test -p dunbrec-app ngspice   # DC results against ngspice (skipped if not found)
+NGSPICE=<folder with ngspice_con> cargo test -p dunbrec-app ngspice   # DC and AC results against ngspice (skipped if not found)
 NGSPICE=<folder with ngspice_con> cargo test -p dunbrec-app transients_match -- --ignored   # in time; about 40 s
 python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ```
@@ -66,7 +66,7 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   `Composite` device with internal nodes `U1#<net>`; device indices still match netlist elements.
   - The 741 is the published Boyle macromodel, written twice: keep `macromodel::ua741` in step
     with its text in `dunbrec_core::opamp_subckt`, which SPICE export writes.
-  - The TL072, NE5532, LM386, 7805 and LM317 are defined once, in `dunbrec_core::chips`: the
+  - The LM358, TL072, NE5532, LM386, 7805 and LM317 are defined once, in `dunbrec_core::chips`: the
     simulator and the exported subcircuit both come from it. They are our own, from data sheet
     figures; don't paste in a maker's model file. A new op-amp needs its figures there and entries in
     `OPAMP_PARTS`, `opamp_subckt` and the properties help. `audio_ic_tests.rs` checks them.
@@ -77,6 +77,9 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
     through them. The LM386's bypass capacitor takes about 0.3 s to settle at 10 µF.
   - The 555's analog half is a composite; its comparators and latch are a digital part
     (`timer555_logic`). `ic_tests.rs` checks data-sheet behaviour.
+  - The TLC555 shares that logic. The LM393 is a digital part too (`lm393_logic`): a comparator
+    driving a switch, so neither exports to SPICE. `single_supply_tests.rs` checks them and the
+    LM358, whose PNP inputs and sharper lower clamp diode let it work down to ground.
 - **Live edits** go through `Transient::update_element`; `Ok(false)` means a restart is needed.
 - At 2.5 V an ADC reads 511 or 512, depending on source impedance.
 
@@ -189,12 +192,17 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ## Assistant
 
 - `ai.rs` has the providers; the Claude API key is kept in the Windows Credential Manager.
-- Replies suggest changes in `dunbrec-set`, `-file`, `-add` and `-remove` blocks (`edits.rs`,
-  `part_edits.rs`). Apply is one all-or-nothing undo step.
+- Replies suggest changes in `dunbrec-set`, `-file`, `-newfile`, `-add` and `-remove` blocks (`edits.rs`,
+  `part_edits.rs`). Apply is one all-or-nothing undo step. A new
+  program is written by the app (`make_program`), as one made from the chip's properties is.
 - Every added part is verified against the netlist: each pin on the asked net, no net joined, split
   or newly grounded. The `KINDS` table covers every palette part (tested).
-- `part_edits` tries wires beside existing nets, then chains, then a tidy drawing (`tidy.rs`), then
-  labels. `name_chips` accepts the ways models write a chip's pin.
+- `part_edits` draws in turns while one gets somewhere: two-pin parts between existing nets, then
+  chains, then parts of 3 to 8 pins (`try_wire_many`); what is left gets a tidy drawing
+  (`tidy.rs`) or labels. How a drawing looks is not tested: render a few to judge a change.
+  `name_chips` accepts the ways models write a chip's pin.
+- `part_edits/rewire.rs` moves a pin: it takes out the branch serving only that pin, draws a new
+  one, and `holds` checks that the pins not being moved are connected as before.
 - **Claude Code** (`ai/claude_code.rs`) runs with no tools in an empty temporary folder. It reads
   files named after `@` even so: each `@` sent is followed by a zero-width space. It adds the
   account email, Windows version, folder and date to requests. A result with `is_error` is a

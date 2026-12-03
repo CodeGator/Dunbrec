@@ -225,8 +225,9 @@ impl DunbrecApp {
                         "Fix the problems listed under Checks first.".to_string()
                     }
                     ExportError::Digital(parts) => format!(
-                        "Logic parts, microcontrollers, 555 timers and CD4066 switches cannot \
-                         be written to a SPICE netlist. This circuit has: {}.",
+                        "Logic parts, microcontrollers, 555 timers, comparators and CD4066 \
+                         switches cannot be written to a SPICE netlist. This circuit has: \
+                         {}.",
                         parts.join(", ")
                     ),
                 };

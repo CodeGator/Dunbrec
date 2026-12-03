@@ -461,6 +461,20 @@ impl Transient {
         m.run_ahead(self.time + span);
     }
 
+    /// The microcontroller pins that have carried more than
+    /// [`MCU_PIN_RATING`](crate::MCU_PIN_RATING) since the start: each as
+    /// `U1:D9`, with the most it carried (A), to the nearest milliamp.
+    pub fn pin_overloads(&self) -> Vec<(String, f64)> {
+        self.circuit
+            .devices
+            .iter()
+            .filter_map(|d| {
+                let amps = (d.overload()? * 1e3).round() / 1e3;
+                Some((d.designator().to_string(), amps))
+            })
+            .collect()
+    }
+
     /// The microcontrollers, in the order the debugger methods index them.
     pub fn mcu_parts(&self) -> Vec<McuInfo> {
         self.mcu.as_ref().map(|m| m.infos()).unwrap_or_default()
