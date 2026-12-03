@@ -13,8 +13,8 @@
 //! * a current-controlled source (F/H) gets a 0 V sensing source for its
 //!   control port, which SPICE needs to measure the current.
 //!
-//! MOSFET `W`/`L` stored in a Dunbrec model are written on the instance
-//! line, where SPICE expects them.
+//! MOSFET `W`/`L` are written on the instance line, where SPICE expects
+//! them: those of the Dunbrec model, or 1 where it has none.
 
 use std::fmt::Write;
 
@@ -599,19 +599,15 @@ fn display(d: &str, n: &[String], kind: &K, colour: LedColour) -> String {
     lines.join("\n")
 }
 
-/// A MOSFET, with the size its model gives and its body tied to its source.
+/// A MOSFET, with its size and its body tied to its source. The size is
+/// always written: Dunbrec takes one the model does not give to be 1, and
+/// SPICE would take 100 µm, which all but removes `CGSO` and `CGDO`.
 fn mosfet(d: &str, n: &[String], schematic: &Schematic, model: &str) -> String {
-    let mut size = String::new();
-    if let Some(m) = schematic.models.get(model) {
-        for p in ["W", "L"] {
-            if let Some(v) = m.params.get(p) {
-                let _ = write!(size, " {p}={}", num(*v));
-            }
-        }
-    }
+    let m = schematic.models.get(model);
+    let [w, l] = ["W", "L"].map(|p| num(m.map_or(1.0, |m| m.get_or(p, 1.0))));
     // Body tied to source.
     format!(
-        "{} {} {} {} {} {}{size}",
+        "{} {} {} {} {} {} W={w} L={l}",
         element_name('M', d),
         n[0],
         n[1],
@@ -1190,6 +1186,32 @@ mod tests {
             assert_eq!(q.kind, p.kind, "{}", p.designator);
             assert_eq!(q.nets, p.nets, "{}", p.designator);
         }
+        assert_eq!(second.models, first.models);
+    }
+
+    #[test]
+    fn a_mosfet_is_always_written_with_its_size() {
+        let first = import(
+            "size
+             V1 d 0 5
+             M1 d g 0 0 MN
+             R1 g 0 1k
+             .model MN NMOS(KP=0.1 CGDO=10p)
+",
+        )
+        .unwrap();
+        let text = export(&first.to_schematic(), "size", &[]).unwrap();
+        // Dunbrec takes a size the model does not give to be 1; SPICE
+        // would take 100 um.
+        assert!(text.contains("M1 d g 0 0 MN W=1e0 L=1e0"), "{text}");
+        // Read back, it is still the one model, not a sized copy of it.
+        let second = import(&text).unwrap();
+        let m1 = second.parts.iter().find(|p| p.designator == "M1").unwrap();
+        assert!(
+            matches!(&m1.kind, K::Mosfet { model, .. } if model == "MN"),
+            "{:?}",
+            m1.kind
+        );
         assert_eq!(second.models, first.models);
     }
 

@@ -978,12 +978,17 @@ impl Importer {
             .collect();
     }
 
-    /// MOSFETs with their own W/L get a copy of their model with that size.
+    /// MOSFETs with a W/L other than their model's get a copy of the model
+    /// with that size. A model that gives none is taken as 1.
     fn apply_mos_geometry(&mut self) {
         for (index, model, w, l) in std::mem::take(&mut self.mos_geometry) {
             let Some(base) = self.models.get(&model).cloned() else {
                 continue;
             };
+            let same = |given: Option<f64>, p| given.is_none_or(|v| v == base.get_or(p, 1.0));
+            if same(w, "W") && same(l, "L") {
+                continue;
+            }
             let designator = self.parts[index].designator.clone();
             let mut sized = base;
             sized.name = format!("{model}_{designator}");
