@@ -825,7 +825,16 @@ fn sketch_timer1_compare_and_overflow_interrupts_run_at_the_right_rate() {
         void loop() { noInterrupts(); unsigned long c = n; interrupts();
           Serial.println(c); delay(100); }
 ";
-    for (sketch, per_count) in [(compare, 1e-3), (overflow, 65536.0 / 2e6)] {
+    // With ICR1 as TOP, reaching it raises the capture interrupt.
+    let top = "volatile unsigned long ms;
+        ISR(TIMER1_CAPT_vect) { ms++; }
+        void setup() { Serial.begin(9600); cli(); TCCR1A = 0;
+          TCCR1B = (1 << WGM13) | (1 << WGM12) | (1 << CS11); ICR1 = 1999; TCNT1 = 0;
+          TIFR1 = 0xFF; TIMSK1 = (1 << ICIE1); sei(); }
+        void loop() { noInterrupts(); unsigned long c = ms; interrupts();
+          Serial.println(c); delay(100); }
+";
+    for (sketch, per_count) in [(compare, 1e-3), (overflow, 65536.0 / 2e6), (top, 1e-3)] {
         if !build_real_sketch(sketch) {
             return;
         }
@@ -909,6 +918,105 @@ fn sketch_shift_out_sends_bits_in_the_requested_order() {
         .map(|(&t0, &t1)| u8::from(res.at(data, 0.5 * (t0 + t1)) > 2.5))
         .collect();
     assert_eq!(bits, [1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
+fn sketch_pin_change_interrupts_work_on_all_three_ports() {
+    // One pin of each group, each fed its own frequency.
+    let sketch = "volatile unsigned int b, c, d;
+        ISR(PCINT0_vect) { b++; }
+        ISR(PCINT1_vect) { c++; }
+        ISR(PCINT2_vect) { d++; }
+        void setup() { Serial.begin(9600);
+          PCMSK0 = (1 << PCINT0); PCMSK1 = (1 << PCINT8); PCMSK2 = (1 << PCINT20);
+          PCIFR = 7; PCICR = 7; }
+        void loop() { noInterrupts(); unsigned int x = b, y = c, z = d; interrupts();
+          Serial.print(x); Serial.print(' '); Serial.print(y); Serial.print(' ');
+          Serial.println(z); delay(100); }
+";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    let circuit = sketch_circuit(sketch, |n| {
+        n.element("V1", pulse(0.5e-3, 1e-3), &["D8", "0"])
+            .element("V2", pulse(1e-3, 2e-3), &["A0", "0"])
+            .element("V3", pulse(2e-3, 4e-3), &["D4", "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+    let rows = serial_rows(&res, 3);
+    assert!(rows.len() >= 5, "{:?}", serial_text(&res));
+    // Both edges of 1 kHz, 500 Hz and 250 Hz, in each 100 ms.
+    for pair in rows.windows(2) {
+        for (port, expect) in [200.0, 100.0, 50.0].into_iter().enumerate() {
+            let step = pair[1][port] - pair[0][port];
+            assert!((step - expect).abs() <= 3.0, "port {port}: {rows:?}");
+        }
+    }
+}
+
+#[test]
+fn sketch_analog_write_on_the_pins_of_timers_1_and_2() {
+    for pins in [["D9", "D10"], ["D11", "D3"]] {
+        let [first, second] = [&pins[0][1..], &pins[1][1..]];
+        let sketch = format!(
+            "void setup() {{ analogWrite({first}, 64); analogWrite({second}, 191); }}\n\
+             void loop() {{}}\n"
+        );
+        if !build_real_sketch(&sketch) {
+            return;
+        }
+        let circuit = sketch_circuit(&sketch, |b| {
+            b.element("R1", r(10e3), &[pins[0], "f"])
+                .element("C1", c(10e-6), &["f", "0"])
+                .element("R2", r(10e3), &[pins[1], "g"])
+                .element("C2", c(10e-6), &["g", "0"])
+        });
+        let res = transient(circuit, TransientOptions::new(0.8)).unwrap();
+        // These timers are phase correct, unlike timer 0: the duty is
+        // value / 255, and the period 510 counts of 16 MHz / 64.
+        for (node, pin, value) in [("f", pins[0], 64.0), ("g", pins[1], 191.0)] {
+            let v = *res.voltage(node).unwrap().last().unwrap();
+            let expect = 5.0 * value / 255.0;
+            assert!((v - expect).abs() < 0.05, "{pin}: {v} vs {expect}");
+            let edges = rising(&res, pin, 2.5);
+            let period = (edges[edges.len() - 1] - edges[0]) / (edges.len() as f64 - 1.0);
+            assert!(
+                (period - 510.0 * 64.0 / 16e6).abs() < 2e-5,
+                "{pin}: {period}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sketch_timer1_input_capture_measures_pulse_widths() {
+    // Counting at 2 MHz, taking each edge of D8 in turn.
+    let sketch = "volatile unsigned int rose, high, low;
+        ISR(TIMER1_CAPT_vect) {
+          unsigned int t = ICR1;
+          if (TCCR1B & (1 << ICES1)) { low = t - rose; rose = t; }
+          else { high = t - rose; rose = t; }
+          TCCR1B ^= (1 << ICES1); TIFR1 = (1 << ICF1); }
+        void setup() { Serial.begin(9600); pinMode(8, INPUT); cli(); TCCR1A = 0;
+          TCCR1B = (1 << ICES1) | (1 << CS11); TIFR1 = 0xFF; TIMSK1 = (1 << ICIE1);
+          sei(); }
+        void loop() { delay(100); noInterrupts(); unsigned int h = high, l = low;
+          interrupts(); Serial.print(h / 2); Serial.print(' '); Serial.println(l / 2); }
+";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    // High for 1.5 ms of every 5 ms.
+    let circuit = sketch_circuit(sketch, |b| {
+        b.element("V1", pulse(1.5e-3, 5e-3), &["D8", "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+    let rows = serial_rows(&res, 2);
+    assert!(rows.len() >= 4, "{:?}", serial_text(&res));
+    for row in &rows {
+        assert!((row[0] - 1500.0).abs() <= 5.0, "high: {row:?}");
+        assert!((row[1] - 3500.0).abs() <= 5.0, "low: {row:?}");
+    }
 }
 
 const BLINK_SOURCE: &str = "sbi DDRB, PB5\nloop: rjmp loop\n";

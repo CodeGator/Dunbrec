@@ -32,7 +32,7 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 865 tests pass (4 ignored); clippy and fmt clean.
+- 869 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -157,10 +157,10 @@ cargo fmt --all
    the size SPICE would give it, except in a Dunbrec export, where one left out means 1. The diode reads `NBV` as ngspice does;
    neither program uses `IBVL` and `NBVL`, and Dunbrec ignores the recombination current `ISR`
    and `NR` (nanoamps).
-2. **Real Arduino firmware tests** (need `arduino-cli`; about a minute) now cover `millis`,
-   `analogWrite` and `analogRead`, `Serial`, `attachInterrupt` (both pins, all modes), Timer1
-   interrupts, `tone`, `pulseIn` and `shiftOut`. Not covered: pin-change interrupts, Timer1 input
-   capture, PWM on pins 9 and 10, `Wire` and `SPI` (unsupported).
+2. **Real Arduino firmware tests** (need `arduino-cli`; about a minute) cover `millis`,
+   `analogWrite` on all three timers, `analogRead`, `Serial`, `attachInterrupt`, pin-change
+   interrupts, timer 1's compare, overflow and capture interrupts, `tone`, `pulseIn` and
+   `shiftOut`. `Wire` and `SPI` are unsupported.
 3. **Assistant:** wires for added parts of up to 8 pins and rewiring of pins are built, and the
    user tried both (3 December). Also open: no logic analyser data
    in its context; local models are weak at explaining circuits (untried idea: give them each

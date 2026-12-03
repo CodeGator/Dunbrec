@@ -1,6 +1,8 @@
 //! ATmega328P peripherals: I/O ports, external and pin-change interrupts,
 //! timers 0/1/2, the ADC and USART transmit. Register behaviour follows the
 //! datasheet (DS40002061); simplifications are noted where they apply.
+//! Timer 1 captures from ICP1 only (not the analog comparator), and its noise
+//! canceller, which delays a capture by four cycles, is left out.
 
 use crate::avr::Atmega328p;
 
@@ -131,6 +133,10 @@ const TIMERS: [TimerDef; 3] = [
 
 const TOV: u8 = 1;
 const OCF: [u8; 2] = [2, 4];
+/// Timer 1 only: an input capture, or the counter reaching ICR1 as its TOP.
+const ICF: u8 = 0x20;
+/// The pin timer 1 captures from (ICP1 is PB0).
+const ICP1: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -425,6 +431,9 @@ impl Atmega328p {
         }
         // Compare against the top in effect after any update above.
         let top = self.timer_top(t, top_src);
+        if top_src == Top::Icr && (if phase { new == top } else { cnt == top }) {
+            flags |= ICF;
+        }
         for ch in 0..2 {
             if matched[ch] || (phase && new == self.timers[t].ocr[ch]) {
                 flags |= OCF[ch];
@@ -661,8 +670,19 @@ impl Atmega328p {
         pack(dir) | pack(out) << 20 | pack(pull) << 40
     }
 
-    /// An input pin changed level: external and pin-change interrupt flags.
+    /// An input pin changed level: timer 1's input capture, and the external
+    /// and pin-change interrupt flags.
     pub(crate) fn pin_changed(&mut self, pin: usize, high: bool) {
+        // ICES1 chooses the edge. With ICR1 as TOP there is nothing to capture
+        // into.
+        if pin == ICP1
+            && high == (self.data[TCCR1B] & 0x40 != 0)
+            && self.timer_mode(1).1 != Top::Icr
+        {
+            self.data[ICR1L] = self.data[TCNT1L];
+            self.data[ICR1H] = self.data[TCNT1H];
+            self.data[TIFR1] |= ICF;
+        }
         if pin == 2 || pin == 3 {
             let n = pin - 2;
             let fire = match (self.data[EICRA] >> (2 * n)) & 3 {
@@ -706,7 +726,7 @@ impl Atmega328p {
         for t in [2, 1, 0] {
             let def = &TIMERS[t];
             let f = d[def.tifr] & d[def.timsk];
-            if t == 1 && f & 0x20 != 0 {
+            if t == 1 && f & ICF != 0 {
                 return Some(10);
             }
             for (i, bit) in [OCF[0], OCF[1], TOV].into_iter().enumerate() {
@@ -740,7 +760,7 @@ impl Atmega328p {
                     11..=13 => (1, vector - 11),
                     _ => (0, vector - 14),
                 };
-                let bit = [OCF[0], OCF[1], TOV, 0x20][i];
+                let bit = [OCF[0], OCF[1], TOV, ICF][i];
                 self.data[TIMERS[t].tifr] &= !bit;
             }
             20 => self.usart.txc = false,

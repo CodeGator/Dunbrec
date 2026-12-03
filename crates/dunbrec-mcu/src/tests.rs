@@ -356,6 +356,38 @@ fn external_and_pin_change_interrupts() {
 }
 
 #[test]
+fn timer1_captures_the_chosen_edge_of_d8() {
+    // Normal mode at the CPU clock, capturing rising edges (ICES1): the
+    // handler counts them and keeps the captured value.
+    let mut a = Asm::new();
+    a.vectors(&[(0, "reset"), (10, "capt")], "reset");
+    a.label("reset").init_stack();
+    a.clr(20);
+    a.ldi(16, 0x41).sts(mem::TCCR1B, 16);
+    a.ldi(16, 0x20).sts(mem::TIMSK1, 16);
+    a.sei();
+    a.label("loop").rjmp("loop");
+    a.label("capt").inc(20);
+    a.lds(21, mem::ICR1L).lds(22, mem::ICR1H).reti();
+    let mut c = chip(&a);
+    let captured = |c: &Atmega328p| u64::from(c.reg(21)) | u64::from(c.reg(22)) << 8;
+    c.run(1000);
+    c.set_input(8, true);
+    let first_at = c.cycle();
+    c.run(3000);
+    let first = captured(&c);
+    c.set_input(8, false); // the other edge: nothing
+    c.run(5000);
+    assert_eq!((c.reg(20), captured(&c)), (1, first));
+    c.set_input(8, true);
+    let second_at = c.cycle();
+    c.run(7000);
+    assert_eq!(c.reg(20), 2);
+    // The timer started a few cycles after reset: the difference is exact.
+    assert_eq!(captured(&c) - first, second_at - first_at);
+}
+
+#[test]
 fn adc_conversion() {
     // AVCC reference, right-adjusted, channel 1, clk/128.
     let mut a = Asm::new();
