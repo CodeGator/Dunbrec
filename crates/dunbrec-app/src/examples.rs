@@ -197,6 +197,12 @@ pub(crate) fn examples() -> &'static [Example] {
             about: "The same blink on the ATmega168 of older boards",
             build: atmega168_blink,
         },
+        Example {
+            name: "Square wave harmonics",
+            category: Category::Basics,
+            about: "Probe VIN and VOUT with the spectrum analyser",
+            build: square_wave_harmonics,
+        },
     ]
 }
 
@@ -917,6 +923,29 @@ pub(crate) fn rc_lowpass() -> Schematic {
     )
 }
 
+/// A 1 kHz square wave, ±1 V, and the same after a low-pass filter. On the
+/// spectrum analyser VIN is odd harmonics (1.27 V at 1 kHz, a third of that
+/// at 3 kHz and so on); VOUT shows the filter taking more from the higher
+/// ones.
+pub(crate) fn square_wave_harmonics() -> Schematic {
+    ladder(
+        K::VoltageSource {
+            waveform: Waveform::Pulse {
+                v1: -1.0,
+                v2: 1.0,
+                delay: 0.0,
+                rise: 1e-6,
+                fall: 1e-6,
+                width: 499e-6,
+                period: 1e-3,
+            },
+        },
+        (r(1e3), Rotation::R0),
+        vec![c(100e-9)],
+        Rotation::R90,
+    )
+}
+
 /// 1N4148 into a smoothing capacitor and 1 kΩ load, from 10 V 50 Hz.
 pub(crate) fn half_wave_rectifier() -> Schematic {
     ladder(
@@ -1354,6 +1383,8 @@ mod tests {
                     assert!((vout - 4.5).abs() < 0.2, "VOUT = {vout}");
                     assert!(op.voltage_by_name("SPK").unwrap().abs() < 1e-3);
                 }
+                // The square wave starts low, at -1 V.
+                "Square wave harmonics" => assert!((vout + 1.0).abs() < 0.01, "VOUT = {vout}"),
                 other => panic!("no expectation for {other}"),
             }
         }
@@ -1599,6 +1630,47 @@ mod tests {
             let ex = examples().iter().find(|e| e.name == name).unwrap();
             let netlist = build_netlist(&(ex.build)());
             assert_eq!(crate::app::worked_by_eye(&netlist), by_eye, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_square_wave_has_the_harmonics_the_analyser_should_find() {
+        use dunbrec_instruments::Spectrum;
+        use dunbrec_sim::{TransientOptions, transient};
+        let netlist = build_netlist(&square_wave_harmonics());
+        let circuit = Circuit::from_netlist(&netlist, &Default::default()).unwrap();
+        let mut analyser = Spectrum::default();
+        let options =
+            TransientOptions::new(analyser.record() * 1.5).with_max_step(analyser.sample_step());
+        let res = transient(circuit, options).unwrap();
+        let peaks = |analyser: &mut Spectrum, name| {
+            analyser.clear();
+            for (&t, &v) in res.times.iter().zip(res.voltage(name).unwrap()) {
+                analyser.push(t, v);
+            }
+            analyser.update();
+            analyser.reading().unwrap().peaks.clone()
+        };
+        let input = peaks(&mut analyser, "VIN");
+        // Half way between harmonics the screen is clear.
+        let reading = analyser.reading().unwrap();
+        for hz in [200.0, 600.0, 1800.0, 2000.0, 9800.0] {
+            let level = reading.lines[(hz / reading.spacing).round() as usize];
+            assert!(level < 2e-3, "{hz} Hz: {level}");
+        }
+        let output = peaks(&mut analyser, "VOUT");
+        for (found, harmonic) in input.iter().zip([1.0, 3.0, 5.0]) {
+            assert!((found.frequency - harmonic * 1e3).abs() < 5.0, "{input:?}");
+            assert!(
+                (found.amplitude * harmonic - 1.273).abs() < 0.03,
+                "{input:?}"
+            );
+        }
+        // The filter, 3 dB down at 1.6 kHz: |H| = 1 / sqrt(1 + (f/fc)^2).
+        for (i, harmonic) in [1.0_f64, 3.0, 5.0].into_iter().enumerate() {
+            let gain = output[i].amplitude / input[i].amplitude;
+            let ideal = 1.0 / (1.0 + (harmonic * 1e3 / 1591.5).powi(2)).sqrt();
+            assert!((gain - ideal).abs() < 0.02, "{harmonic}: {gain} {ideal}");
         }
     }
 

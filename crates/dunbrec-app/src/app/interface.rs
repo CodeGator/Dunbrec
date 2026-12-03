@@ -266,6 +266,7 @@ impl DunbrecApp {
                             ui.checkbox(&mut self.bench.show_scope, "📈 Oscilloscope");
                             ui.checkbox(&mut self.bench.show_meter, "🔢 Multimeter");
                             ui.checkbox(&mut self.bench.show_logic, "📊 Logic analyser");
+                            ui.checkbox(&mut self.bench.show_spectrum, "📶 Spectrum analyser");
                             ui.checkbox(&mut self.analyses.show_fgen, "〰 Function generator");
                             ui.checkbox(&mut self.serial.show, "⌨ Serial monitor");
                             ui.checkbox(&mut self.debugger.show, "🐞 MCU debugger");

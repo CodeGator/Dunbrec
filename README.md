@@ -27,8 +27,8 @@ microcontroller running your own code can all share one circuit.
 - **Draw circuits** with analog, digital, switch and integrated-circuit parts, including real
   transistors and diodes.
 - **Simulate live**, and flip switches, turn potentiometers or change values while it runs.
-- **Measure** with an oscilloscope, multimeter, function generator, Bode plotter, curve tracer and
-  logic analyser.
+- **Measure** with an oscilloscope, multimeter, function generator, Bode plotter, curve tracer,
+  logic analyser and spectrum analyser.
 - **Program a microcontroller** in Arduino C++ or assembly, then debug it and read its serial
   output.
 - **Organise your work** in projects, with several circuits open at once.

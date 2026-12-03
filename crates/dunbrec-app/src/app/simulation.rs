@@ -328,11 +328,13 @@ impl DunbrecApp {
         self.debugger.load(&netlist, &files);
         self.debug_loaded = Some(self.active().netlist.0);
         let debug = self.debugger.setup(&netlist, paused);
-        match LiveSim::start_debug(netlist, models, self.bench.max_step(), speed, &files, debug) {
+        let max_step = self.bench.max_step();
+        match LiveSim::start_debug(netlist, models, max_step, speed, &files, debug) {
             Ok(sim) => {
                 self.debugger.sim_started();
                 let generation = self.active().doc.generation();
-                self.simulation = Simulation::Running(Box::new(Run::new(sim, speed, generation)));
+                self.simulation =
+                    Simulation::Running(Box::new(Run::new(sim, speed, max_step, generation)));
             }
             Err(e) => self.simulation = Simulation::failed(e),
         }
@@ -359,8 +361,9 @@ impl DunbrecApp {
         }
     }
 
-    /// Tell a running simulation when the speed to run at changes: another
-    /// choice, another time base, or an instrument opening or closing.
+    /// Tell a running simulation when the speed to run at, or the longest
+    /// step to take, changes: another choice, another time base or span, or
+    /// an instrument opening or closing.
     pub(super) fn sync_speed(&mut self) {
         self.follow_saved_speed();
         let Simulation::Running(run) = &mut self.simulation else {
@@ -370,6 +373,11 @@ impl DunbrecApp {
         if speed != run.speed {
             run.sim.send(Command::SetSpeed(speed));
             run.speed = speed;
+        }
+        let max_step = self.bench.max_step();
+        if max_step != run.max_step {
+            run.sim.send(Command::SetMaxStep(max_step));
+            run.max_step = max_step;
         }
     }
 
@@ -494,6 +502,7 @@ impl DunbrecApp {
             }
         }
         self.bench.scope.update();
+        self.bench.spectrum.update();
         if let Some(e) = error {
             self.stop_sim();
             self.simulation = Simulation::failed(format!("Simulation stopped: {e}"));
@@ -723,12 +732,7 @@ impl DunbrecApp {
         let map = &circuit.node_map.1;
         let mut probe_clicked = false;
         if self.bench.show_scope {
-            let (timebase_changed, clicked) =
-                self.bench.scope_window(ctx, s, netlist, map, probing);
-            probe_clicked |= clicked;
-            if timebase_changed && let Some(live) = self.simulation.sim_mut() {
-                live.send(Command::SetMaxStep(self.bench.max_step()));
-            }
+            probe_clicked |= self.bench.scope_window(ctx, s, netlist, map, probing);
         }
         if self.bench.show_meter {
             let running = self.simulation.run().is_some();
@@ -749,6 +753,16 @@ impl DunbrecApp {
             probe_clicked |=
                 self.bench
                     .logic_window(ctx, s, &circuit.netlist.1, &circuit.node_map.1, probing);
+        }
+        if self.bench.show_spectrum {
+            let s = circuit.doc.schematic();
+            probe_clicked |= self.bench.spectrum_window(
+                ctx,
+                s,
+                &circuit.netlist.1,
+                &circuit.node_map.1,
+                probing,
+            );
         }
         self.serial.window(ctx);
         if probe_clicked {

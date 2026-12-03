@@ -223,6 +223,16 @@ const GUIDE: &[Section] = &[
              is not connected). It can also measure the current through a part that you click.",
             "• Function generator: Controls the output of a voltage source on your schematic.",
             "• Logic analyser: Eight channels for digital signals.",
+            "• Spectrum analyser: Shows which frequencies make up one signal. Connect its probe, \
+             choose how high a frequency to show, and run the circuit. The plot is in decibels \
+             (0 dB is a wave of 1 V to the crest) or in volts. Below it are the steady (DC) part \
+             of the signal and its largest peaks.",
+            "The analyser works from a stretch of simulated time, which it says in its window. \
+             A lower top frequency separates close frequencies better but needs a longer \
+             stretch: up to 800 Hz takes 1 second of simulated time, up to 10 kHz takes 80 \
+             milliseconds. With the oscilloscope and logic analyser closed, Speed on Auto runs \
+             one such stretch each second. To see harmonics, try the Square wave harmonics \
+             example.",
             "Pop out puts an instrument in its own window, which you can move outside the main \
              window. Instruments > Dock all instruments brings them all back.",
         ],

@@ -12,6 +12,7 @@ use egui::{Align, Context, Id, Layout, Pos2, Ui, ViewportBuilder, ViewportId};
 pub(crate) const OSCILLOSCOPE: &str = "Oscilloscope";
 pub(crate) const MULTIMETER: &str = "Multimeter";
 pub(crate) const LOGIC_ANALYSER: &str = "Logic analyser";
+pub(crate) const SPECTRUM_ANALYSER: &str = "Spectrum analyser";
 pub(crate) const BODE_PLOTTER: &str = "Bode plotter";
 pub(crate) const DC_TRANSFER: &str = "DC transfer";
 pub(crate) const CURVE_TRACER: &str = "Curve tracer";
@@ -20,10 +21,11 @@ pub(crate) const MCU_DEBUGGER: &str = "MCU debugger";
 pub(crate) const SERIAL_MONITOR: &str = "Serial monitor";
 
 /// Every instrument above.
-pub(crate) const ALL: [&str; 9] = [
+pub(crate) const ALL: [&str; 10] = [
     OSCILLOSCOPE,
     MULTIMETER,
     LOGIC_ANALYSER,
+    SPECTRUM_ANALYSER,
     BODE_PLOTTER,
     DC_TRANSFER,
     CURVE_TRACER,

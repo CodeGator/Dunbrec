@@ -499,11 +499,12 @@ impl DunbrecApp {
     }
 
     /// The switches of the instrument windows.
-    pub(super) fn instrument_switches(&mut self) -> [&mut bool; 9] {
+    pub(super) fn instrument_switches(&mut self) -> [&mut bool; 10] {
         [
             &mut self.bench.show_scope,
             &mut self.bench.show_meter,
             &mut self.bench.show_logic,
+            &mut self.bench.show_spectrum,
             &mut self.analyses.show_fgen,
             &mut self.analyses.show_bode,
             &mut self.analyses.show_transfer,

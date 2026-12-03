@@ -188,7 +188,7 @@ struct AssignAsk {
 /// user moves to another circuit. (The speed goes with each circuit.)
 #[derive(Clone, Copy)]
 struct Shown {
-    instruments: [bool; 9],
+    instruments: [bool; 10],
 }
 
 pub(crate) struct DunbrecApp {
@@ -378,6 +378,13 @@ fn feed(bench: &mut Bench, signals: &Signals, s: &Sample) {
         s.time,
         [0, 1, 2, 3, 4, 5, 6, 7].map(|ch| v(signals.logic[ch])),
     );
+    // Only while open: its samples are only fine enough then. What it had
+    // is dropped, not joined across the time it was closed.
+    if bench.show_spectrum {
+        bench.spectrum.push(s.time, v(signals.spectrum));
+    } else {
+        bench.spectrum.clear();
+    }
 }
 
 impl DunbrecApp {

@@ -74,6 +74,8 @@ pub(super) struct Run {
     pub(super) sim: LiveSim,
     /// Simulated seconds per real second it was last told to run.
     pub(super) speed: f64,
+    /// The longest step it was last told to take (s).
+    pub(super) max_step: f64,
     /// The document generation it reflects.
     pub(super) generation: u64,
     /// How far it has got (s).
@@ -93,13 +95,14 @@ pub(super) struct Run {
 
 impl Run {
     /// A run of `sim` that has only just started.
-    pub(super) fn new(sim: LiveSim, speed: f64, generation: u64) -> Self {
+    pub(super) fn new(sim: LiveSim, speed: f64, max_step: f64, generation: u64) -> Self {
         Self {
             led_meter: LedMeter::new(&sim.netlist),
             speaker_meter: SpeakerMeter::new(&sim.netlist),
             ear_meter: EarMeter::new(&sim.netlist),
             sim,
             speed,
+            max_step,
             generation,
             time: 0.0,
             keeping_up: 1.0,
