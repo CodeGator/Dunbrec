@@ -8,8 +8,8 @@ quotes; git has those.
 
 ## Status (2026-12-03)
 
-- **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`: crash recovery is built,
-  not yet tried in a window.
+- **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`: crash recovery is built;
+  the user tested it (3 December).
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
@@ -24,13 +24,12 @@ quotes; git has those.
   inductance; Dunbrec's are a quarter to a half below those of Omron's G5V-2-H, a different
   relay with the same resistances. Left as they are.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
-  this file and commit messages). The user asked for the fixes to be made for them: most are
-  done and released in 0.9.0 to 0.11.0; a few reorganisations are only partly done, by the user's
-  choice. The report records the state of each item.
+  this file and commit messages). It is finished: the user dropped what was left (3 December), so
+  don't list or propose it.
 - In 0.12.0 the user tried, or asked to be taken as tried (3 December): opening a circuit
   file in its project, the installer, the LM358, LM393 and TLC555, the assistant's new program
-  files, wiring, rewiring and warnings. They will report any problem. Not tried in a window:
-  a 555 starting without a starting voltage, and same-named programs' undo.
+  files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
+  starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
 - 862 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
@@ -172,11 +171,7 @@ cargo fmt --all
    Dunbrec has, and KiCad transformers with a split primary or two secondaries.
 6. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
    only files its circuit already has.
-7. **Responsiveness:** the DC operating point is calculated on its own thread
-   (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
-   first solve and reading the project's files are still on the interface thread: move them
-   only if sluggishness shows, and agreed first.
-8. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
+7. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
    holds them will not work. Supporting them is not planned or agreed.
 
 ## Offered, not agreed (ask first)
