@@ -230,6 +230,8 @@ const GUIDE: &[Section] = &[
             "Sketches need the Arduino command-line tool and its AVR core. To install them, run \
              “winget install ArduinoSA.CLI” and then “arduino-cli core install arduino:avr”. \
              Assembly files need no extra software.",
+            "A pin is meant for 20 mA at most. If one carries more while the circuit runs, a \
+             warning appears beside the speed in the toolbar and in the Values panel.",
             "Not simulated: SPI, I²C, EEPROM, the watchdog timer and serial input.",
         ],
         pictures: &[picture!("arduino")],
@@ -324,6 +326,8 @@ const GUIDE: &[Section] = &[
             "Parts it adds are drawn beside what they join, with wires, where there is room. \
              Chips and displays with more than eight pins, and parts it cannot place tidily, \
              go below the drawing and are joined by net labels.",
+            "The card warns if parts it adds would join the circuit only at ground, or not \
+             at all.",
             "It can also move a pin of a part to another net. No part moves: only the wire \
              that serves that pin is replaced, or it is joined by name. If that would disturb \
              any other connection, the card says why and nothing is changed.",

@@ -742,6 +742,7 @@ fn proposal(lang: &str, text: &str) -> Option<Result<Edit, String>> {
 
 const GOOD: Color32 = Color32::from_rgb(90, 170, 110);
 const BAD: Color32 = Color32::from_rgb(210, 65, 65);
+const CAUTION: Color32 = Color32::from_rgb(220, 160, 40);
 
 /// A suggested change with its preview and Apply / Dismiss buttons. Returns
 /// the change when Apply is pressed.
@@ -848,7 +849,11 @@ fn outcome_of(ui: &mut Ui, tried: Result<Vec<String>, String>) -> bool {
     match tried {
         Ok(notes) => {
             for n in &notes {
-                ui.label(RichText::new(n).weak());
+                if n.starts_with(part_edits::WARNING) {
+                    ui.colored_label(CAUTION, format!("⚠ {n}"));
+                } else {
+                    ui.label(RichText::new(n).weak());
+                }
             }
             true
         }

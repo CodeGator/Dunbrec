@@ -1101,7 +1101,7 @@ pub(crate) fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<Stri
         }
     }
 
-    let mut notes = Vec::new();
+    let mut notes: Vec<String> = apart(&before, parts, &nets).into_iter().collect();
     let mut leftover: Vec<&NewPart> = parts.iter().collect();
     // In turns, as long as one gets somewhere: a part drawn by one turn may
     // be what another needs in order to be wired.
@@ -1150,6 +1150,74 @@ pub(crate) fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<Stri
     }
     verify(s, &before, parts, &nets)?;
     Ok(notes)
+}
+
+/// What starts a note that the card must make stand out.
+pub(crate) const WARNING: &str = "Warning: ";
+
+/// A warning if some of the new parts would join the circuit nowhere but at
+/// ground, most often because a net's name was made up. Parts that share a
+/// new net are taken together; a group with a source of its own (or a
+/// microcontroller, powered without wiring) is a circuit by itself.
+fn apart(before: &Netlist, parts: &[NewPart], nets: &HashMap<String, Net>) -> Option<String> {
+    if before.elements.is_empty() {
+        return None;
+    }
+    let shared = |a: &NewPart, b: &NewPart| {
+        a.nets
+            .iter()
+            .any(|n| n != UNJOINED && !is_ground(n) && b.nets.contains(n))
+    };
+    let source = |kind: &K| {
+        matches!(
+            kind,
+            K::VoltageSource { .. }
+                | K::CurrentSource { .. }
+                | K::Antenna { .. }
+                | K::Clock { .. }
+                | K::LogicSwitch { .. }
+                | K::Mcu { .. }
+        )
+    };
+    let mut seen = vec![false; parts.len()];
+    let mut loose: Vec<&str> = Vec::new();
+    let mut grounded = false;
+    for first in 0..parts.len() {
+        if std::mem::replace(&mut seen[first], true) {
+            continue;
+        }
+        let mut group = vec![first];
+        let mut next = 0;
+        while next < group.len() {
+            for other in 0..parts.len() {
+                if !seen[other] && shared(&parts[group[next]], &parts[other]) {
+                    seen[other] = true;
+                    group.push(other);
+                }
+            }
+            next += 1;
+        }
+        let all_nets = || group.iter().flat_map(|&i| &parts[i].nets);
+        let joined = all_nets().any(|n| matches!(nets.get(n), Some(Net::Existing { .. })));
+        if !joined && !group.iter().any(|&i| source(&parts[i].kind)) {
+            grounded |= all_nets().any(|n| is_ground(n));
+            group.sort_unstable();
+            loose.extend(group.iter().map(|&i| parts[i].designator.as_str()));
+        }
+    }
+    if loose.is_empty() {
+        return None;
+    }
+    let how = if grounded {
+        "only at ground"
+    } else {
+        "nowhere"
+    };
+    Some(format!(
+        "{WARNING}{} would join the rest of the circuit {how}. Check the net names before you \
+         apply.",
+        loose.join(", ")
+    ))
 }
 
 /// Rename any net of the new parts that has one of the `unshown` names, so
@@ -4049,6 +4117,38 @@ R1 resistor 47k AUDIO 0
     fn wired_in(notes: &[String], designator: &str) -> bool {
         let start = format!("{designator} is drawn with wires");
         notes.iter().any(|n| n.starts_with(&start))
+    }
+
+    #[test]
+    fn parts_that_join_only_at_ground_are_warned_of() {
+        let warning = |add: &str| {
+            let mut s = divider();
+            let notes = add_parts(&mut s, &parse_add(add).unwrap()).unwrap();
+            notes.into_iter().find(|n| n.starts_with(WARNING))
+        };
+        // A made-up supply: the pair hangs from ground alone.
+        let w = warning("R5 resistor 330 VCC A\nLED5 led red A 0").unwrap();
+        assert!(
+            w.contains("R5, LED5") && w.contains("only at ground"),
+            "{w}"
+        );
+        let w = warning("R5 resistor 330 P Q").unwrap();
+        assert!(w.contains("nowhere"), "{w}");
+        // Only the loose one of two is named.
+        let w = warning("R5 resistor 1k VOUT 0\nR6 resistor 1k FAR 0").unwrap();
+        assert!(w.contains("R6") && !w.contains("R5"), "{w}");
+        for fine in [
+            "R5 resistor 1k VOUT 0",
+            "R5 resistor 1k VOUT X\nR6 resistor 1k X 0",
+            "V5 vsource 5 P 0\nR5 resistor 1k P 0",
+        ] {
+            assert_eq!(warning(fine), None, "{fine}");
+        }
+        // Building into an empty circuit joins nothing, and need not.
+        let mut empty = Schematic::new();
+        let parts = parse_add("R5 resistor 1k P 0").unwrap();
+        let notes = add_parts(&mut empty, &parts).unwrap();
+        assert!(!notes.iter().any(|n| n.starts_with(WARNING)), "{notes:?}");
     }
 
     #[test]

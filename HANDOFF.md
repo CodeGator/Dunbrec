@@ -36,7 +36,10 @@ quotes; git has those.
   and it looked good (3 December).
 - A 555 or TLC555 oscillator now starts without a starting voltage on its capacitor (3
   December); tested, not yet tried in a window.
-- 850 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+- The assistant's card warns of new parts that join the circuit only at ground, and a run
+  warns of a microcontroller pin that has carried over 20 mA for 10 µs (3 December); the
+  user tried them and they looked good.
+- 852 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -186,8 +189,6 @@ cargo fmt --all
 
 ## Offered, not agreed (ask first)
 
-- Warn on an assistant card when new parts join nothing but ground.
-- Warn when a chip pin carries more than 20 mA.
 - Fan chains on neighbouring pins into evenly spaced rows.
 - Crash recovery: keep a copy of unsaved work.
 - Keep KiCad's own arrangement when importing.

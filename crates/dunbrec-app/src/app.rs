@@ -566,6 +566,18 @@ fn live_currents(netlist: &Netlist, sample: &Sample) -> Vec<(String, f64)> {
     named
 }
 
+/// What to say of a microcontroller pin, named `U1:D9`, that has carried
+/// `amps`.
+pub(crate) fn overload_warning(name: &str, amps: f64) -> String {
+    let (chip, pin) = name.split_once(':').unwrap_or((name, ""));
+    format!(
+        "{chip} pin {pin} has carried {}. A pin is meant for {} at most, and twice that can \
+         damage it: use a larger resistor, or switch the load with a transistor.",
+        format_value(amps, "A"),
+        format_value(dunbrec_sim::MCU_PIN_RATING, "A")
+    )
+}
+
 /// Explain a netlist problem in a sentence.
 pub(crate) fn describe_diagnostic(schematic: &Schematic, d: &Diagnostic) -> String {
     let name = |id| {
@@ -796,6 +808,7 @@ fn values_ui(
     netlist: &Netlist,
     running: bool,
     latest: Option<&Sample>,
+    overloads: &[(String, f64)],
     dc: &Option<DcResults>,
     dc_pending: bool,
 ) {
@@ -804,6 +817,11 @@ fn values_ui(
             "Live values at t = {}",
             format_value(sample.time, "s")
         ));
+        for (name, amps) in overloads {
+            ui.label(
+                RichText::new(overload_warning(name, *amps)).color(Color32::from_rgb(220, 160, 40)),
+            );
+        }
         egui::ScrollArea::vertical()
             .id_salt("live")
             .auto_shrink([false, false])

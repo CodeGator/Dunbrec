@@ -434,6 +434,7 @@ impl DunbrecApp {
                         }
                     }
                 }
+                Event::Overloads(pins) => run.overloads = pins,
                 Event::NeedsRestart => restart = true,
                 // A breakpoint or step paused the simulation: the debugger
                 // window shows where.
@@ -601,6 +602,26 @@ impl DunbrecApp {
                             }
                         },
                     );
+                    if let Some((name, amps)) = run.overloads.first() {
+                        let more = match run.overloads.len() {
+                            1 => String::new(),
+                            n => format!(" +{}", n - 1),
+                        };
+                        let said: Vec<String> = run
+                            .overloads
+                            .iter()
+                            .map(|(name, amps)| overload_warning(name, *amps))
+                            .collect();
+                        ui.label(
+                            RichText::new(format!(
+                                "⚠ {} {}{more}",
+                                name.replace(':', " "),
+                                format_value(*amps, "A")
+                            ))
+                            .color(Color32::from_rgb(230, 150, 40)),
+                        )
+                        .on_hover_text(said.join("\n"));
+                    }
                 }
                 ui.separator();
                 let probing = self.active().canvas.tool == Tool::Probe;
@@ -883,12 +904,12 @@ impl DunbrecApp {
         let mut open_settings = false;
         let mut new_program = None;
         // The panels steer the simulation while they show its latest sample.
-        let (live, latest) = match &mut self.simulation {
-            Simulation::Running(run) => (Some(&mut run.sim), run.latest.as_ref()),
-            _ => (None, None),
+        let (live, latest, overloads): (_, _, &[(String, f64)]) = match &mut self.simulation {
+            Simulation::Running(run) => (Some(&mut run.sim), run.latest.as_ref(), &run.overloads),
+            _ => (None, None, &[]),
         };
         let readings = || {
-            assistant_readings(
+            let mut readings = assistant_readings(
                 netlist,
                 sections.clone(),
                 latest,
@@ -896,7 +917,14 @@ impl DunbrecApp {
                 dc,
                 generation,
                 &self.serial,
-            )
+            );
+            if live_is_current {
+                for (name, amps) in overloads {
+                    let warning = overload_warning(name, *amps);
+                    readings.heading.push_str(&format!("\nWarning: {warning}"));
+                }
+            }
+            readings
         };
         let mut viewer = PaneViewer {
             project_code: &project_code,
@@ -922,6 +950,7 @@ impl DunbrecApp {
             dc,
             dc_pending,
             latest,
+            overloads,
             readings: &readings,
             running,
             annotations,

@@ -81,6 +81,8 @@ pub(super) struct Run {
     /// The fraction of the chosen speed it manages.
     pub(super) keeping_up: f64,
     pub(super) latest: Option<Sample>,
+    /// The microcontroller pins that have carried too much, as `U1:D9`.
+    pub(super) overloads: Vec<(String, f64)>,
     /// How much current each LED looks to carry.
     pub(super) led_meter: LedMeter,
     /// The power reaching each speaker.
@@ -102,6 +104,7 @@ impl Run {
             time: 0.0,
             keeping_up: 1.0,
             latest: None,
+            overloads: Vec::new(),
         }
     }
 

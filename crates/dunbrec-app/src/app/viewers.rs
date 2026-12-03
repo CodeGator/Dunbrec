@@ -35,6 +35,8 @@ pub(super) struct PaneViewer<'a> {
     /// Whether the DC operating point is still being calculated.
     pub(super) dc_pending: bool,
     pub(super) latest: Option<&'a Sample>,
+    /// The running circuit's overloaded microcontroller pins.
+    pub(super) overloads: &'a [(String, f64)],
     /// What the assistant is told the circuit is doing.
     pub(super) readings: &'a dyn Fn() -> crate::assistant::Readings,
     pub(super) running: bool,
@@ -145,6 +147,7 @@ impl TabViewer for PaneViewer<'_> {
                 self.netlist,
                 self.running,
                 self.latest,
+                self.overloads,
                 self.dc,
                 self.dc_pending,
             ),

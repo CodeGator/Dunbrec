@@ -37,6 +37,12 @@ use crate::stamp::{SolutionView, Stamper};
 pub const MCU_VCC: f64 = 5.0;
 /// Output resistance of an I/O pin (about 25 Ω at 5 V).
 pub const MCU_R_OUT: f64 = 25.0;
+/// The most an I/O pin is meant to carry (A). The data sheet's absolute limit
+/// is twice this.
+pub const MCU_PIN_RATING: f64 = 20e-3;
+/// How long a pin must carry more than that to be reported (s): charging a
+/// small capacitance takes a brief pulse, which does no harm.
+const OVERLOAD_TIME: f64 = 10e-6;
 /// Internal pull-up resistance (20–50 kΩ in the datasheet).
 pub const MCU_R_PULLUP: f64 = 35e3;
 /// Leakage of a floating input.
@@ -64,6 +70,11 @@ pub struct McuPin {
     pub node: NodeId,
     level: Cell<Ramp>,
     conductance: Cell<f64>,
+    /// How long it has now carried more than its rating, and the most in
+    /// that stretch.
+    over: Cell<(f64, f64)>,
+    /// The most it carried in any stretch long enough to count.
+    worst: Cell<f64>,
 }
 
 impl McuPin {
@@ -79,6 +90,8 @@ impl McuPin {
                 edge: MCU_EDGE,
             }),
             conductance: Cell::new(g),
+            over: Cell::new((0.0, 0.0)),
+            worst: Cell::new(0.0),
         }
     }
 }
@@ -106,6 +119,26 @@ impl Device for McuPin {
     /// Current flowing from the net into the pin.
     fn current(&self, sol: &SolutionView) -> f64 {
         self.conductance.get() * (sol.voltage(self.node) - self.level.get().to)
+    }
+    fn accept_step(&mut self, sol: &SolutionView, ctx: &StampContext, _restart: bool) {
+        let Mode::Transient { h, .. } = ctx.mode else {
+            return;
+        };
+        let level = self.level.get().at(ctx.time);
+        let amps = (self.conductance.get() * (sol.voltage(self.node) - level)).abs();
+        if amps <= MCU_PIN_RATING {
+            self.over.set((0.0, 0.0));
+            return;
+        }
+        let (time, most) = self.over.get();
+        let (time, most) = (time + h, most.max(amps));
+        self.over.set((time, most));
+        if time >= OVERLOAD_TIME {
+            self.worst.set(self.worst.get().max(most));
+        }
+    }
+    fn overload(&self) -> Option<f64> {
+        Some(self.worst.get()).filter(|&a| a > 0.0)
     }
     fn next_breakpoint(&self, after: f64) -> Option<f64> {
         let r = self.level.get();
