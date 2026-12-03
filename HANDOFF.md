@@ -8,14 +8,10 @@ quotes; git has those.
 
 ## Status (2026-12-03)
 
-- **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`: crash recovery is built;
-  the user tested it (3 December). The assistant now draws matching chains from neighbouring
-  pins in even rows; the user tried it and it works. Fit, zoom buttons, zoom keys and an
-  overview map for the schematic are built; not yet tried by the user.
-  "Auto" speed is now real time for anything watched or worked by hand, and a chosen speed is
-  saved with the circuit; not yet tried by the user.
-  A spectrum analyser (one probe; not sent to the assistant) is built; the user tried it and it is fine.
-  A four-pin opto-coupler is built; the user tried it and it looks good.
+- **0.13.0** is released and published. **0.14.0** is on branch `0.14.0`: nothing built yet.
+- New in 0.13.0 and found working by the user (3 December): crash recovery, even rows for
+  matching chains, the ATmega168, the spectrum analyser and the opto-coupler. The user ran the
+  app after the zoom and "Auto" speed changes too, and had them committed.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
