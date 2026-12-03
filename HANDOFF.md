@@ -9,7 +9,8 @@ quotes; git has those.
 ## Status (2026-12-03)
 
 - **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`: crash recovery is built;
-  the user tested it (3 December).
+  the user tested it (3 December). The assistant now draws matching chains from neighbouring
+  pins in even rows; the user tried it and it works.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
@@ -31,7 +32,7 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 862 tests pass (4 ignored); clippy and fmt clean.
+- 865 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -106,7 +107,8 @@ cargo fmt --all
 - A new project gets a folder of its own unless the user unticks it.
 - A circuit or source file new to a project asks to be saved into it at once ("Save" or
   "Not now"), instead of waiting for a manual save.
-- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept.
+- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept, and
+  keeping it was turned down (3 December): don't propose it.
 
 **Files**
 
@@ -176,7 +178,5 @@ cargo fmt --all
 
 ## Offered, not agreed (ask first)
 
-- Fan chains on neighbouring pins into evenly spaced rows.
-- Keep KiCad's own arrangement when importing.
 - A second power supply example, using the centre-tapped transformer and two diodes.
 - Ask to add a circuit file opened from outside the project (today it is not asked about).

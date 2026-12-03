@@ -208,6 +208,9 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   chains, then parts of 3 to 8 pins (`try_wire_many`); what is left gets a tidy drawing
   (`tidy.rs`) or labels. How a drawing looks is not tested: render a few to judge a change.
   `name_chips` accepts the ways models write a chip's pin.
+- Before those turns, `part_edits/rows.rs` draws alike chains of one suggestion (ending at ground
+  or a name) from neighbouring pins on one side of a part in even rows, a whole group or none.
+  It shares the clearance rules with single chains (`Around`).
 - `part_edits/rewire.rs` moves a pin: it takes out the branch serving only that pin, draws a new
   one, and `holds` checks that the pins not being moved are connected as before.
 - **Claude Code** (`ai/claude_code.rs`) runs with no tools in an empty temporary folder. It reads
