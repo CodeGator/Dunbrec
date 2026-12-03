@@ -96,6 +96,10 @@ fn item(kind: &K) -> Option<Item> {
                 ohms(*coil_resistance)
             ),
         ),
+        K::OptoCoupler { ratio } => (
+            kind_name(kind),
+            format!("{}% transfer ratio", (ratio * 100.0).round()),
+        ),
         K::Transformer {
             ratio,
             primary_inductance,

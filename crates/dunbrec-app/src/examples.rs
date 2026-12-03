@@ -203,6 +203,12 @@ pub(crate) fn examples() -> &'static [Example] {
             about: "Probe VIN and VOUT with the spectrum analyser",
             build: square_wave_harmonics,
         },
+        Example {
+            name: "Opto-coupler",
+            category: Category::Basics,
+            about: "A switch on one supply works an LED on another",
+            build: opto_coupler,
+        },
     ]
 }
 
@@ -946,6 +952,51 @@ pub(crate) fn square_wave_harmonics() -> Schematic {
     )
 }
 
+/// The closed switch puts 11 mA through the opto-coupler's LED, which turns
+/// on its transistor to light an LED from a 12 V supply of its own. Open the
+/// switch to put it out.
+/// The two sides share no wire. Voltages are read from ground, so the 12 V
+/// side is given its zero through 1 MΩ, which carries next to nothing.
+pub(crate) fn opto_coupler() -> Schematic {
+    let mut s = Schematic::new();
+    // A (-3,-2), K (-3,2), C (3,-2), E (3,2).
+    place(&mut s, K::OptoCoupler { ratio: 1.0 }, 0, 0, Rotation::R0);
+    let source = |volts| K::VoltageSource {
+        waveform: Waveform::Dc(volts),
+    };
+    // The input side.
+    place(&mut s, source(5.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    let switch = K::Switch {
+        closed: true,
+        r_on: SWITCH_R_ON,
+        r_off: SWITCH_R_OFF,
+        momentary: false,
+    };
+    place(&mut s, switch, -13, -5, Rotation::R0); // (-15,-5) (-11,-5)
+    place(&mut s, r(330.0), -8, -5, Rotation::R0); // (-10,-5) (-6,-5)
+    wire(&mut s, &[(-18, -2), (-18, -5), (-15, -5)]);
+    wire(&mut s, &[(-11, -5), (-10, -5)]);
+    wire(&mut s, &[(-6, -5), (-3, -5), (-3, -2)]);
+    wire(&mut s, &[(-3, 2), (-3, 5), (-18, 5), (-18, 2)]);
+    place(&mut s, K::Ground, -18, 5, Rotation::R0);
+    s.add_label("IN", Point::new(-3, -4));
+    // The output side: its LED's anode is towards the supply.
+    place(&mut s, source(12.0), 20, 0, Rotation::R0); // (20,-2) (20,2)
+    place(&mut s, r(1e3), 14, -8, Rotation::R0); // (12,-8) (16,-8)
+    let red = K::Led {
+        colour: LedColour::Red,
+    };
+    place(&mut s, red, 8, -8, Rotation::R180); // A (10,-8) K (6,-8)
+    wire(&mut s, &[(20, -2), (20, -8), (16, -8)]);
+    wire(&mut s, &[(12, -8), (10, -8)]);
+    wire(&mut s, &[(6, -8), (3, -8), (3, -2)]);
+    wire(&mut s, &[(3, 2), (3, 5), (20, 5), (20, 2)]);
+    place(&mut s, r(1e6), 20, 7, Rotation::R90); // (20,5) (20,9)
+    place(&mut s, K::Ground, 20, 9, Rotation::R0);
+    s.add_label("VOUT", Point::new(3, -4));
+    s
+}
+
 /// 1N4148 into a smoothing capacitor and 1 kΩ load, from 10 V 50 Hz.
 pub(crate) fn half_wave_rectifier() -> Schematic {
     ladder(
@@ -1383,6 +1434,8 @@ mod tests {
                     assert!((vout - 4.5).abs() < 0.2, "VOUT = {vout}");
                     assert!(op.voltage_by_name("SPK").unwrap().abs() < 1e-3);
                 }
+                // Switch closed: the transistor is fully on.
+                "Opto-coupler" => assert!(vout > 0.0 && vout < 0.5, "VOUT = {vout}"),
                 // The square wave starts low, at -1 V.
                 "Square wave harmonics" => assert!((vout + 1.0).abs() < 0.01, "VOUT = {vout}"),
                 other => panic!("no expectation for {other}"),
@@ -1672,6 +1725,26 @@ mod tests {
             let ideal = 1.0 / (1.0 + (harmonic * 1e3 / 1591.5).powi(2)).sqrt();
             assert!((gain - ideal).abs() < 0.02, "{harmonic}: {gain} {ideal}");
         }
+    }
+
+    #[test]
+    fn the_opto_coupler_switches() {
+        let led_current = |closed: bool| {
+            let mut s = opto_coupler();
+            for c in &mut s.components {
+                if let K::Switch { closed: c, .. } = &mut c.kind {
+                    *c = closed;
+                }
+            }
+            let netlist = build_netlist(&s);
+            let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+            let op = operating_point(&circuit).unwrap();
+            // The only LED part: the one the output lights.
+            op.current("LED1").unwrap()
+        };
+        assert!(led_current(false).abs() < 1e-6, "{}", led_current(false));
+        let on = led_current(true);
+        assert!((8e-3..11e-3).contains(&on), "{on}");
     }
 
     #[test]

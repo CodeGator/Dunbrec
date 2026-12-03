@@ -115,6 +115,46 @@ impl ModelLibrary {
     }
 }
 
+/// The phototransistor's own current gain. Only the transfer ratio of the
+/// whole opto-coupler shows outside; this sets how its time constants come
+/// out.
+pub const OPTO_BETA: f64 = 300.0;
+
+/// The two junction parts inside an opto-coupler: its infrared LED (about
+/// 1.2 V at 20 mA) and its phototransistor, whose capacitances and transit
+/// times give it a few microseconds to switch a light load, and much longer
+/// to switch one heavy enough to saturate it, as a PC817 takes.
+pub fn opto_models() -> [DeviceModel; 2] {
+    let model = |name, kind, params: &[(&str, f64)]| {
+        let mut m = DeviceModel::new(name, kind);
+        for &(key, value) in params {
+            m.set(key, value);
+        }
+        m
+    };
+    [
+        model(
+            "OPTO_LED",
+            ModelKind::Diode,
+            &[("IS", 1.7e-12), ("N", 1.9), ("RS", 3.0)],
+        ),
+        model(
+            "OPTO_PT",
+            ModelKind::Npn,
+            &[
+                ("IS", 1e-14),
+                ("BF", OPTO_BETA),
+                ("BR", 4.0),
+                ("RC", 10.0),
+                ("CJE", 10e-12),
+                ("CJC", 10e-12),
+                ("TF", 4e-9),
+                ("TR", 100e-9),
+            ],
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

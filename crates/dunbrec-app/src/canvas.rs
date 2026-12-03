@@ -1015,6 +1015,7 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
             format!("{} coil", format_value(*coil_voltage, "V"))
         }
         ComponentKind::Transformer { ratio, .. } => format_ratio(*ratio),
+        ComponentKind::OptoCoupler { ratio } => format!("{}%", (ratio * 100.0).round()),
         ComponentKind::Vcvs { gain } | ComponentKind::Cccs { gain } => format!("×{gain}"),
         ComponentKind::Vccs { transconductance } => format_value(*transconductance, "S"),
         ComponentKind::Ccvs { transresistance } => format_value(*transresistance, "Ω"),

@@ -22,6 +22,7 @@ use dunbrec_core::{
     ComponentKind as K, LedColour, ModelKind, Netlist, NodeId, RelayForm, Schematic, Severity,
     Station, SwitchForm, Waveform, build_netlist, units::format_ratio,
 };
+use dunbrec_core::{OPTO_BETA, opto_models};
 use thiserror::Error;
 
 /// Smallest resistance of a potentiometer segment (matches the simulator).
@@ -348,6 +349,7 @@ fn write_netlist(
                 )
             }
             K::Mosfet { model, .. } => mosfet(d, &n, schematic, model),
+            &K::OptoCoupler { ratio } => opto(d, &n, &names, ratio),
             K::MultiSwitch {
                 form,
                 thrown,
@@ -411,7 +413,15 @@ fn write_models(out: &mut String, netlist: &Netlist, schematic: &Schematic) {
             })
         })
         .map(LedColour::model);
-    let leds: Vec<_> = leds.collect();
+    let mut leds: Vec<_> = leds.collect();
+    // So do opto-couplers.
+    if netlist
+        .elements
+        .iter()
+        .any(|e| matches!(e.kind, K::OptoCoupler { .. }))
+    {
+        leds.extend(opto_models());
+    }
     for m in schematic.models.iter().chain(&leds) {
         let params: Vec<String> = m
             .params
@@ -429,6 +439,28 @@ fn write_models(out: &mut String, netlist: &Netlist, schematic: &Schematic) {
             params.join(" ")
         );
     }
+}
+
+/// An opto-coupler as its LED, a 0 V source that reads the LED's current, a
+/// current of that many times as much into the phototransistor's base, and
+/// the phototransistor.
+fn opto(d: &str, n: &[String], names: &[String], ratio: f64) -> String {
+    let name = sanitize(d);
+    let [led, transistor] = opto_models();
+    let after = unused_net(names, format!("{name}_a"));
+    let base = unused_net(names, format!("{name}_b"));
+    let [a, k, c, e] = [&n[0], &n[1], &n[2], &n[3]];
+    format!(
+        "* opto-coupler {d}, current transfer ratio {} %\n\
+         V{name}_led {a} {after} DC 0\n\
+         D{name} {after} {k} {}\n\
+         F{name} {c} {base} V{name}_led {}\n\
+         Q{name} {c} {base} {e} {}",
+        ratio * 100.0,
+        led.name,
+        num(ratio / (OPTO_BETA + 1.0)),
+        transistor.name
+    )
 }
 
 /// A coil, after the resistance of its wire if it has any.

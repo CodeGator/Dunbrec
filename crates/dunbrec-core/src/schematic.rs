@@ -173,6 +173,12 @@ const RELAY_DPDT: &[PinDef] = &[
 ];
 /// Transformer pins: the primary on the left, the secondary on the right. The
 /// top pin of each winding is in phase with the other's.
+const OPTO: &[PinDef] = &[
+    pin("A", -3, -2),
+    pin("K", -3, 2),
+    pin("C", 3, -2),
+    pin("E", 3, 2),
+];
 const TRANSFORMER: &[PinDef] = &[
     pin("P1", -3, -2),
     pin("P2", -3, 2),
@@ -940,6 +946,15 @@ pub enum ComponentKind {
         frequency: f64,
     },
 
+    /// An opto-coupler: an infrared LED lighting a phototransistor, with no
+    /// electrical connection between them. Pins A, K (the LED), C, E (the
+    /// transistor).
+    OptoCoupler {
+        /// Current transfer ratio: output current over LED current while the
+        /// transistor is not saturated; 1.0 is 100 %.
+        ratio: f64,
+    },
+
     // ---- Lights ----
     /// A light-emitting diode: a real one, which needs a resistor in series
     /// and shines according to its current.
@@ -1410,6 +1425,7 @@ impl ComponentKind {
                 ..
             } => TRANSFORMER,
             ComponentKind::Transformer { .. } => TRANSFORMER_CT,
+            ComponentKind::OptoCoupler { .. } => OPTO,
             ComponentKind::Vcvs { .. }
             | ComponentKind::Vccs { .. }
             | ComponentKind::Ccvs { .. }
@@ -1453,6 +1469,7 @@ impl ComponentKind {
             ComponentKind::Potentiometer { .. } => "RV",
             ComponentKind::Relay { .. } => "K",
             ComponentKind::Transformer { .. } => "T",
+            ComponentKind::OptoCoupler { .. } => "U",
             ComponentKind::Speaker { .. } => "LS",
             ComponentKind::Microphone { .. } => "MK",
             ComponentKind::Vcvs { .. } => "E",

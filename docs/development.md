@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–24, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–25, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic

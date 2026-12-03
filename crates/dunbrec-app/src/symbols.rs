@@ -417,6 +417,7 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::Earphone { .. } => earphone(&mut p),
         ComponentKind::Inductor { .. } => inductor(&mut p),
         ComponentKind::Transformer { centre_tapped, .. } => transformer(&mut p, *centre_tapped),
+        ComponentKind::OptoCoupler { .. } => opto_coupler(&mut p),
         ComponentKind::VoltageSource { waveform } => voltage_source(&mut p, waveform),
         ComponentKind::CurrentSource { .. } => current_source(&mut p),
         ComponentKind::Diode { .. } => diode(&mut p, zener),
@@ -563,6 +564,29 @@ fn transformer(p: &mut Vec<Prim>, centre_tapped: bool) -> Pos2 {
         p.push(line(&[(3.0, 0.0), (1.0, 0.0)]));
     }
     pos2(0.0, -2.9)
+}
+
+/// An LED and a phototransistor facing each other in one package.
+fn opto_coupler(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(rect(-2.2, -3.0, 2.2, 3.0));
+    // The LED, anode up.
+    p.push(line(&[(-3.0, -2.0), (-1.3, -2.0), (-1.3, -0.6)]));
+    p.push(line(&[(-3.0, 2.0), (-1.3, 2.0), (-1.3, 0.6)]));
+    p.push(filled(&[(-1.85, -0.6), (-0.75, -0.6), (-1.3, 0.4)]));
+    p.push(line(&[(-1.85, 0.6), (-0.75, 0.6)]));
+    p.push(line(&[(-1.3, 0.4), (-1.3, 0.6)]));
+    // Its light.
+    for y in [-0.4, 0.4] {
+        let (from, to) = ((-0.5, y - 0.25), (0.4, y + 0.1));
+        p.push(line(&[from, to]));
+        p.push(arrow_head(from, to, 0.35));
+    }
+    // The phototransistor, with no base pin.
+    p.push(line(&[(0.8, -0.9), (0.8, 0.9)]));
+    p.push(line(&[(0.8, -0.35), (1.6, -1.1), (1.6, -2.0), (3.0, -2.0)]));
+    p.push(line(&[(0.8, 0.35), (1.6, 1.1), (1.6, 2.0), (3.0, 2.0)]));
+    p.push(arrow_head((0.8, 0.35), (1.55, 1.05), 0.45));
+    pos2(0.0, 4.0)
 }
 
 /// A voltage source, marked with the shape of its voltage.

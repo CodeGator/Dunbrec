@@ -22,6 +22,7 @@ use crate::macromodel::{
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
+use crate::opto::OptoCoupler;
 use crate::radio::Antenna;
 use crate::relay::{COIL_NET, RelayCoil};
 use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
@@ -852,6 +853,14 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             Box::new(Composite::new(name, model, &e.nodes)?)
         }
         ComponentKind::Bjt { polarity, model } => bipolar(e, models, *polarity, model)?,
+        &ComponentKind::OptoCoupler { ratio } => {
+            let ratio = check_positive(e, "current transfer ratio", ratio)?;
+            Box::new(OptoCoupler::new(
+                name,
+                [node(0), node(1), node(2), node(3)],
+                ratio,
+            ))
+        }
         ComponentKind::Mosfet { polarity, model } => mosfet(e, models, *polarity, model)?,
     })
 }

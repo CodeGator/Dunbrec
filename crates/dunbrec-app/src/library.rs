@@ -303,6 +303,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "Opto-coupler",
+            group: "Transistors",
+            make: || ComponentKind::OptoCoupler { ratio: 1.0 },
+        },
+        PaletteEntry {
             name: "LED",
             group: "LEDs and displays",
             make: || ComponentKind::Led {
@@ -592,6 +597,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         }
         K::MultiSwitch { .. } => "",
         K::Relay { .. } => "switch coil",
+        K::OptoCoupler { .. } => "optocoupler optoisolator isolator pc817",
         K::Led { .. } => "light emitting diode",
         K::LedBar { .. } | K::SevenSegment { .. } | K::FourDigit { .. } => "led light digit number",
         K::Speaker { .. } => "audio",

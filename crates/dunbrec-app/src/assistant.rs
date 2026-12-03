@@ -269,7 +269,9 @@ fn as_spice(title: &str, schematic: &Schematic, netlist: &Netlist) -> Option<Str
     let renamed = netlist.elements.iter().any(|e| {
         matches!(
             e.kind,
-            ComponentKind::Led { .. } | ComponentKind::Transformer { .. }
+            ComponentKind::Led { .. }
+                | ComponentKind::Transformer { .. }
+                | ComponentKind::OptoCoupler { .. }
         ) || e.kind.led_segments().is_some()
     });
     if renamed {

@@ -217,6 +217,11 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("switch", "open", "open or closed"),
     ("transformer", "10:1", TURNS),
     ("transformer-ct", "10:1", TURNS),
+    (
+        "optocoupler",
+        "100",
+        "its current transfer ratio in percent, or default",
+    ),
     ("relay", "5", COIL),
     ("relay-dpdt", "5", COIL),
     (
@@ -347,6 +352,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "microphone" => microphone(value)?,
         "speaker" => speaker(value)?,
         "transformer" | "transformer-ct" => transformer(word, value)?,
+        "optocoupler" => opto_coupler(value)?,
         "relay" | "relay-dpdt" => relay(word, value)?,
         "varcap" => variable_capacitor(value)?,
         "antenna" => (K::antenna(), "antenna".to_string()),
@@ -488,6 +494,7 @@ fn usual_word(word: &str) -> &str {
         "7805" => "lm7805",
         "317" => "lm317",
         "xfmr" => "transformer",
+        "opto-coupler" | "opto" | "optoisolator" | "opto-isolator" | "pc817" => "optocoupler",
         "spdt-relay" | "relay-spdt" => "relay",
         "variable-capacitor" | "variablecapacitor" | "varicap" | "trimmer" => "varcap",
         "aerial" => "antenna",
@@ -596,6 +603,21 @@ fn speaker(value: &str) -> Result<(K, String), String> {
     Ok((
         K::Speaker { impedance: v },
         format!("{} speaker", format_value(v, "Ω")),
+    ))
+}
+
+/// An opto-coupler, its transfer ratio given in percent.
+fn opto_coupler(value: &str) -> Result<(K, String), String> {
+    let percent = if value.eq_ignore_ascii_case("default") {
+        100.0
+    } else {
+        positive(value.trim().trim_end_matches('%'))?
+    };
+    Ok((
+        K::OptoCoupler {
+            ratio: percent / 100.0,
+        },
+        format!("opto-coupler {percent}%"),
     ))
 }
 

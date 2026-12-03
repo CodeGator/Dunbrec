@@ -171,6 +171,14 @@ const GUIDE: &[Section] = &[
              source.",
             "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
              switches and logic LEDs.",
+            "• Opto-coupler: An LED and a light-sensitive transistor in one package, like a \
+             PC817. Current through the LED (A to K) lets the transistor pass current (C to E), \
+             with no electrical connection between the two sides. Transfer ratio is the output \
+             current for each 100 parts of LED current, until the transistor is fully on. It \
+             takes a few microseconds to switch, longer with a large load resistor. Give the \
+             LED a resistor, as for any LED. Voltages are read from ground, so a side with no \
+             connection to it shows odd values: a 1 MΩ resistor from that side to ground \
+             gives it a zero. See the Opto-coupler example.",
             "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano, and the \
              ATmega168 of older boards.",
             "• Controlled sources: The four ideal types (VCVS, VCCS, CCVS and CCCS).",

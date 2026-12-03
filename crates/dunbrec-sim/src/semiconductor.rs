@@ -436,6 +436,13 @@ impl Diode {
     fn junction(&self, sol: &SolutionView) -> f64 {
         sol.voltage(self.anode_int) - sol.voltage(self.cathode)
     }
+
+    /// Current and conductance seen from the terminals of a folded diode
+    /// with `v` across them.
+    pub(crate) fn terminal(&self, v: f64) -> (f64, f64) {
+        debug_assert!(self.folded);
+        self.eval_folded(v)
+    }
 }
 
 /// SPICE's adjustment of BV so that the reverse current at -BV is IBV.
@@ -754,6 +761,13 @@ impl Bjt {
             charge_be: ChargeStore::default(),
             charge_bc: ChargeStore::default(),
         }
+    }
+
+    /// The base is not a pin: `node` is the net it was given inside the
+    /// part. For a transistor with no base resistance.
+    pub(crate) fn base_is(&mut self, node: NodeId) {
+        debug_assert!(self.p.rb == 0.0);
+        (self.base, self.b_int) = (node, node);
     }
 
     fn resistors(&self) -> [(f64, NodeId, NodeId); 3] {
