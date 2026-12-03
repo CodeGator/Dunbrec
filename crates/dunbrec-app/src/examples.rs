@@ -185,6 +185,12 @@ pub(crate) fn examples() -> &'static [Example] {
                     the variable capacitor to find the stations",
             build: crystal_radio,
         },
+        Example {
+            name: "Centre-tapped power supply",
+            category: Category::Power,
+            about: "Mains to about 15 V DC with a centre-tapped transformer and two diodes",
+            build: centre_tapped_supply,
+        },
     ]
 }
 
@@ -964,6 +970,53 @@ pub(crate) fn regulated_supply() -> Schematic {
     s
 }
 
+/// The job of [`transformer_supply`] done with two diodes: the centre tap is
+/// ground, and the two ends of the secondary take turns to feed the output.
+/// Only one diode is in the way, so it gives a little more than a bridge, from
+/// a secondary of twice the turns. Scope AC1, AC2 and VOUT.
+pub(crate) fn centre_tapped_supply() -> Schematic {
+    let mut s = Schematic::new();
+    place(&mut s, sine(325.0, 50.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    let mut transformer = K::transformer(true);
+    if let K::Transformer {
+        ratio,
+        primary_resistance,
+        secondary_resistance,
+        ..
+    } = &mut transformer
+    {
+        // 11.5 V each side of the tap.
+        (*ratio, *primary_resistance, *secondary_resistance) = (10.0, 40.0, 0.4);
+    }
+    // P1 (-8,-2) P2 (-8,2) S1 (-2,-2) CT (-2,0) S2 (-2,2).
+    place(&mut s, transformer, -5, 0, Rotation::R0);
+    place(&mut s, K::Ground, -13, 2, Rotation::R0);
+    wire(&mut s, &[(-18, -2), (-8, -2)]);
+    wire(&mut s, &[(-18, 2), (-8, 2)]);
+    for y in [-8, 4] {
+        let diode = K::Diode {
+            model: GENERIC_DIODE.into(),
+        };
+        place(&mut s, diode, 6, y, Rotation::R0); // A (4,y) K (8,y)
+    }
+    wire(&mut s, &[(-2, -2), (-2, -8), (4, -8)]);
+    wire(&mut s, &[(-2, 2), (-2, 4), (4, 4)]);
+    wire(&mut s, &[(8, 4), (10, 4), (10, -8)]);
+    wire(&mut s, &[(8, -8), (22, -8)]);
+    wire(&mut s, &[(-2, 0), (2, 0), (2, 8), (22, 8)]);
+    place(&mut s, c(470e-6), 16, 0, Rotation::R90); // (16,-2) (16,2)
+    place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
+    for x in [16, 22] {
+        across_the_rails(&mut s, x);
+    }
+    place(&mut s, K::Ground, 13, 8, Rotation::R0);
+    s.add_label("VIN", Point::new(-14, -2));
+    s.add_label("AC1", Point::new(0, -8));
+    s.add_label("AC2", Point::new(-1, 4));
+    s.add_label("VOUT", Point::new(19, -8));
+    s
+}
+
 /// Join the upright part at `x` to the rails above and below it.
 fn across_the_rails(s: &mut Schematic, x: i32) {
     wire(s, &[(x, -8), (x, -2)]);
@@ -1257,7 +1310,10 @@ mod tests {
                 "Voltage divider" => assert!((vout - 5.0).abs() < 1e-9),
                 "Common-emitter amplifier" => assert!(vout > 3.0 && vout < 10.0, "VOUT = {vout}"),
                 // Sine sources are 0 V at the operating point.
-                "RC low-pass filter" | "Half-wave rectifier" | "Transformer power supply" => {
+                "RC low-pass filter"
+                | "Half-wave rectifier"
+                | "Transformer power supply"
+                | "Centre-tapped power supply" => {
                     assert!(vout.abs() < 1e-6, "{vout}")
                 }
                 "Regulated power supply" => assert!(vout.abs() < 0.05, "{vout}"),
@@ -1491,6 +1547,23 @@ mod tests {
         // Ringing between the leakage inductance and the diodes must not
         // slow it to a crawl.
         assert!(res.times.len() < 5000, "{} steps", res.times.len());
+    }
+
+    #[test]
+    fn the_centre_tapped_supply_is_fed_by_each_end_in_turn() {
+        let s = centre_tapped_supply();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        assert!(circuit.warnings().is_empty(), "{:?}", circuit.warnings());
+        let nets = ["AC1", "AC2", "VOUT"];
+        let [one, two, out] = swings(&s, 0.2, 0.1, nets);
+        // The two ends swing alike, either side of the grounded tap.
+        for (low, high) in [one, two] {
+            assert!(high > 15.0 && high < 17.0 && low < -15.0, "{low} .. {high}");
+        }
+        assert!(out.0 > 14.5 && out.1 < 16.0, "{out:?}");
+        // Topped up every half cycle: little ripple.
+        assert!(out.1 - out.0 > 0.1 && out.1 - out.0 < 0.5, "{out:?}");
     }
 
     #[test]

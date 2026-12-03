@@ -33,13 +33,13 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 874 tests pass (4 ignored); clippy and fmt clean.
+- 875 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–21
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–22
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -179,5 +179,4 @@ cargo fmt --all
 
 ## Offered, not agreed (ask first)
 
-- A second power supply example, using the centre-tapped transformer and two diodes.
 - Ask to add a circuit file opened from outside the project (today it is not asked about).
