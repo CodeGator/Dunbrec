@@ -6,9 +6,9 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-02)
+## Status (2026-12-03)
 
-- **0.11.0** is released and published. **0.12.0** is on branch `0.12.0`.
+- **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`, nothing built yet.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
@@ -26,21 +26,11 @@ quotes; git has those.
   this file and commit messages). The user asked for the fixes to be made for them: most are
   done and released in 0.9.0 to 0.11.0; a few reorganisations are only partly done, by the user's
   choice. The report records the state of each item.
-- In 0.12.0 a circuit file given at start opens in the project that lists it, if that is
-  in its folder or above (`project::listing`). The user saw it work (3 December).
-- 0.12.0's installer associates only project files. The user reports the installer tested
-  (3 December).
-- 0.12.0 adds the LM358, LM393 and TLC555, built from TI's data sheets and checked by tests.
-  The user asks for them to be taken as tried (3 December) and will report any problem.
-- The assistant can make a new program file for a chip (`dunbrec-newfile`); the user tried it
-  and it looked good (3 December).
-- A 555 or TLC555 oscillator now starts without a starting voltage on its capacitor (3
-  December); tested, not yet tried in a window.
-- The assistant's card warns of new parts that join the circuit only at ground, and a run
-  warns of a microcontroller pin that has carried over 20 mA for 10 µs (3 December); the
-  user tried them and they looked good.
-- Fixed (3 December): in two circuits with same-named programs, Ctrl+Z in one could put in
-  the other's text. Project folders may still have subfolders.
+- In 0.12.0 the user tried, or asked to be taken as tried (3 December): opening a circuit
+  file in its project, the installer, the LM358, LM393 and TLC555, the assistant's new program
+  files, wiring, rewiring and warnings. They will report any problem. Not tried in a window:
+  a 555 starting without a starting voltage, and same-named programs' undo.
+- Project folders may have subfolders (they hold what Windows or older projects put there).
 - 853 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
