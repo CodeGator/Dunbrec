@@ -33,6 +33,7 @@ use crate::fence;
 use crate::instruments_ui::Bench;
 use crate::project::{self, CircuitCode, Use};
 use crate::properties::{DemoRequest, Properties};
+use crate::recovery::Snapshot;
 use crate::serial_ui::SerialMonitor;
 
 /// `name` itself, or the first of `name2`, `name3`... (before the extension)
@@ -238,6 +239,51 @@ impl OpenCircuit {
         let mut opened = Self::new(doc);
         opened.program = Some(name);
         Ok(opened)
+    }
+
+    /// What to keep of the circuit, open in the project `project`, in case
+    /// Dunbrec stops before it is saved.
+    pub(crate) fn snapshot(&self, project: &Path) -> Result<Snapshot, String> {
+        let schematic = self.doc.schematic();
+        let circuit = dunbrec_io::dbr::to_string(&project::for_saving(schematic))
+            .map_err(|e| e.to_string())?;
+        Ok(Snapshot {
+            project: project.to_path_buf(),
+            path: self.doc.path().map(Path::to_path_buf),
+            program: self.program.clone(),
+            title: self.title.clone(),
+            name: self.name(),
+            circuit,
+            sources: schematic
+                .sources
+                .iter()
+                .filter(|(name, _)| project::is_file_source(name))
+                .map(|(name, file)| (name.clone(), file.clone()))
+                .collect(),
+            unwritten: self.unwritten.clone(),
+            seen: self
+                .seen
+                .iter()
+                .map(|(path, held)| (path.clone(), held.clone()))
+                .collect(),
+            file: self.doc.path().and_then(project::stamp_of),
+        })
+    }
+
+    /// The circuit a snapshot holds, with its changes unsaved. Its project
+    /// folder is given when it is opened.
+    pub(crate) fn recovered(snapshot: &Snapshot) -> Result<Self, String> {
+        let mut schematic =
+            dunbrec_io::dbr::from_str(&snapshot.circuit).map_err(|e| e.to_string())?;
+        schematic.sources.extend(snapshot.sources.clone());
+        let mut doc = Document::new(schematic, snapshot.path.clone());
+        doc.mark_unsaved();
+        let mut circuit = Self::new(doc);
+        circuit.title.clone_from(&snapshot.title);
+        circuit.program.clone_from(&snapshot.program);
+        circuit.unwritten.clone_from(&snapshot.unwritten);
+        circuit.seen = snapshot.seen.iter().cloned().collect();
+        Ok(circuit)
     }
 
     /// What the user has yet to be asked to save into the project: a circuit

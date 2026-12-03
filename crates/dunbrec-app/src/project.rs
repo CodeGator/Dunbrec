@@ -180,7 +180,7 @@ const FORMAT_VERSION: u32 = 1;
 /// is taken to hold what it held.
 type Stamp = (SystemTime, u64);
 
-fn stamp_of(path: &Path) -> Option<Stamp> {
+pub(crate) fn stamp_of(path: &Path) -> Option<(SystemTime, u64)> {
     let about = std::fs::metadata(path).ok()?;
     Some((about.modified().ok()?, about.len()))
 }

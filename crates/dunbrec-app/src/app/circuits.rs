@@ -429,6 +429,7 @@ impl DunbrecApp {
     /// Whether a message or question is waiting for the user.
     pub(super) fn asking(&self) -> bool {
         self.pending.is_some()
+            || self.recover_ask.is_some()
             || self.message.is_some()
             || self.confirm_delete.is_some()
             || self.name_prompt.is_some()

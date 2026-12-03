@@ -91,6 +91,11 @@ const GUIDE: &[Section] = &[
             "When you create a circuit or program file, Dunbrec asks you to save it in the \
              project. Choose Save, or Not now to decide later. Press Ctrl+S to save. Files are \
              also saved before a build or a run.",
+            "While there is unsaved work, Dunbrec keeps a copy of it, a few seconds behind, in \
+             its own data folder. If the computer or Dunbrec stops before you save, opening the \
+             project again asks what to do. Restore opens the work with its changes still \
+             unsaved, so no file changes until you save. Discard deletes the copy. Not now asks \
+             again next time.",
             "Program files must be inside the project folder. A program file that no chip is \
              using is shown in grey at the bottom of the list. You can still edit it.",
         ],

@@ -8,7 +8,8 @@ quotes; git has those.
 
 ## Status (2026-12-03)
 
-- **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`, nothing built yet.
+- **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`: crash recovery is built,
+  not yet tried in a window.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
@@ -31,7 +32,7 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. Not tried in a window:
   a 555 starting without a starting voltage, and same-named programs' undo.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 853 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+- 862 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -82,6 +83,7 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- Work a crash left is offered when its project is opened, not at startup (3 December).
 - Windows ties only project files to Dunbrec, not circuit files (3 December). So a circuit
   given with Open with that no project lists is left unopened if another project is opened:
   accepted.
@@ -180,7 +182,6 @@ cargo fmt --all
 ## Offered, not agreed (ask first)
 
 - Fan chains on neighbouring pins into evenly spaced rows.
-- Crash recovery: keep a copy of unsaved work.
 - Keep KiCad's own arrangement when importing.
 - A second power supply example, using the centre-tapped transformer and two diodes.
 - Ask to add a circuit file opened from outside the project (today it is not asked about).

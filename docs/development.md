@@ -150,6 +150,13 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - **Edits:** go on with an edit that may span a save using `Document::continue_edit`, not
   `schematic_mut` (which is for changes that are not edits). Test saving while typing with real key
   events.
+- **Crash recovery** (`recovery.rs`, `app/recover.rs`): each dirty circuit or program has a copy
+  in `%APPDATA%\Dunbrec\data\recovery\<session>`, brought up to date at the end of a frame. A
+  session holds a lock on its folder; one whose lock can be taken was not closed properly, and its
+  copies are offered when their project is opened. Only `on_exit` removes a session's folder: don't
+  do it on drop, which a panic also reaches. Copies are found by the project file's path, so a
+  project renamed or moved after a crash is not offered them. State of a circuit that saving
+  depends on must go in `Snapshot`. Only `start` turns it on, so tests don't touch the real folder.
 - Ctrl+Tab is taken in `raw_input_hook`, before egui sees it.
 
 ## Projects and source files

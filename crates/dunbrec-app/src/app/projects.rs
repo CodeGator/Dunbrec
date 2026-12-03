@@ -45,6 +45,8 @@ impl DunbrecApp {
         self.overwrite_ask = None;
         self.shared_edit = None;
         self.assign_ask = None;
+        // Its copies stay, to be asked about another time.
+        self.recover_ask = None;
         self.close_all_circuits();
     }
 
@@ -72,6 +74,7 @@ impl DunbrecApp {
         if let Some(at) = self.dock.find_tab(&Pane::Project) {
             self.dock.set_active_tab(at);
         }
+        self.offer_recovery();
     }
 
     pub(super) fn pick_and_open_project(&mut self) {

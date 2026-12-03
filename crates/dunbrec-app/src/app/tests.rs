@@ -2927,3 +2927,177 @@ fn a_circuit_given_at_start_opens_in_the_project_that_lists_it() {
     assert_eq!(f.rig.app.active().doc.path(), Some(f.blink.as_path()));
     assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
 }
+
+// ------------------------------------------------------ crash recovery ---
+
+use crate::recovery::Recovery;
+
+impl Fixture {
+    /// Keep copies of unsaved work, as the real app does.
+    fn keep_copies(&mut self) {
+        self.rig.app.recovery = Recovery::new(Some(self.root.join("recovery")));
+    }
+
+    /// Dunbrec stops dead, and another is started on the same project.
+    fn crash(&mut self) {
+        let file = self.rig.app.project.as_ref().unwrap().file.clone();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        // The old app is dropped without being told it is closing.
+        self.rig.app = DunbrecApp::new(&cc, None, Some(file));
+        self.rig.ctx = ctx;
+        self.rig.seen.clear();
+        self.keep_copies();
+        self.rig.app.offer_recovery();
+        self.rig.settle();
+    }
+
+    /// How many copies are on the disk.
+    fn copies(&self) -> usize {
+        std::fs::read_dir(self.root.join("recovery"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|session| std::fs::read_dir(session.path()).into_iter().flatten())
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "copy"))
+            .count()
+    }
+}
+
+#[test]
+fn a_copy_is_kept_only_while_there_is_unsaved_work() {
+    let mut f = fixture("copies");
+    f.keep_copies();
+    f.open_both();
+    assert_eq!(f.copies(), 0);
+    f.add_a_resistor();
+    assert_eq!(f.copies(), 1);
+    f.rig.app.save(false);
+    f.rig.settle();
+    assert_eq!(f.copies(), 0, "saved");
+    f.add_a_resistor();
+    f.rig.app.active_mut().doc.undo();
+    f.rig.settle();
+    assert_eq!(f.copies(), 0, "back as saved");
+    f.add_a_resistor();
+    let id = f.rig.app.active().id;
+    f.rig.app.request(Pending::CloseCircuit(id));
+    f.rig.settle();
+    f.rig.click("Discard changes");
+    assert_eq!(f.copies(), 0, "discarded");
+    // Closing Dunbrec as it should leaves nothing behind.
+    f.open(&f.divider.clone());
+    f.add_a_resistor();
+    use eframe::App as _;
+    f.rig.app.on_exit(None);
+    assert_eq!(f.copies(), 0);
+}
+
+#[test]
+fn a_later_change_is_copied_a_few_seconds_on() {
+    let mut f = fixture("later");
+    f.keep_copies();
+    f.open(&f.divider.clone());
+    let parts = f.rig.app.active().doc.schematic().components.len();
+    f.add_a_resistor();
+    f.add_a_resistor();
+    for _ in 0..60 {
+        f.rig.frame(vec![]);
+    }
+    f.crash();
+    f.rig.click("Restore");
+    assert_eq!(
+        f.rig.app.active().doc.schematic().components.len(),
+        parts + 2
+    );
+}
+
+#[test]
+fn work_a_crash_left_can_be_restored_without_touching_its_file() {
+    let mut f = fixture("restore");
+    f.keep_copies();
+    f.open_both();
+    let parts = Fixture::parts(&f.divider);
+    f.add_a_resistor();
+    f.crash();
+    assert!(f.rig.app.recover_ask.is_some() && !f.rig.app.circuit_open);
+    f.rig.click("Restore");
+    assert_eq!(f.rig.open_names(), ["Divider"], "only what was unsaved");
+    assert!(f.rig.app.active().doc.is_dirty());
+    assert_eq!(
+        f.rig.app.active().doc.schematic().components.len(),
+        parts + 1
+    );
+    assert_eq!(Fixture::parts(&f.divider), parts, "not written");
+    assert_eq!(f.copies(), 1, "the new copy, not the old one");
+    // And it survives a second crash.
+    f.crash();
+    f.rig.click("Restore");
+    f.rig.app.save(false);
+    f.rig.settle();
+    assert_eq!(Fixture::parts(&f.divider), parts + 1);
+    assert_eq!(f.copies(), 0);
+}
+
+#[test]
+fn not_now_asks_again_and_discard_does_not() {
+    let mut f = fixture("notnow");
+    f.keep_copies();
+    f.open(&f.divider.clone());
+    f.add_a_resistor();
+    f.crash();
+    f.rig.click("Not now");
+    assert!(f.rig.app.recover_ask.is_none() && !f.rig.app.circuit_open);
+    f.crash();
+    f.rig.click("Discard");
+    assert!(!f.rig.app.circuit_open);
+    assert_eq!(f.copies(), 0);
+    f.crash();
+    assert!(f.rig.app.recover_ask.is_none());
+}
+
+#[test]
+fn a_restored_program_and_a_circuit_never_saved_come_back() {
+    let mut f = fixture("program");
+    f.keep_copies();
+    f.open(&f.blink.clone());
+    f.give_the_chip_a_file();
+    f.rig.app.save(false);
+    f.rig.settle();
+    let file = f.root.join("blink.asm");
+    let was = std::fs::read_to_string(&file).unwrap();
+    f.rig.app.active_mut().doc.edit(|s| {
+        s.sources
+            .get_mut("blink.asm")
+            .unwrap()
+            .text
+            .push_str("; more\n");
+    });
+    f.rig.settle();
+    f.rig.app.request(Pending::Example(0));
+    f.rig.settle();
+    f.not_now();
+    f.add_a_resistor();
+    f.crash();
+    f.rig.click("Restore");
+    // The never saved one is asked about, as any new circuit is.
+    f.not_now();
+    assert_eq!(f.rig.open_names().len(), 2);
+    let example = &f.rig.app.circuits[0];
+    let blink = &f.rig.app.circuits[1];
+    let (example, blink) = if blink.name() == "Blink" {
+        (example, blink)
+    } else {
+        (blink, example)
+    };
+    assert!(example.doc.path().is_none() && example.doc.is_dirty());
+    assert_eq!(example.name(), examples()[0].name);
+    assert!(
+        blink.doc.schematic().sources["blink.asm"]
+            .text
+            .ends_with("; more\n")
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), was, "not written");
+}

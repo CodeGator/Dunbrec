@@ -471,6 +471,11 @@ impl DunbrecApp {
             self.overwrite_dialog(ctx);
             return;
         }
+        // And what a crash left, before anything else is done.
+        if self.recover_ask.is_some() {
+            self.recovery_dialog(ctx);
+            return;
+        }
         if let Some(action) = self.pending.clone() {
             let at_risk = self.at_risk(&action);
             let answer = match at_risk.as_slice() {
