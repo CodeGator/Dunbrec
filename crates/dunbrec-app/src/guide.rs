@@ -153,8 +153,8 @@ const GUIDE: &[Section] = &[
              switch. Double-click a switch to change it, even while the circuit is running. A \
              push button stays pressed while you hold the mouse button on it.",
             "• Diodes: General-purpose and zener diodes, and some specific part numbers.",
-            "• Transistors: General-purpose bipolar transistors and MOSFETs, plus the 2N3904 \
-             and 2N3906.",
+            "• Transistors: General-purpose bipolar transistors and MOSFETs, the 2N3904 and \
+             2N3906, and an opto-coupler (see below).",
             "• LEDs and displays: Single LEDs, a 10-segment bar, and 7-segment and 4-digit \
              displays. Always put a resistor in series with an LED.",
             "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
@@ -171,17 +171,24 @@ const GUIDE: &[Section] = &[
              source.",
             "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
              switches and logic LEDs.",
-            "• Opto-coupler: An LED and a light-sensitive transistor in one package, like a \
-             PC817. Current through the LED (A to K) lets the transistor pass current (C to E), \
-             with no electrical connection between the two sides. Transfer ratio is the output \
-             current for each 100 parts of LED current, until the transistor is fully on. It \
-             takes a few microseconds to switch, longer with a large load resistor. Give the \
-             LED a resistor, as for any LED. Voltages are read from ground, so a side with no \
-             connection to it shows odd values: a 1 MΩ resistor from that side to ground \
-             gives it a zero. See the Opto-coupler example.",
             "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano, and the \
              ATmega168 of older boards.",
             "• Controlled sources: The four ideal types (VCVS, VCCS, CCVS and CCCS).",
+            "## Opto-couplers",
+            "An opto-coupler is an LED and a light-sensitive transistor in one package, like a \
+             PC817. Current through the LED lets the transistor pass current, with no electrical \
+             connection between the two sides. See the Opto-coupler example.",
+            "• Pins: A and K are the LED's anode and cathode; C and E are the transistor's \
+             collector and emitter.",
+            "• LED: Put a resistor in series with it, as for any LED.",
+            "• Transfer ratio: The output current as a percentage of the LED current, until the \
+             transistor is fully on. Change it in Properties.",
+            "• Speed: It takes a few microseconds to switch, and longer with a large load \
+             resistor.",
+            "• Ground: Voltages are read from ground, so a side with no connection to it shows \
+             odd values. A 1 MΩ resistor from that side to ground gives it a zero.",
+            "• Limitations: The transfer ratio does not change with current or temperature, and \
+             the voltage the two sides can stand between them is not checked.",
             "## Relays",
             "• Pins: A1 and A2 are the coil, and can be connected either way round. C is the \
              common contact, NC is normally closed and NO is normally open.",
@@ -208,8 +215,10 @@ const GUIDE: &[Section] = &[
              values as it runs. Changing the wiring restarts the simulation.",
             "Speed sets how much simulated time passes in each real second. Auto runs in real \
              time if the circuit has lights, displays, relays, switches or a microcontroller \
-             and the oscilloscope and logic analyser are closed. Otherwise it chooses a speed \
-             to suit the oscilloscope. A speed other than Auto is saved with the circuit. If \
+             and the oscilloscope, logic analyser and spectrum analyser are closed. With only \
+             the spectrum analyser of those open, it runs one of the analyser's readings each \
+             second. Otherwise it chooses a speed to suit the oscilloscope. A speed other than \
+             Auto is saved with the circuit. If \
              the circuit is too demanding to run at the chosen speed, the toolbar shows what \
              fraction of that speed is being reached.",
             "You can show DC voltages on the schematic while the circuit is stopped, using the \
@@ -237,7 +246,7 @@ const GUIDE: &[Section] = &[
              of the signal and its largest peaks.",
             "The analyser works from a stretch of simulated time, which it says in its window. \
              A lower top frequency separates close frequencies better but needs a longer \
-             stretch: up to 800 Hz takes 1 second of simulated time, up to 10 kHz takes 80 \
+             stretch: up to 1 kHz takes 0.8 seconds of simulated time, up to 10 kHz takes 80 \
              milliseconds. With the oscilloscope and logic analyser closed, Speed on Auto runs \
              one such stretch each second. To see harmonics, try the Square wave harmonics \
              example.",
@@ -353,6 +362,8 @@ const GUIDE: &[Section] = &[
              LM393 comparators and CD4066 switches.",
             "• Relays: Exported with the contacts fixed in the coil-off position, so they will \
              not switch in the other simulator.",
+            "• Opto-couplers: Exported as the parts inside, and imported again as those parts. \
+             Opto-couplers in other programs' files are not recognised as one part.",
             "• Chips: An op-amp, LM386, 7805 or LM317 exported by Dunbrec is imported as the \
              same chip. If its model has been edited, the parts inside it are imported instead.",
         ],
@@ -371,7 +382,7 @@ const GUIDE: &[Section] = &[
              they tell you.",
             "With your question it gets the circuit, its checks and programs, the values being \
              shown, and what the open oscilloscope, logic analyser, multimeter and debugger \
-             show.",
+             show. It is not sent the spectrum analyser's readings.",
             "Press Enter to send, or Shift+Enter for a new line. A suggested change is made \
              only when you press Apply, and you can reverse it with Undo.",
             "Parts it adds are drawn beside what they join, with wires, where there is room. \
