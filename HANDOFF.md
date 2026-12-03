@@ -26,14 +26,12 @@ quotes; git has those.
   this file and commit messages). The user asked for the fixes to be made for them: most are
   done and released in 0.9.0 to 0.11.0; a few reorganisations are only partly done, by the user's
   choice. The report records the state of each item.
-- In 0.12.0 a circuit file given at start now opens in the project that lists it, if that is
-  in its folder or above (`project::listing`). The user saw it work (3 December) with the build
-  started with a circuit file; not yet by double-click, which needs it installed.
-- With 0.11.0 installed, the user found (3 December) that both file types show Dunbrec's icon,
-  that double-clicking a project file opens the project, and that a circuit file starts
-  Dunbrec. Not tried: installing afresh and uninstalling.
-- 0.12.0 adds the LM358, LM393 and TLC555, built from TI's data sheets and checked by tests;
-  not yet tried in a window.
+- In 0.12.0 a circuit file given at start opens in the project that lists it, if that is
+  in its folder or above (`project::listing`). The user saw it work (3 December).
+- 0.12.0's installer associates only project files. The user asks for it to be taken as tried
+  (3 December). Not tried: installing afresh and uninstalling.
+- 0.12.0 adds the LM358, LM393 and TLC555, built from TI's data sheets and checked by tests.
+  The user asks for them to be taken as tried (3 December) and will report any problem.
 - The assistant can make a new program file for a chip (`dunbrec-newfile`); the user tried it
   and it looked good (3 December).
 - A 555 or TLC555 oscillator now starts without a starting voltage on its capacitor (3
@@ -89,6 +87,9 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- Windows ties only project files to Dunbrec, not circuit files (3 December). So a circuit
+  given with Open with that no project lists is left unopened if another project is opened:
+  accepted.
 - Add a person to `CONTRIBUTORS.md` only with their agreement.
 - Updates are checked for only from Help > Check for updates, never at startup. It opens the
   release's download page; Dunbrec downloads and installs nothing.
@@ -131,10 +132,9 @@ cargo fmt --all
 **Parts**
 
 - Transformers are two coupled coils: no saturating core, no ideal version.
-- Radio: the user wants to build radio circuits. The first set (above) was agreed. Proposed,
-  not agreed: a quartz crystal, a JFET, a tapped coil, a spectrum view and oscilloscope settings
-  faster than 1 µs a division; later a mixer chip. FM broadcast frequencies are left out. Test
-  that a crystal oscillator starts and is on frequency before promising it.
+- Radio: the user only wanted the radio example, which is built, and is not much interested in
+  radio circuits (3 December): don't propose more radio parts. FM broadcast frequencies are left
+  out.
 - The antenna makes up its stations; its other end is ground.
 - Relays are electrically real (coil resistance, inductance, pull-in, drop-out, switching
   times), with SPDT or DPDT contacts. Left out: bounce, sound, latching, solid-state and
@@ -174,7 +174,7 @@ cargo fmt --all
    expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
    Dunbrec has, and KiCad transformers with a split primary or two secondaries.
 6. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
-   only files its circuit already has. A circuit waiting on the Projects screen is not opened by opening a project there.
+   only files its circuit already has.
 7. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
    same-named open files may share a cursor and undo (untested).
 8. **Responsiveness:** the DC operating point is calculated on its own thread

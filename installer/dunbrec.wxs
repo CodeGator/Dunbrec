@@ -27,13 +27,9 @@
           <!-- The file association's icon must be an installed file in the
                same component. -->
           <File Id="DunbrecIconFile" Source="$(var.AssetsDir)\dunbrec.ico" />
-          <!-- Double-clicking a .dbr file opens it in Dunbrec. -->
-          <ProgId Id="Dunbrec.Schematic" Description="Dunbrec schematic" Icon="DunbrecIconFile">
-            <Extension Id="dbr" ContentType="application/x-dunbrec">
-              <Verb Id="open" Command="Open" TargetFile="DunbrecExe" Argument="&quot;%1&quot;" />
-            </Extension>
-          </ProgId>
-          <!-- Double-clicking a .dbrproj project file opens the project. -->
+          <!-- Double-clicking a .dbrproj project file opens the project. Circuit
+               files are deliberately not associated: they are opened from
+               inside a project. -->
           <ProgId Id="Dunbrec.Project" Description="Dunbrec project" Icon="DunbrecIconFile">
             <Extension Id="dbrproj" ContentType="application/x-dunbrec-project">
               <Verb Id="open" Command="Open" TargetFile="DunbrecExe" Argument="&quot;%1&quot;" />

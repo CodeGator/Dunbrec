@@ -53,9 +53,11 @@ const GUIDE: &[Section] = &[
              search and sort this list, rename a project, or remove it from the list.",
             "A new project gets its own folder unless you untick that option. Dunbrec starts \
              without reopening your last project.",
-            "Opening a circuit file from Windows opens the project that lists it too, if that \
-             project is in the circuit file's folder or a folder above it. Otherwise the \
-             Projects screen offers to make a project for it.",
+            "Double-clicking a project file in Windows opens the project. Circuit files are \
+             not tied to Dunbrec: open their project, then pick the circuit in the project \
+             panel. If you give Dunbrec a circuit file with Open with, it opens the project \
+             that lists it, if that is in the file's folder or a folder above it, and \
+             otherwise offers to make a project for it.",
             "To try a circuit that already works, open a project and choose File > Open \
              example…. The examples are grouped by category, and each has a short description. \
              Open one, press Run, and experiment with it.",
