@@ -38,6 +38,15 @@ cast_lossless = "warn"
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 
+# Unoptimised, the simulations the tests run take most of their time: these
+# make a full test run about three times quicker. For stepping through one of
+# these crates in a debugger, turn its line down to 0 for the while.
+[profile.dev.package]
+dunbrec-core.opt-level = 2
+dunbrec-io.opt-level = 2
+dunbrec-mcu.opt-level = 2
+dunbrec-sim.opt-level = 2
+
 [profile.release]
 # Smaller, faster release builds (slower to compile).
 lto = "thin"

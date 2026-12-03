@@ -302,5 +302,6 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - Trying a real model through a temporary test: remove the test afterwards, and keep Claude Code
   tries few (they use the user's plan).
 - Screenshots come from a temporary patch that sets a scene and sends
-  `ViewportCommand::Screenshot`: give it a project, drop input, retitle the window, use a release
-  build and separate settings, and hide file paths. Restore the files afterwards.
+  `ViewportCommand::Screenshot`: give it a project, drop input, retitle the window, use separate
+  settings, and hide file paths. Restore the files afterwards. A release build for the README's
+  pictures; to check how something looks, `cargo build` is enough and far quicker.
