@@ -2312,6 +2312,50 @@ fn a_circuit_given_at_start_is_asked_about_once_there_is_a_project() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// A new program the assistant suggested is a file beside the circuit, listed
+/// in the project and run by the chip; a file of that name is left alone.
+#[test]
+fn the_assistants_new_program_is_made_beside_the_circuit() {
+    let mut f = fixture("assistant-program");
+    f.open(&f.blink.clone());
+    std::fs::write(f.root.join("mine.asm"), "; theirs\n").unwrap();
+    let program = crate::edits::parse_new_file("mine.asm U1", "nop\n").unwrap();
+    let ctx = f.rig.ctx.clone();
+    let said = f.rig.app.make_program(&ctx, &program).unwrap();
+    f.rig.settle();
+    assert_eq!(
+        said,
+        "Made mine2.asm (mine.asm was taken) and gave it to U1."
+    );
+    let read = |name: &str| std::fs::read_to_string(f.root.join(name)).unwrap();
+    assert_eq!(read("mine.asm"), "; theirs\n");
+    assert_eq!(read("mine2.asm"), "nop\n");
+    let s = f.rig.app.active().doc.schematic();
+    assert!(s.components.iter().any(|c| matches!(
+        &c.kind,
+        dunbrec_core::ComponentKind::Mcu { firmware, .. } if firmware == "mine2.asm"
+    )));
+    assert_eq!(s.sources["mine2.asm"].text, "nop\n");
+    let project = f.rig.app.project.as_ref().unwrap();
+    let listed = std::fs::read_to_string(&project.file).unwrap();
+    assert!(listed.contains("mine2.asm"), "{listed}");
+
+    // One undo step takes it off the chip; the file stays.
+    assert!(f.rig.app.active_mut().doc.undo());
+    f.rig.settle();
+    let s = f.rig.app.active().doc.schematic();
+    assert!(s.components.iter().any(|c| matches!(
+        &c.kind,
+        dunbrec_core::ComponentKind::Mcu { firmware, .. } if firmware == "blink.hex"
+    )));
+    assert!(f.root.join("mine2.asm").is_file());
+
+    let nobody = crate::edits::parse_new_file("x.asm U9", "nop").unwrap();
+    assert!(f.rig.app.make_program(&ctx, &nobody).is_err());
+    assert!(!f.root.join("x.asm").exists());
+    std::fs::remove_dir_all(&f.root).unwrap();
+}
+
 // --------------------------------- program files by themselves ---
 
 /// A project listing "spare.asm", which no chip runs.

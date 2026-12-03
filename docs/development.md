@@ -192,8 +192,9 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ## Assistant
 
 - `ai.rs` has the providers; the Claude API key is kept in the Windows Credential Manager.
-- Replies suggest changes in `dunbrec-set`, `-file`, `-add` and `-remove` blocks (`edits.rs`,
-  `part_edits.rs`). Apply is one all-or-nothing undo step.
+- Replies suggest changes in `dunbrec-set`, `-file`, `-newfile`, `-add` and `-remove` blocks (`edits.rs`,
+  `part_edits.rs`). Apply is one all-or-nothing undo step. A new
+  program is written by the app (`make_program`), as one made from the chip's properties is.
 - Every added part is verified against the netlist: each pin on the asked net, no net joined, split
   or newly grounded. The `KINDS` table covers every palette part (tested).
 - `part_edits` tries wires beside existing nets, then chains, then a tidy drawing (`tidy.rs`), then

@@ -881,6 +881,7 @@ impl DunbrecApp {
         let mut project_command = None;
         let mut closing = Vec::new();
         let mut open_settings = false;
+        let mut new_program = None;
         // The panels steer the simulation while they show its latest sample.
         let (live, latest) = match &mut self.simulation {
             Simulation::Running(run) => (Some(&mut run.sim), run.latest.as_ref()),
@@ -931,6 +932,7 @@ impl DunbrecApp {
             project_panel: &mut self.project_panel,
             project_command: &mut project_command,
             assistant: &mut self.assistant,
+            new_program: &mut new_program,
             ai: &self.settings.ai,
             title: &title,
             open_settings: &mut open_settings,
@@ -980,6 +982,10 @@ impl DunbrecApp {
         }
         if open_settings {
             self.settings_dialog.open();
+        }
+        if let Some((key, program)) = new_program {
+            let result = self.make_program(ctx, &program);
+            self.assistant.record(key, result);
         }
         // "Edit code" on a microcontroller's source file shows its tab.
         if let Some(name) = self.active_mut().properties.open_code.take() {
@@ -1048,6 +1054,49 @@ impl DunbrecApp {
                 .code
                 .build_sketch(ctx, &file.name, &file.text);
         }
+    }
+
+    /// Make the program file the assistant suggested and give it to its chip,
+    /// as when a program is made from the chip's properties. Returns a
+    /// sentence saying what happened.
+    pub(super) fn make_program(
+        &mut self,
+        ctx: &egui::Context,
+        program: &crate::edits::NewProgram,
+    ) -> Result<String, String> {
+        let (chip, designator) =
+            crate::edits::program_chip(self.active().doc.schematic(), program)?;
+        let sketch = program.language == SourceLanguage::Cpp;
+        // A sketch cannot run until it is built.
+        if sketch {
+            self.stop_sim();
+        }
+        let file =
+            self.active_mut()
+                .add_source(chip, &program.base, program.language, &program.text)?;
+        let wanted = program.name();
+        let taken = if file.name == wanted {
+            String::new()
+        } else {
+            format!(" ({wanted} was taken)")
+        };
+        let later = if file.path.is_none() {
+            " The file is written when the circuit is saved."
+        } else {
+            ""
+        };
+        let said = format!(
+            "Made {}{taken} and gave it to {designator}.{later}",
+            file.name
+        );
+        if let Some(file) = self.take_new_file(Ok(file))
+            && sketch
+        {
+            self.active_mut()
+                .code
+                .build_sketch(ctx, &file.name, &file.text);
+        }
+        Ok(said)
     }
 
     /// List a source file just made for the active circuit in the project, or

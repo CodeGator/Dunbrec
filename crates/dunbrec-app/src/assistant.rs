@@ -64,7 +64,17 @@ file name, containing the complete new text of that file (never a fragment):
 ```dunbrec-file main.ino
 ...whole file...
 ```
-The file must already exist in the document (see the Firmware sections below).
+The file must already exist in the document (see the Firmware sections below). For a \
+program that does not exist yet, use dunbrec-newfile instead, followed by a file name \
+ending in .ino (Arduino C++) or .asm (AVR assembly) and the designator of the \
+microcontroller that is to run it:
+```dunbrec-newfile blink.ino U1
+...whole file...
+```
+Applying it makes the file and sets that chip to run it. No file is ever written over: if \
+the name is taken, the new one gets a number after it. Do not use it to change a file \
+that is there. If you add the microcontroller too, put its dunbrec-add block first, and \
+tell the user to apply it first.
 
 3. To add parts, write a fenced block tagged dunbrec-add with one part per line: \
 DESIGNATOR kind value, then the net of each pin in pin order. Net 0 is ground. To join \
@@ -109,7 +119,7 @@ R3 resistor 220 U1.D3 SEGB
 Every LED, and every segment of a display, needs its own resistor in series (about 220 Ω \
 from 5 V, 150 Ω for blue or white). The ATmega328P is powered at 5 V without any wiring. \
 A new one has no program unless its value names a file the circuit already has: to give it \
-one, ask the user to choose or create a program in the chip's properties first. Controlled \
+a new one, follow it with a dunbrec-newfile block. Controlled \
 sources take their two output pins and then their two control pins. A transformer passes \
 only changing signals; the top ends of its windings, P1 and S1, are in phase, and each \
 side needs a net joined to ground. A relay's coil, A1 and A2, takes far more current \
@@ -695,6 +705,12 @@ fn proposal(lang: &str, text: &str) -> Option<Result<Edit, String>> {
     if lang == part_edits::REMOVE_TAG {
         return Some(part_edits::parse_remove(text).map(Edit::Remove));
     }
+    if let Some(after) = lang.strip_prefix(edits::NEW_FILE_TAG) {
+        if !after.is_empty() && !after.starts_with(char::is_whitespace) {
+            return None;
+        }
+        return Some(edits::parse_new_file(after, text).map(Edit::NewFile));
+    }
     let name = lang.strip_prefix(edits::FILE_TAG)?;
     // "dunbrec-filefoo" is not ours; the tag is followed by a space.
     if !name.is_empty() && !name.starts_with(char::is_whitespace) {
@@ -734,6 +750,7 @@ fn card(
                 Ok(Edit::Add(_)) => "Suggested change: add parts".to_string(),
                 Ok(Edit::Remove(_)) => "Suggested change: remove parts".to_string(),
                 Ok(Edit::File { name, .. }) => format!("Suggested change: {name}"),
+                Ok(Edit::NewFile(p)) => format!("Suggested change: new file {}", p.name()),
                 Err(_) => "Suggested change".to_string(),
             };
             ui.label(RichText::new(title).strong());
@@ -869,6 +886,33 @@ fn preview(ui: &mut Ui, key: Key, edit: &Edit, schematic: &Schematic) -> bool {
                 ui.label(RichText::new("Wires you drew to these parts are left in place.").weak());
             }
             ok
+        }
+        Edit::NewFile(program) => {
+            let (id, chip) = match edits::program_chip(schematic, program) {
+                Ok(found) => found,
+                Err(e) => {
+                    ui.colored_label(BAD, e);
+                    return false;
+                }
+            };
+            let name = program.name();
+            ui.colored_label(GOOD, format!("✓ New program {name} for {chip}"));
+            if let Some(dunbrec_core::ComponentKind::Mcu { firmware, .. }) =
+                schematic.component(id).map(|c| &c.kind)
+                && !firmware.is_empty()
+            {
+                ui.label(format!(
+                    "{chip} runs {firmware} now. It will run the new program instead; \
+                     {firmware} is kept."
+                ));
+            }
+            match edits::diff("", &program.text) {
+                Some(lines) => diff_view(ui, &lines),
+                None => {
+                    ui.label("The file is too large to show here.");
+                }
+            }
+            true
         }
         Edit::File { name, text } => {
             if let Err(e) = edits::check_file(schematic, name) {

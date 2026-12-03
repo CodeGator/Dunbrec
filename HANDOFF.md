@@ -34,7 +34,9 @@ quotes; git has those.
   Dunbrec. Not tried: installing afresh and uninstalling.
 - 0.12.0 adds the LM358, LM393 and TLC555, built from TI's data sheets and checked by tests;
   not yet tried in a window.
-- 833 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+- The assistant can make a new program file for a chip (`dunbrec-newfile`); the user tried it
+  and it looked good (3 December).
+- 836 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -159,11 +161,12 @@ cargo fmt --all
    `analogWrite` and `analogRead`, `Serial`, `attachInterrupt` (both pins, all modes), Timer1
    interrupts, `tone`, `pulseIn` and `shiftOut`. Not covered: pin-change interrupts, Timer1 input
    capture, PWM on pins 9 and 10, `Wire` and `SPI` (unsupported).
-3. **Assistant:** displays, chips, transformers and three-pin parts are added on labels only;
-   no rewiring; it cannot create a program file (a new one must not overwrite an existing name);
-   a replaced file shows its changes line by line, with a warning when most of it is taken out;
-   no logic analyser data in its context. Local models are weak at explaining circuits (untried
-   idea: give them each net with everything on it).
+3. **Assistant:** agreed 3 December, not built: (a) draw wires, not labels, for added parts of up
+   to 8 pins, falling back to labels; (b) rewiring: move one pin of a part already there to
+   another net, replacing only that pin's own wire, and refusing if other connections would be
+   disturbed. Each tried by the user before it is committed. Also open: no logic analyser data
+   in its context; local models are weak at explaining circuits (untried idea: give them each
+   net with everything on it).
 4. **A 555 or TLC555 oscillator never starts** unless its timing capacitor is given a starting
    voltage (a real one starts by itself); the examples give one. Not fixed.
 5. **MCU firmware:** phases A–C built, D (more chips) not. See

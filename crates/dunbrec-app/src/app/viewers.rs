@@ -47,6 +47,8 @@ pub(super) struct PaneViewer<'a> {
     /// What the Project panel asked for this frame.
     pub(super) project_command: &'a mut Option<project_ui::Command>,
     pub(super) assistant: &'a mut crate::assistant::Assistant,
+    /// A new program file the user applied: the app writes it.
+    pub(super) new_program: &'a mut Option<(crate::assistant::Key, crate::edits::NewProgram)>,
     pub(super) ai: &'a crate::ai::AiSettings,
     pub(super) title: &'a str,
     pub(super) open_settings: &'a mut bool,
@@ -174,6 +176,10 @@ impl TabViewer for PaneViewer<'_> {
                 };
                 match self.assistant.show(ui, &view) {
                     Some(crate::assistant::Command::OpenSettings) => *self.open_settings = true,
+                    Some(crate::assistant::Command::Apply {
+                        key,
+                        edit: crate::edits::Edit::NewFile(program),
+                    }) => *self.new_program = Some((key, program)),
                     Some(crate::assistant::Command::Apply { key, edit }) => {
                         let result = crate::edits::apply(self.doc, &edit);
                         self.assistant.record(key, result);
