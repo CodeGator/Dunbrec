@@ -32,7 +32,7 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 869 tests pass (4 ignored); clippy and fmt clean.
+- 871 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -162,9 +162,9 @@ cargo fmt --all
    interrupts, timer 1's compare, overflow and capture interrupts, `tone`, `pulseIn` and
    `shiftOut`. `Wire` and `SPI` are unsupported.
 3. **Assistant:** wires for added parts of up to 8 pins and rewiring of pins are built, and the
-   user tried both (3 December). Also open: no logic analyser data
-   in its context; local models are weak at explaining circuits (untried idea: give them each
-   net with everything on it).
+   user tried both (3 December). It is now given the logic analyser's channels; not yet tried in
+   the app. Local models explaining circuits poorly is accepted (3 December): the guide says so,
+   don't work on it.
 4. **MCU firmware:** phases A–C built, D (more chips) not. See
    [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
 5. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,

@@ -326,6 +326,11 @@ const GUIDE: &[Section] = &[
              Claude (using your API key, which is kept in the Windows Credential Manager) or \
              Claude Code (your own installation and sign-in). Your question and circuit are \
              sent to the one you choose.",
+            "Small models run with Ollama often get explanations of circuits wrong. Check what \
+             they tell you.",
+            "With your question it gets the circuit, its checks and programs, the values being \
+             shown, and what the open oscilloscope, logic analyser, multimeter and debugger \
+             show.",
             "Press Enter to send, or Shift+Enter for a new line. A suggested change is made \
              only when you press Apply, and you can reverse it with Undo.",
             "Parts it adds are drawn beside what they join, with wires, where there is room. \

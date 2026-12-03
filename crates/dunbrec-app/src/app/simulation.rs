@@ -724,7 +724,8 @@ impl DunbrecApp {
     }
 
     /// What the open instruments show, for the assistant: the oscilloscope's
-    /// channels, the multimeter, and the stopped microcontroller.
+    /// and logic analyser's channels, the multimeter, and the stopped
+    /// microcontroller.
     pub(super) fn instrument_sections(&self) -> Vec<(String, Vec<String>)> {
         let mut out = Vec::new();
         let (s, netlist, map) = (
@@ -768,6 +769,33 @@ impl DunbrecApp {
                     format!(
                         "Oscilloscope ({} per division, measured over the screen)",
                         format_value(self.bench.scope.time_per_div, "s")
+                    ),
+                    lines,
+                ));
+            }
+        }
+        if self.bench.show_logic {
+            let channels: Vec<(usize, String)> = self
+                .bench
+                .logic_probes
+                .iter()
+                .enumerate()
+                .filter_map(|(ch, probe)| {
+                    let net = match map.node_at(s, netlist, (*probe)?) {
+                        Some(n) if n.is_ground() => "0 (ground)".to_string(),
+                        Some(n) => netlist.nodes[n.0].name.clone(),
+                        None => return None,
+                    };
+                    Some((ch, net))
+                })
+                .collect();
+            let lines = self.bench.logic.report(&channels);
+            if !lines.is_empty() {
+                out.push((
+                    format!(
+                        "Logic analyser ({} on the screen; its channels D0 to D7 are not chip \
+                         pins)",
+                        format_value(self.bench.logic.window(), "s")
                     ),
                     lines,
                 ));

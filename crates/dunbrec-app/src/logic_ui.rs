@@ -15,6 +15,8 @@ pub(crate) const LOGIC_CHANNELS: usize = 8;
 const DIVISIONS: f64 = 10.0;
 /// Transitions older than this many screen widths are discarded.
 const HISTORY: f64 = 4.0;
+/// Most moments of change listed in a [`report`](LogicAnalyzer::report).
+const REPORTED: usize = 60;
 
 pub(crate) const LOGIC_COLOR: Color32 = Color32::from_rgb(120, 230, 160);
 
@@ -92,6 +94,97 @@ impl LogicAnalyzer {
             .iter()
             .filter(|(t, l)| *l && *t >= from)
             .count()
+    }
+
+    /// The screen in words, for the assistant: what each of `channels` (its
+    /// number and the net it is on) is doing, then the levels of them all at
+    /// the latest moments any changed. Empty if none has a signal.
+    pub(crate) fn report(&self, channels: &[(usize, String)]) -> Vec<String> {
+        let end = self.last_time;
+        let from = end - self.window();
+        let mut lines = Vec::new();
+        let mut shown = Vec::new();
+        let mut moments = Vec::new();
+        for (ch, net) in channels {
+            let ch = *ch;
+            let (Some(Some(now)), Some(&(first, _))) = (
+                self.level.get(ch),
+                self.edges.get(ch).and_then(|e| e.front()),
+            ) else {
+                continue;
+            };
+            let start = from.max(first);
+            // The first entry is the level it started with, not a change.
+            let changes: Vec<(f64, bool)> = self.edges[ch]
+                .iter()
+                .skip(1)
+                .filter(|(t, _)| *t > start)
+                .copied()
+                .collect();
+            let level = if *now { "high" } else { "low" };
+            let mut line = format!("Channel D{ch} on net {net}: now {level}");
+            if changes.is_empty() {
+                line.push_str(", no change on the screen");
+            } else {
+                let mut high = 0.0;
+                let mut at = start;
+                let mut was = self.level_at(ch, start).unwrap_or(!changes[0].1);
+                for &(t, l) in changes.iter().chain([&(end, *now)]) {
+                    if was {
+                        high += t - at;
+                    }
+                    (at, was) = (t, l);
+                }
+                let rises: Vec<f64> = changes.iter().filter(|c| c.1).map(|c| c.0).collect();
+                line.push_str(&format!(", {} rising edges", rises.len()));
+                if let [first, .., last] = rises[..] {
+                    let f = (rises.len() - 1) as f64 / (last - first);
+                    line.push_str(&format!(", frequency {}", format_value(f, "Hz")));
+                }
+                if end > start {
+                    line.push_str(&format!(
+                        ", high {:.0} % of the time",
+                        100.0 * high / (end - start)
+                    ));
+                }
+            }
+            lines.push(line);
+            shown.push(ch);
+            moments.extend(changes.iter().map(|c| c.0));
+        }
+        moments.sort_by(f64::total_cmp);
+        moments.dedup();
+        if moments.is_empty() {
+            return lines;
+        }
+        let left_out = moments.len().saturating_sub(REPORTED);
+        let names: Vec<String> = shown.iter().map(|ch| format!("D{ch}")).collect();
+        let earlier = if left_out > 0 {
+            format!(" ({left_out} earlier changes left out)")
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "Levels after each change, timed from the first one listed, in the order {}{earlier}:",
+            names.join(" ")
+        ));
+        let zero = moments[left_out];
+        for &t in &moments[left_out..] {
+            let levels: Vec<&str> = shown
+                .iter()
+                .map(|&ch| match self.level_at(ch, t) {
+                    Some(true) => "1",
+                    Some(false) => "0",
+                    None => "?",
+                })
+                .collect();
+            lines.push(format!(
+                "{}: {}",
+                format_value(t - zero, "s"),
+                levels.join(" ")
+            ));
+        }
+        lines
     }
 
     /// Draw the traces; `names[ch]` labels each row.
@@ -181,6 +274,61 @@ impl LogicAnalyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_report_says_what_each_channel_does_and_when() {
+        let mut la = LogicAnalyzer::default();
+        // 10 ms on the screen: D0 at 1 kHz, a quarter of it high; D1 low.
+        for k in 0..=400 {
+            let mut v = [f64::NAN; LOGIC_CHANNELS];
+            v[0] = if k % 40 < 10 { 5.0 } else { 0.0 };
+            v[1] = 0.0;
+            la.push(f64::from(k) * 25e-6, v);
+        }
+        let channels = [
+            (0, "CLK".to_string()),
+            (1, "IDLE".into()),
+            (2, "OPEN".into()),
+        ];
+        let lines = la.report(&channels);
+        assert!(
+            lines[0].starts_with("Channel D0 on net CLK: now high, 10 rising edges"),
+            "{lines:?}"
+        );
+        assert!(
+            lines[0].contains("1 kHz") && lines[0].ends_with("high 25 % of the time"),
+            "{lines:?}"
+        );
+        assert_eq!(
+            lines[1],
+            "Channel D1 on net IDLE: now low, no change on the screen"
+        );
+        // No signal on D2, so it is left out.
+        assert!(lines[2].ends_with("in the order D0 D1:"), "{lines:?}");
+        assert_eq!(lines.len(), 3 + 20, "{lines:?}");
+        assert!(
+            lines[3].ends_with(": 0 0") && lines[4].ends_with(": 1 0"),
+            "{lines:?}"
+        );
+        assert!(la.report(&channels[2..]).is_empty());
+    }
+
+    #[test]
+    fn a_long_report_keeps_the_latest_changes() {
+        let mut la = LogicAnalyzer::default();
+        for k in 0..=1000 {
+            let mut v = [f64::NAN; LOGIC_CHANNELS];
+            v[0] = if k % 2 == 0 { 0.0 } else { 5.0 };
+            la.push(f64::from(k) * 1e-5, v);
+        }
+        let lines = la.report(&[(0, "A".into())]);
+        assert_eq!(lines.len(), 2 + REPORTED);
+        assert!(
+            lines[1].contains("940 earlier changes left out"),
+            "{}",
+            lines[1]
+        );
+    }
 
     #[test]
     fn hysteresis_and_history() {
