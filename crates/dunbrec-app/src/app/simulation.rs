@@ -94,6 +94,27 @@ impl DunbrecApp {
         if plain(Key::S) {
             self.active_mut().canvas.cancel();
         }
+        // Not Ctrl with + and -, which size the whole interface. On many
+        // keyboards + takes Shift.
+        let zoom_key = |key| ctx.input(|i| i.key_pressed(key) && !i.modifiers.command);
+        if zoom_key(Key::Plus) || zoom_key(Key::Equals) {
+            self.active_mut().canvas.zoom_in();
+        }
+        if zoom_key(Key::Minus) {
+            self.active_mut().canvas.zoom_out();
+        }
+        if plain(Key::Num0) {
+            self.active_mut().canvas.actual_size();
+        }
+        if plain(Key::F) {
+            self.fit_circuit();
+        }
+    }
+
+    /// Show the whole of the active circuit.
+    pub(super) fn fit_circuit(&mut self) {
+        let circuit = &mut self.circuits[self.active];
+        circuit.canvas.fit(circuit.doc.schematic());
     }
 
     /// Logic LEDs whose input is high: from the running simulation, or
@@ -883,6 +904,7 @@ impl DunbrecApp {
         } else {
             Vec::new()
         };
+        self.circuits[self.active].canvas.overview = !self.settings.no_overview_map;
         // The panels borrow the parts of the circuit one by one.
         let dc_pending = self.circuits[self.active].dc_pending();
         let OpenCircuit {

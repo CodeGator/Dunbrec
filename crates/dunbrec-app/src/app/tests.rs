@@ -1383,7 +1383,7 @@ fn a_tab_menu_closes_the_others_or_all_asking_once() {
 
 /// What the bar along the bottom shows in a window `width` wide: each
 /// text and where it starts and ends.
-fn bottom_bar(app: &DunbrecApp, width: f32) -> Vec<(String, f64, f64)> {
+fn bottom_bar(app: &mut DunbrecApp, width: f32) -> Vec<(String, f64, f64)> {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let mut shown = Vec::new();
@@ -1417,24 +1417,28 @@ fn bottom_bar(app: &DunbrecApp, width: f32) -> Vec<(String, f64, f64)> {
 #[test]
 fn the_bottom_bar_says_only_what_helps() {
     let mut f = fixture("status");
-    assert!(bottom_bar(&f.rig.app, 1000.0).is_empty(), "no circuit");
+    assert!(bottom_bar(&mut f.rig.app, 1000.0).is_empty(), "no circuit");
     f.open(&f.blink.clone());
-    let selecting = bottom_bar(&f.rig.app, 1000.0);
-    assert_eq!(selecting.len(), 1, "{selecting:?}");
-    assert_eq!(selecting[0].0, "100%");
+    let selecting = bottom_bar(&mut f.rig.app, 1000.0);
+    let mut texts: Vec<&str> = selecting.iter().map(|(text, ..)| text.as_str()).collect();
+    texts.sort_unstable();
+    assert_eq!(texts, ["+", "100%", "Actual size", "Fit", "\u{2212}"]);
     f.rig.app.active_mut().canvas.tool = Tool::Wire;
     for width in [300.0, 1000.0] {
-        let shown = bottom_bar(&f.rig.app, width);
-        assert_eq!(shown.len(), 2, "{shown:?}");
+        let shown = bottom_bar(&mut f.rig.app, width);
+        assert_eq!(shown.len(), 6, "{shown:?}");
         let of = |start: &str| {
             shown
                 .iter()
                 .find(|(text, ..)| text.starts_with(start))
                 .unwrap_or_else(|| panic!("no {start:?} at {width}: {shown:?}"))
         };
-        let (hint, zoom) = (of("Wire: click to start"), of("100%"));
-        assert!(hint.2 <= zoom.1, "{width}: {shown:?}");
-        assert!(zoom.2 <= f64::from(width), "{width}: {shown:?}");
+        let (hint, out) = (of("Wire: click to start"), of("\u{2212}"));
+        assert!(hint.2 <= out.1, "{width}: {shown:?}");
+        assert!(
+            of("Actual size").2 <= f64::from(width),
+            "{width}: {shown:?}"
+        );
     }
 }
 

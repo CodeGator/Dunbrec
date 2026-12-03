@@ -106,6 +106,9 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Mouse wheel", "Scroll the schematic up and down"),
     ("Shift + wheel", "Scroll it left and right"),
     ("Ctrl + wheel", "Zoom (so does a pinch on a touchpad)"),
+    ("+ / -", "Zoom the schematic in / out"),
+    ("F", "Show the whole circuit"),
+    ("0", "Zoom to actual size (100 %)"),
     ("Middle drag", "Move the drawing"),
 ];
 

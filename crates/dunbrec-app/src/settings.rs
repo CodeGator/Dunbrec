@@ -111,6 +111,8 @@ pub(crate) struct Settings {
     pub project_location: Option<PathBuf>,
     /// The user does not want a new project in a folder of its own.
     pub no_project_folder: bool,
+    /// The user does not want the overview map of the schematic.
+    pub no_overview_map: bool,
     /// The language model behind the Assistant panel.
     pub ai: crate::ai::AiSettings,
 }
@@ -163,6 +165,7 @@ impl Settings {
         keep!(s.recent_projects, text, recent_projects);
         keep!(s.project_location, text, project_location);
         keep!(s.no_project_folder, text, no_project_folder);
+        keep!(s.no_overview_map, text, no_overview_map);
         keep!(s.ai.provider, text, ai.provider);
         keep!(s.ai.ollama_url, text, ai.ollama_url);
         keep!(s.ai.ollama_model, text, ai.ollama_model);

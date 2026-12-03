@@ -1,6 +1,7 @@
 //! The menus, the questions put to the user and the status bar.
 
 use super::*;
+use crate::canvas::Camera;
 
 impl DunbrecApp {
     // ---------------------------------------------------------- UI ---
@@ -296,6 +297,8 @@ impl DunbrecApp {
                         });
                         ui.menu_button("View", |ui| {
                             ui.checkbox(&mut self.show_voltages, "Node voltages on the schematic");
+                            ui.separator();
+                            self.zoom_menu(ui);
                             ui.separator();
                             ui.menu_button("Panels", |ui| {
                                 for pane in Pane::SIDE_PANELS {
@@ -737,7 +740,7 @@ impl DunbrecApp {
     /// The bar along the bottom: how to use the tool in hand, if it is not
     /// plain selecting, and the zoom of the schematic. Empty with no circuit
     /// open. (It also takes the colour of a running simulation.)
-    pub(super) fn status_bar(&self, ctx: &egui::Context) {
+    pub(super) fn status_bar(&mut self, ctx: &egui::Context) {
         let frame = self.run_frame(ctx);
         egui::TopBottomPanel::bottom("status")
             .frame(frame)
@@ -748,12 +751,31 @@ impl DunbrecApp {
                     if !self.circuit_in_front() {
                         return;
                     }
-                    let canvas = &self.active().canvas;
+                    let mut fit = false;
+                    let canvas = &mut self.circuits[self.active].canvas;
                     // The zoom is placed first; the hint gets what is left,
                     // and is cut short rather than run under it. (Pointing at
                     // it then shows the whole of it.)
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(format!("{:.0}%", canvas.camera.scale / 14.0 * 100.0));
+                        // From the right: the row is filled backwards.
+                        let button = |ui: &mut egui::Ui, text: &str, hint: &str| {
+                            let wide = ui.spacing().interact_size.y * 1.5;
+                            ui.add(egui::Button::new(text).min_size(egui::vec2(wide, 0.0)))
+                                .on_hover_text(hint)
+                                .clicked()
+                        };
+                        if button(ui, "Actual size", "Zoom to 100 % (0)") {
+                            canvas.actual_size();
+                        }
+                        fit = button(ui, "Fit", "Show the whole circuit (F)");
+                        if button(ui, "+", "Zoom in (+)") {
+                            canvas.zoom_in();
+                        }
+                        let percent = canvas.camera.scale / Camera::ACTUAL * 100.0;
+                        ui.label(format!("{percent:.0}%"));
+                        if button(ui, "\u{2212}", "Zoom out (-)") {
+                            canvas.zoom_out();
+                        }
                         ui.add_space(12.0);
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             if let Some(hint) = tool_hint(&canvas.tool) {
@@ -761,7 +783,42 @@ impl DunbrecApp {
                             }
                         });
                     });
+                    if fit {
+                        self.fit_circuit();
+                    }
                 });
             });
+    }
+
+    /// The zoom items of the View menu.
+    fn zoom_menu(&mut self, ui: &mut egui::Ui) {
+        let on = self.circuit_in_front();
+        let item = |ui: &mut egui::Ui, text: &str| {
+            let clicked = ui.add_enabled(on, egui::Button::new(text)).clicked();
+            if clicked {
+                ui.close();
+            }
+            clicked
+        };
+        if item(ui, "Zoom in   +") {
+            self.active_mut().canvas.zoom_in();
+        }
+        if item(ui, "Zoom out   -") {
+            self.active_mut().canvas.zoom_out();
+        }
+        if item(ui, "Fit whole circuit   F") {
+            self.fit_circuit();
+        }
+        if item(ui, "Actual size   0") {
+            self.active_mut().canvas.actual_size();
+        }
+        let mut map = !self.settings.no_overview_map;
+        if ui
+            .checkbox(&mut map, "Overview map")
+            .on_hover_text("A small map of the circuit, while part of it is out of view")
+            .changed()
+        {
+            self.settings.no_overview_map = !map;
+        }
     }
 }

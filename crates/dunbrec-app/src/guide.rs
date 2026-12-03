@@ -126,6 +126,21 @@ const GUIDE: &[Section] = &[
         pictures: &[],
     },
     Section {
+        title: "Getting around a circuit",
+        text: &[
+            "• Zoom: Hold Ctrl and turn the mouse wheel, or pinch on a touchpad. You can also \
+             press + and -, use the buttons at the bottom right, or use the View menu.",
+            "• Whole circuit: Press F, or Fit at the bottom right, to see all of it however big \
+             it is. Press 0, or Actual size, to go back to 100 %.",
+            "• Move: The wheel scrolls up and down, and with Shift left and right. Drag with the \
+             middle button, or use the scroll bars.",
+            "• Overview map: While part of the circuit is out of view, a small map in the corner \
+             shows all of it, with a frame round what you see. Click or drag on the map to go \
+             there. View > Overview map turns it off.",
+        ],
+        pictures: &[],
+    },
+    Section {
         title: "Parts",
         text: &[
             "The palette arranges parts in the groups below. Select a part on the schematic to \
