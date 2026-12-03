@@ -4,7 +4,7 @@
 //! Timer 1 captures from ICP1 only (not the analog comparator), and its noise
 //! canceller, which delays a capture by four cycles, is left out.
 
-use crate::avr::Atmega328p;
+use crate::avr::Avr;
 
 /// Data-space addresses of the I/O registers used here.
 pub(crate) mod reg {
@@ -215,7 +215,7 @@ pub(crate) struct Usart {
     txc: bool,
 }
 
-impl Atmega328p {
+impl Avr {
     // ------------------------------------------------------- timers ---
 
     fn timer_mode(&self, t: usize) -> (Kind, Top) {

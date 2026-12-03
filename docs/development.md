@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–22, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–23, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -26,7 +26,7 @@ cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schemati
 | `dunbrec-core` | Schematic data model, units, device models, parts library, netlister |
 | `dunbrec-io` | `.dbr` format, SPICE import/export, KiCad import, automatic layout |
 | `dunbrec-sim` | Simulation engine: MNA, Newton-Raphson, DC/sweep/AC/transient, device models |
-| `dunbrec-mcu` | ATmega328P emulator (AVR core and peripherals), Intel HEX, a small assembler |
+| `dunbrec-mcu` | ATmega328P and ATmega168 emulator (AVR core and peripherals), Intel HEX, a small assembler |
 | `dunbrec-instruments` | Oscilloscope and multimeter signal processing |
 | `dunbrec-app` | egui/eframe desktop application |
 

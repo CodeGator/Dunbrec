@@ -967,7 +967,7 @@ pub enum ComponentKind {
     },
 
     // ---- Microcontrollers ----
-    /// ATmega328P (Arduino Uno/Nano) running firmware from `firmware`: the
+    /// A microcontroller running firmware from `firmware`: the
     /// path of an Intel HEX file (relative to the schematic's folder, or
     /// absolute) or `builtin:<name>`. Powered at 5 V implicitly.
     Mcu {
@@ -975,7 +975,61 @@ pub enum ComponentKind {
         /// Clock frequency (Hz); must match what the firmware was built for.
         #[serde(default = "default_mcu_clock")]
         clock: f64,
+        /// Which chip it is. Not written for the ATmega328P, so that such a
+        /// circuit is saved as before there was a choice.
+        #[serde(default, skip_serializing_if = "Chip::is_default")]
+        chip: Chip,
     },
+}
+
+/// A microcontroller Dunbrec can emulate. Both have the same pins and
+/// peripherals, and differ in how much memory they hold.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Chip {
+    /// As on the Arduino Uno and Nano.
+    #[default]
+    Atmega328p,
+    /// As on older Nanos, the Diecimila and some Pro Minis.
+    Atmega168,
+}
+
+impl Chip {
+    pub const ALL: [Chip; 2] = [Chip::Atmega328p, Chip::Atmega168];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Chip::Atmega328p => "ATmega328P",
+            Chip::Atmega168 => "ATmega168",
+        }
+    }
+
+    /// Program memory (bytes).
+    pub fn flash_bytes(self) -> usize {
+        match self {
+            Chip::Atmega328p => 32 * 1024,
+            Chip::Atmega168 => 16 * 1024,
+        }
+    }
+
+    /// Working memory (bytes).
+    pub fn sram_bytes(self) -> usize {
+        match self {
+            Chip::Atmega328p => 2048,
+            Chip::Atmega168 => 1024,
+        }
+    }
+
+    /// The last address of working memory, which starts at 0x100.
+    pub fn ramend(self) -> u16 {
+        0x100 + self.sram_bytes() as u16 - 1
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Chip::default()
+    }
 }
 
 /// The highest frequency of a logic clock, a microcontroller's clock or a

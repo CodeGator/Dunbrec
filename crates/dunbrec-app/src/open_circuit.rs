@@ -1239,6 +1239,7 @@ mod tests {
                 ComponentKind::Mcu {
                     firmware: "builtin:blink".into(),
                     clock: 16e6,
+                    chip: Default::default(),
                 },
                 Point::default(),
             )
@@ -1292,6 +1293,7 @@ mod tests {
                 ComponentKind::Mcu {
                     firmware: "a.asm".into(),
                     clock: 16e6,
+                    chip: Default::default(),
                 },
                 Point::new(20, 0),
             );

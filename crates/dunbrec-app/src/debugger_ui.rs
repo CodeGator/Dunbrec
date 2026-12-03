@@ -9,9 +9,10 @@
 use crate::float::{self, Spec};
 use std::collections::{BTreeMap, BTreeSet};
 
+use dunbrec_core::Chip;
 use dunbrec_core::{ComponentKind, Netlist, SOURCE_PREFIX, SourceLanguage, units::format_value};
 use dunbrec_mcu::CpuSnapshot;
-use dunbrec_mcu::asm_text::{Assembled, assemble};
+use dunbrec_mcu::asm_text::{Assembled, assemble_for};
 use dunbrec_mcu::disasm::{Line, disassemble};
 use dunbrec_sim::{FirmwareFiles, HaltReason, McuHalt, McuIndex, McuInfo};
 use egui::{Color32, RichText, ScrollArea, Sense, Ui, vec2};
@@ -49,7 +50,7 @@ impl SourceMap {
 /// Build the source file a `source:<name>` firmware reference, or a source
 /// file's path, names, for the listing. None for any other firmware, or one
 /// that does not build.
-fn source_map(firmware: &str, netlist: &Netlist) -> Option<SourceMap> {
+fn source_map(chip: Chip, firmware: &str, netlist: &Netlist) -> Option<SourceMap> {
     let reference = firmware.trim();
     let name = reference
         .strip_prefix(SOURCE_PREFIX)
@@ -62,7 +63,7 @@ fn source_map(firmware: &str, netlist: &Netlist) -> Option<SourceMap> {
     Some(SourceMap {
         name: name.to_string(),
         text: file.text.lines().map(str::to_string).collect(),
-        built: assemble(&file.text).ok()?,
+        built: assemble_for(chip, &file.text).ok()?,
     })
 }
 
@@ -115,15 +116,17 @@ pub(crate) struct Debugger {
 // ------------------------------------------------------- pure helpers ---
 
 /// The circuit's microcontrollers in the order the simulation indexes them:
-/// (designator, firmware reference, clock).
-fn mcu_parts(netlist: &Netlist) -> Vec<(String, String, f64)> {
+/// (designator, firmware reference, clock, chip).
+fn mcu_parts(netlist: &Netlist) -> Vec<(String, String, f64, Chip)> {
     netlist
         .elements
         .iter()
         .filter_map(|e| match &e.kind {
-            ComponentKind::Mcu { firmware, clock } => {
-                Some((e.designator.clone(), firmware.clone(), *clock))
-            }
+            ComponentKind::Mcu {
+                firmware,
+                clock,
+                chip,
+            } => Some((e.designator.clone(), firmware.clone(), *clock, *chip)),
             _ => None,
         })
         .collect()
@@ -191,10 +194,10 @@ impl Debugger {
         let parts = mcu_parts(netlist);
         self.mcus = parts
             .into_iter()
-            .map(|(designator, firmware, clock)| {
-                match dunbrec_sim::load_firmware(&firmware, files, &netlist.sources) {
+            .map(|(designator, firmware, clock, chip)| {
+                match dunbrec_sim::load_firmware(chip, &firmware, files, &netlist.sources) {
                     Ok(image) => Mcu {
-                        source: source_map(&firmware, netlist),
+                        source: source_map(chip, &firmware, netlist),
                         designator,
                         clock,
                         lines: program_lines(&words(&image)),
@@ -219,7 +222,7 @@ impl Debugger {
         let breakpoints = mcu_parts(netlist)
             .iter()
             .enumerate()
-            .filter_map(|(part, (designator, _, _))| {
+            .filter_map(|(part, (designator, ..))| {
                 let set = self.breakpoints.get(designator)?;
                 (!set.is_empty()).then(|| (McuIndex(part), set.iter().copied().collect()))
             })
@@ -791,6 +794,7 @@ mod tests {
                 K::Mcu {
                     firmware: f.to_string(),
                     clock: 16e6,
+                    chip: Default::default(),
                 },
                 &pins,
             );
@@ -854,12 +858,12 @@ loop: rjmp loop
                 .into(),
             },
         );
-        let map = source_map("source:main", &nl).expect("builds");
+        let map = source_map(Chip::Atmega328p, "source:main", &nl).expect("builds");
         assert_eq!(map.at(0), Some((2, "  sbi DDRB, 5")));
         assert_eq!(map.at(1), Some((3, "loop: rjmp loop")));
         assert_eq!(map.at(2), None);
-        assert!(source_map("builtin:blink", &nl).is_none());
-        assert!(source_map("source:gone", &nl).is_none());
+        assert!(source_map(Chip::Atmega328p, "builtin:blink", &nl).is_none());
+        assert!(source_map(Chip::Atmega328p, "source:gone", &nl).is_none());
 
         // The debugger lists the program and remembers where it came from.
         let mut dbg = Debugger::default();

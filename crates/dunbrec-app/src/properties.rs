@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use dunbrec_core::Chip;
 use dunbrec_core::{
     CommonPin, ComponentId, ComponentKind, LedColour, ModelKind, Polarity, STATIONS, Schematic,
     SourceLanguage, Station, SwitchForm, Waveform,
@@ -288,8 +289,13 @@ impl Properties {
             ComponentKind::Timer555 => description(ui, ABOUT_555),
             ComponentKind::Tlc555 => description(ui, ABOUT_TLC555),
             ComponentKind::Lm393 => description(ui, ABOUT_LM393),
-            ComponentKind::Mcu { firmware, clock } => {
-                self.microcontroller(ui, schematic, id, firmware, clock)
+            ComponentKind::Mcu {
+                firmware,
+                clock,
+                chip,
+            } => {
+                let swapped = chip_choice(ui, id, chip);
+                self.microcontroller(ui, schematic, id, firmware, clock) | swapped
             }
         }
     }
@@ -1192,6 +1198,29 @@ fn speaker(ui: &mut Ui, id: ComponentId, impedance: &mut f64) -> bool {
     *impedance != before
 }
 
+/// Which chip a microcontroller is. Both have the same pins, so the wiring
+/// stays.
+fn chip_choice(ui: &mut Ui, id: ComponentId, chip: &mut Chip) -> bool {
+    let before = *chip;
+    ui.label("Chip");
+    egui::ComboBox::from_id_salt(("chip", id))
+        .width(CONTROL_WIDTH)
+        .selected_text(chip.name())
+        .show_ui(ui, |ui| {
+            for each in Chip::ALL {
+                let about = format!(
+                    "{}: {} KB of flash, {} KB of RAM",
+                    each.name(),
+                    each.flash_bytes() / 1024,
+                    each.sram_bytes() / 1024
+                );
+                ui.selectable_value(chip, each, about);
+            }
+        });
+    ui.end_row();
+    *chip != before
+}
+
 /// The button that picks a compiled program. True if one was picked.
 fn browse_for_hex(ui: &mut Ui, firmware: &mut String) -> bool {
     let mut changed = false;
@@ -1382,7 +1411,14 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::LedBar { .. } => "LED bar display",
         ComponentKind::SevenSegment { .. } => "7-segment display",
         ComponentKind::FourDigit { .. } => "4-digit 7-segment display",
-        ComponentKind::Mcu { .. } => "Microcontroller (ATmega328P)",
+        ComponentKind::Mcu {
+            chip: Chip::Atmega328p,
+            ..
+        } => "Microcontroller (ATmega328P)",
+        ComponentKind::Mcu {
+            chip: Chip::Atmega168,
+            ..
+        } => "Microcontroller (ATmega168)",
         ComponentKind::OpAmp { .. } => "Operational amplifier",
         ComponentKind::Timer555 => "NE555 timer",
         ComponentKind::Tlc555 => "CMOS 555 timer",

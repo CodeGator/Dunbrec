@@ -7,6 +7,7 @@
 //! starts a simulation reads them, through [`FirmwareFiles`], and so decides
 //! which may be read.
 
+use dunbrec_core::Chip;
 use std::io;
 use std::path::Path;
 
@@ -121,12 +122,26 @@ impl FirmwareFiles for NoFiles {
 /// If no firmware or an unknown built-in is named, it is an ELF file, the file
 /// cannot be had, or it is not valid Intel HEX.
 pub fn load(reference: &str, files: &dyn FirmwareFiles) -> Result<Vec<u8>, FirmwareError> {
+    load_for(Chip::Atmega328p, reference, files)
+}
+
+/// As [`load`], for a `chip` that need not be the ATmega328P: a built-in
+/// program is made for it. A `.hex` file has to have been built for it.
+///
+/// # Errors
+///
+/// As [`load`].
+pub fn load_for(
+    chip: Chip,
+    reference: &str,
+    files: &dyn FirmwareFiles,
+) -> Result<Vec<u8>, FirmwareError> {
     let reference = reference.trim();
     if reference.is_empty() {
         return Err(FirmwareError::NothingSelected);
     }
     if let Some(name) = reference.strip_prefix(BUILTIN_PREFIX) {
-        return crate::programs::builtin(name)
+        return crate::programs::builtin_for(chip, name)
             .ok_or_else(|| FirmwareError::NoSuchBuiltin(name.to_string()));
     }
     if Path::new(reference)

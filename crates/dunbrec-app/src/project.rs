@@ -1580,6 +1580,7 @@ mod tests {
         ComponentKind::Mcu {
             firmware: firmware.into(),
             clock: 16e6,
+            chip: Default::default(),
         }
     }
 
@@ -1728,7 +1729,13 @@ loop: rjmp loop
         assert!(hydrate(&mut loaded, &root, &root).is_empty());
         let netlist = dunbrec_core::build_netlist(&loaded);
         let files = fence::Files::new(&root, Some(root.clone()));
-        let image = dunbrec_sim::load_firmware("main.asm", &files, &netlist.sources).unwrap();
+        let image = dunbrec_sim::load_firmware(
+            dunbrec_core::Chip::Atmega328p,
+            "main.asm",
+            &files,
+            &netlist.sources,
+        )
+        .unwrap();
         assert_eq!(image, dunbrec_mcu::asm_text::assemble(text).unwrap().image);
         // Edited in memory, the new text is what runs.
         loaded.sources.get_mut("main.asm").unwrap().text = "nop
@@ -1736,7 +1743,13 @@ loop: rjmp loop
 "
         .into();
         let netlist = dunbrec_core::build_netlist(&loaded);
-        let edited = dunbrec_sim::load_firmware("main.asm", &files, &netlist.sources).unwrap();
+        let edited = dunbrec_sim::load_firmware(
+            dunbrec_core::Chip::Atmega328p,
+            "main.asm",
+            &files,
+            &netlist.sources,
+        )
+        .unwrap();
         assert_ne!(edited, image);
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -2342,6 +2355,7 @@ loop: rjmp loop
                 ComponentKind::Mcu {
                     firmware: firmware.into(),
                     clock: 16e6,
+                    chip: Default::default(),
                 },
                 Default::default(),
             );
@@ -2375,6 +2389,7 @@ loop: rjmp loop
         let chip = |firmware: &str| ComponentKind::Mcu {
             firmware: firmware.into(),
             clock: 16e6,
+            chip: Default::default(),
         };
         let mut s = Schematic::new();
         for firmware in [

@@ -191,6 +191,12 @@ pub(crate) fn examples() -> &'static [Example] {
             about: "Mains to about 15 V DC with a centre-tapped transformer and two diodes",
             build: centre_tapped_supply,
         },
+        Example {
+            name: "Arduino blink (ATmega168)",
+            category: Category::Microcontrollers,
+            about: "The same blink on the ATmega168 of older boards",
+            build: atmega168_blink,
+        },
     ]
 }
 
@@ -711,6 +717,7 @@ fn mcu(program: &str) -> K {
     K::Mcu {
         firmware: format!("{}{program}", dunbrec_mcu::firmware::BUILTIN_PREFIX),
         clock: dunbrec_core::DEFAULT_MCU_CLOCK,
+        chip: Default::default(),
     }
 }
 
@@ -735,6 +742,17 @@ pub(crate) fn arduino_blink() -> Schematic {
     place(&mut s, K::LogicLed, 12, -3, Rotation::R0); // input (9,-3)
     wire(&mut s, &[(6, -3), (9, -3)]);
     s.add_label("D13", Point::new(7, -3));
+    s
+}
+
+/// [`arduino_blink`] with an ATmega168 as the chip.
+pub(crate) fn atmega168_blink() -> Schematic {
+    let mut s = arduino_blink();
+    for c in &mut s.components {
+        if let K::Mcu { chip, .. } = &mut c.kind {
+            *chip = dunbrec_core::Chip::Atmega168;
+        }
+    }
     s
 }
 
@@ -1575,6 +1593,16 @@ mod tests {
             transient(circuit, TransientOptions::new(t).with_max_step(1e-3)).unwrap()
         };
         let res = run(&arduino_blink(), 0.6);
+        assert!(*res.voltage("D13").unwrap().last().unwrap() > 4.5);
+        let small = atmega168_blink();
+        assert!(small.components.iter().any(|c| matches!(
+            c.kind,
+            K::Mcu {
+                chip: dunbrec_core::Chip::Atmega168,
+                ..
+            }
+        )));
+        let res = run(&small, 0.6);
         assert!(*res.voltage("D13").unwrap().last().unwrap() > 4.5);
         let res = run(&arduino_fade(), 0.6);
         let v = *res.voltage("VOUT").unwrap().last().unwrap();

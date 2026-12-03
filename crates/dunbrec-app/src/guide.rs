@@ -171,7 +171,8 @@ const GUIDE: &[Section] = &[
              source.",
             "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
              switches and logic LEDs.",
-            "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano.",
+            "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano, and the \
+             ATmega168 of older boards.",
             "• Controlled sources: The four ideal types (VCVS, VCCS, CCVS and CCCS).",
             "## Relays",
             "• Pins: A1 and A2 are the coil, and can be connected either way round. C is the \
@@ -241,6 +242,10 @@ const GUIDE: &[Section] = &[
         text: &[
             "Place an ATmega328P (Arduino) from the palette. It has its own 5 V power, so you \
              do not need to wire a supply to it.",
+            "The ATmega168 has the same pins with half the memory: 16 KB for the program and \
+             1 KB of RAM. To change a chip you have already wired, choose Chip in Properties. \
+             A sketch is built again for the new chip. A .hex file must have been compiled for \
+             the chip that runs it.",
             "In Properties, choose its program. This can be a new Arduino sketch, a new \
              assembly file, a demo, or a .hex file compiled elsewhere. To make a .hex file in \
              the Arduino IDE, choose Sketch > Export Compiled Binary, and use the file without \

@@ -33,13 +33,13 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 875 tests pass (4 ignored); clippy and fmt clean.
+- 880 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–22
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–23
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -166,8 +166,11 @@ cargo fmt --all
    user tried both (3 December). It is now given the logic analyser's channels; not yet tried in
    the app. Local models explaining circuits poorly is accepted (3 December): the guide says so,
    don't work on it.
-4. **MCU firmware:** phases A–C built, D (more chips) not. See
-   [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
+4. **More chips:** the ATmega168 is built; the user tried it and it works (3 December). Next the user
+   wants the ATtiny85 in stages: pins and timers with assembly, then ADC and PWM, then sketches
+   (needs ATTinyCore). Agree the decisions in [docs/more-avr-chips.md](docs/more-avr-chips.md)
+   first, and check its chip details against data sheets. Dunbrec up to 0.12.0 opens an
+   ATmega168 circuit as an ATmega328P.
 5. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
    expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer

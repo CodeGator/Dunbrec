@@ -25,7 +25,7 @@ pub use netlist::{
 };
 pub use schematic::{
     ANTENNA_CAPACITANCE, ANTENNA_LEAK, ANTENNA_RESISTANCE, CD4066_DEFAULT_R_ON, CD4066_PINS,
-    CD4066_R_ON, CD4066_SWITCHES, CommonPin, Component, ComponentId, ComponentKind,
+    CD4066_R_ON, CD4066_SWITCHES, Chip, CommonPin, Component, ComponentId, ComponentKind,
     DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, EARPHONE_LEAK, GateOp, LabelId,
     LedColour, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT, NetLabel, OPAMP_PARTS, PinDomain,
     Point, Polarity, RELAY_COIL_LOSS_RATIO, RELAY_COILS, RELAY_R_OFF, RELAY_R_ON, RelayForm,

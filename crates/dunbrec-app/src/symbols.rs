@@ -3,6 +3,7 @@
 //! Pin positions come from `dunbrec_core` (`ComponentKind::pins`); every
 //! symbol has a lead ending exactly on each pin.
 
+use dunbrec_core::Chip;
 use dunbrec_core::{
     CommonPin, Component, ComponentKind, GateOp, Polarity, RelayForm, Rotation, SwitchForm,
     Waveform,
@@ -851,7 +852,7 @@ fn logic_led(p: &mut Vec<Prim>) -> Pos2 {
     pos2(0.0, 1.6)
 }
 
-/// The ATmega328P.
+/// A microcontroller of the ATmega328P family.
 fn microcontroller(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
     p.push(rect(-4.0, -10.0, 4.0, 10.0));
     // Pin-1 notch.
@@ -868,7 +869,14 @@ fn microcontroller(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
         p.push(text(tx, y, pin.name, 0.6));
     }
     p.push(text(0.0, -0.5, "ATmega", 0.6));
-    p.push(text(0.0, 0.5, "328P", 0.6));
+    let number = match kind {
+        ComponentKind::Mcu {
+            chip: Chip::Atmega168,
+            ..
+        } => "168",
+        _ => "328P",
+    };
+    p.push(text(0.0, 0.5, number, 0.6));
     pos2(0.0, -10.9)
 }
 

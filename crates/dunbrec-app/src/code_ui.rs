@@ -17,9 +17,10 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use dunbrec_core::{Chip, ComponentKind, SOURCE_PREFIX, Schematic};
 use dunbrec_core::{SourceFile, SourceLanguage};
 use dunbrec_mcu::arduino::{self, BuildError, BuildOutput, hash_of};
-use dunbrec_mcu::asm_text::{self, AsmError, Assembled, FLASH_WORDS};
+use dunbrec_mcu::asm_text::{self, AsmError, Assembled};
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui::{Align, Color32, FontId, Id, RichText, Stroke, Ui};
 
@@ -374,17 +375,37 @@ fn char_index(text: &str, line: usize, column: usize) -> usize {
     index.saturating_sub(1)
 }
 
+/// The chip source file `name` is built for: that of the chip running it,
+/// the one with the least memory if there are two kinds, so that whether it
+/// fits is checked; the ATmega328P while none runs it.
+pub(crate) fn chip_of(s: &Schematic, name: &str) -> Chip {
+    s.components
+        .iter()
+        .filter_map(|c| match &c.kind {
+            ComponentKind::Mcu { firmware, chip, .. } => {
+                let firmware = firmware.trim();
+                let firmware = firmware.strip_prefix(SOURCE_PREFIX).unwrap_or(firmware);
+                (firmware.trim() == name).then_some(*chip)
+            }
+            _ => None,
+        })
+        .min_by_key(|chip| chip.flash_bytes())
+        .unwrap_or_default()
+}
+
 // ---------------------------------------------------------------------------
 // The panel
 
 struct Built {
     hash: u64,
+    chip: Chip,
     result: Result<Assembled, Vec<AsmError>>,
 }
 
 /// A sketch build running on a worker thread.
 struct Building {
     name: String,
+    chip: Chip,
     text: String,
     rx: std::sync::mpsc::Receiver<Result<BuildOutput, BuildError>>,
 }
@@ -393,6 +414,7 @@ struct Building {
 struct CppBuild {
     /// Hash of the text that was built.
     hash: u64,
+    chip: Chip,
     /// The size of the image, or why there is none.
     result: Result<usize, BuildError>,
 }
@@ -447,25 +469,27 @@ impl CodeEditor {
         let b = self.building.take().expect("checked above");
         let result = finished.map(|out| {
             let bytes = out.image.len();
-            arduino::remember(&b.text, out.image);
+            arduino::remember(b.chip, &b.text, out.image);
             bytes
         });
         self.cpp.insert(
             b.name,
             CppBuild {
                 hash: hash_of(&b.text),
+                chip: b.chip,
                 result,
             },
         );
     }
 
     /// Compile sketch `name` on a worker thread.
-    fn start_build(&mut self, ctx: &egui::Context, name: &str, text: &str) {
+    fn start_build(&mut self, ctx: &egui::Context, name: &str, text: &str, chip: Chip) {
         let Some(cli) = arduino::find_cli() else {
             self.cpp.insert(
                 name.to_string(),
                 CppBuild {
                     hash: hash_of(text),
+                    chip,
                     result: Err(BuildError::NoToolchain(arduino::SETUP_HELP.into())),
                 },
             );
@@ -474,11 +498,12 @@ impl CodeEditor {
         let (tx, rx) = std::sync::mpsc::channel();
         let (sketch, source, ctx) = (name.to_string(), text.to_string(), ctx.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(arduino::build(&cli, &build_name(&sketch), &source));
+            let _ = tx.send(arduino::build(&cli, chip, &build_name(&sketch), &source));
             ctx.request_repaint();
         });
         self.building = Some(Building {
             name: name.to_string(),
+            chip,
             text: text.to_string(),
             rx,
         });
@@ -495,9 +520,9 @@ impl CodeEditor {
     }
 
     /// Why the last build of sketch `name` failed, if the text built was
-    /// `text`.
-    pub(crate) fn build_failure(&self, name: &str, text: &str) -> Option<String> {
-        let build = self.cpp.get(name).filter(|c| c.hash == hash_of(text))?;
+    /// `text`, for `chip`.
+    pub(crate) fn build_failure(&self, name: &str, text: &str, chip: Chip) -> Option<String> {
+        let build = self.last_build(name, text, chip)?;
         build.result.as_ref().err().map(|e| e.to_string())
     }
 
@@ -508,19 +533,35 @@ impl CodeEditor {
         }
     }
 
-    /// Compile sketch `name` now, unless a build is already running.
-    pub(crate) fn build_sketch(&mut self, ctx: &egui::Context, name: &str, text: &str) {
+    /// Compile sketch `name` for `chip` now, unless a build is already
+    /// running.
+    pub(crate) fn build_sketch(&mut self, ctx: &egui::Context, name: &str, text: &str, chip: Chip) {
         if self.building.is_none() {
-            self.start_build(ctx, name, text);
+            self.start_build(ctx, name, text, chip);
         }
     }
 
+    /// The last build of sketch `name`, if it was of `text` for `chip`.
+    fn last_build(&self, name: &str, text: &str, chip: Chip) -> Option<&CppBuild> {
+        let hash = hash_of(text);
+        self.cpp
+            .get(name)
+            .filter(|c| c.hash == hash && c.chip == chip)
+    }
+
     /// The assembly of `file`, reusing the last one if the text is unchanged.
-    fn build(&mut self, name: &str, file: &SourceFile) -> &Result<Assembled, Vec<AsmError>> {
+    fn build(
+        &mut self,
+        name: &str,
+        file: &SourceFile,
+        chip: Chip,
+    ) -> &Result<Assembled, Vec<AsmError>> {
         let hash = hash_of(&file.text);
-        if self.built.get(name).is_none_or(|b| b.hash != hash) {
-            let result = asm_text::assemble(&file.text);
-            self.built.insert(name.to_string(), Built { hash, result });
+        let old = |b: &Built| b.hash != hash || b.chip != chip;
+        if self.built.get(name).is_none_or(old) {
+            let result = asm_text::assemble_for(chip, &file.text);
+            let built = Built { hash, chip, result };
+            self.built.insert(name.to_string(), built);
         }
         &self.built[name].result
     }
@@ -539,18 +580,19 @@ impl CodeEditor {
             return;
         };
         let is_asm = file.language == SourceLanguage::Asm;
+        let chip = chip_of(doc.schematic(), name);
         let errors: Vec<AsmError> = if is_asm {
-            self.build(name, &file)
+            self.build(name, &file, chip)
                 .as_ref()
                 .err()
                 .cloned()
                 .unwrap_or_default()
         } else {
-            match self.cpp.get(name) {
+            match self.last_build(name, &file.text, chip) {
                 Some(CppBuild {
-                    hash,
                     result: Err(BuildError::Failed { diagnostics, .. }),
-                }) if *hash == hash_of(&file.text) => diagnostics
+                    ..
+                }) => diagnostics
                     .iter()
                     .filter(|d| d.error)
                     .map(|d| AsmError {
@@ -565,7 +607,7 @@ impl CodeEditor {
 
         egui::TopBottomPanel::top(Id::new(("code_header", name))).show_inside(ui, |ui| {
             ui.add_space(2.0);
-            self.header(ui, name, &file);
+            self.header(ui, name, &file, chip);
             location_note(ui, doc, name);
             ui.add_space(2.0);
         });
@@ -600,10 +642,9 @@ impl CodeEditor {
         // full, not just flagged.
         if !is_asm
             && let Some(CppBuild {
-                hash,
                 result: Err(e @ (BuildError::NoToolchain(_) | BuildError::Other(_))),
-            }) = self.cpp.get(name)
-            && *hash == hash_of(&file.text)
+                ..
+            }) = self.last_build(name, &file.text, chip)
         {
             let message = e.to_string();
             egui::TopBottomPanel::bottom(Id::new(("code_build_note", name))).show_inside(
@@ -620,10 +661,10 @@ impl CodeEditor {
     }
 
     /// What the file builds to: its size, or how many errors.
-    fn header(&mut self, ui: &mut Ui, name: &str, file: &SourceFile) {
+    fn header(&mut self, ui: &mut Ui, name: &str, file: &SourceFile, chip: Chip) {
         ui.horizontal_wrapped(|ui| {
             if file.language == SourceLanguage::Cpp {
-                self.build_controls(ui, name, &file.text);
+                self.build_controls(ui, name, &file.text, chip);
                 // A sketch has no gutter to click: say where to go instead.
                 ui.separator();
                 ui.label("Breakpoints: set them in the MCU debugger's listing (Instruments menu)");
@@ -636,7 +677,7 @@ impl CodeEditor {
                             "{} bytes, {} of {} words of flash",
                             a.image.len(),
                             a.image.len() / 2,
-                            FLASH_WORDS
+                            asm_text::flash_words(chip)
                         ))
                         .weak(),
                     );
@@ -657,7 +698,7 @@ impl CodeEditor {
     }
 
     /// The Build button and what it last did, for a C++ sketch.
-    fn build_controls(&mut self, ui: &mut Ui, name: &str, text: &str) {
+    fn build_controls(&mut self, ui: &mut Ui, name: &str, text: &str, chip: Chip) {
         let building = self.building.is_some();
         if ui
             .add_enabled(!building, egui::Button::new("Build"))
@@ -674,11 +715,11 @@ impl CodeEditor {
             ui.label(RichText::new("Building…").weak());
             return;
         }
-        if let Some(image) = arduino::cached_image(text) {
+        if let Some(image) = arduino::cached_image(chip, text) {
             ui.label(RichText::new(format!("Built: {} bytes", image.len())).weak());
             return;
         }
-        match self.cpp.get(name).filter(|c| c.hash == hash_of(text)) {
+        match self.last_build(name, text, chip) {
             Some(CppBuild {
                 result: Err(BuildError::Failed { diagnostics, .. }),
                 ..
@@ -1026,6 +1067,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_built_for_the_smallest_chip_that_runs_it() {
+        let mut s = Schematic::new();
+        let chip = |firmware: &str, chip| ComponentKind::Mcu {
+            firmware: firmware.into(),
+            clock: 16e6,
+            chip,
+        };
+        let at = |x| dunbrec_core::Point::new(x, 0);
+        assert_eq!(chip_of(&s, "a.asm"), Chip::Atmega328p);
+        s.add_component(chip("a.asm", Chip::Atmega328p), at(0));
+        assert_eq!(chip_of(&s, "a.asm"), Chip::Atmega328p);
+        s.add_component(chip("source:b", Chip::Atmega168), at(40));
+        assert_eq!(chip_of(&s, "b"), Chip::Atmega168);
+        s.add_component(chip("a.asm", Chip::Atmega168), at(80));
+        assert_eq!(chip_of(&s, "a.asm"), Chip::Atmega168);
+    }
+
+    #[test]
     fn a_sketch_comment_over_two_lines_is_all_one_colour() {
         let font = FontId::monospace(13.0);
         let palette = Palette::new(false, Color32::BLACK);
@@ -1178,7 +1237,12 @@ mod tests {
         };
         let ctx = egui::Context::default();
         let mut editor = CodeEditor::default();
-        editor.build_sketch(&ctx, "main.ino", STARTER_SKETCH);
+        editor.build_sketch(
+            &ctx,
+            "main.ino",
+            STARTER_SKETCH,
+            dunbrec_core::Chip::Atmega328p,
+        );
         assert!(editor.building.is_some());
         let started = std::time::Instant::now();
         while editor.building.is_some() {
@@ -1191,10 +1255,10 @@ mod tests {
         }
         let done = editor.cpp.get("main.ino").expect("a result");
         assert!(done.result.is_ok(), "{:?}", done.result);
-        assert!(arduino::cached_image(STARTER_SKETCH).is_some());
+        assert!(arduino::cached_image(dunbrec_core::Chip::Atmega328p, STARTER_SKETCH).is_some());
         // A sketch with a mistake keeps its diagnostics for the error list.
         let bad = "void setup() {}\nvoid loop() { oops(); }\n";
-        editor.build_sketch(&ctx, "main.ino", bad);
+        editor.build_sketch(&ctx, "main.ino", bad, dunbrec_core::Chip::Atmega328p);
         while editor.building.is_some() {
             std::thread::sleep(std::time::Duration::from_millis(50));
             editor.poll_build(&ctx);

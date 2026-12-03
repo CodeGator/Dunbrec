@@ -1,8 +1,14 @@
 # Adding the ATmega168 and the ATtiny85
 
-*Design document, written 2026-12-01 on the 0.10.0 branch. Nothing here is built. It follows the
+*Design document, written 2026-12-01 on the 0.10.0 branch. It follows the
 "Phase D: more chips" note in [`mcu-firmware-development.md`](mcu-firmware-development.md). Each
 phase below is meant to be picked up on its own, in order.*
+
+**Built (2026-12-03, 0.13.0): Phases 0 and 1.** `Chip` is in `dunbrec-core`, the emulator is
+`Avr`, and the ATmega168 figures were checked against avr-libc's `iom168p.h`. The user chose to
+go on to the ATtiny85 afterwards, in stages (Phases 2 to 4). Left from Phase 0 for Phase 2,
+since both chips so far have the same 20 pins: `PIN_COUNT`, the pin names and "analog channel is
+pin minus 14" are still fixed. The "today" section below describes the code before Phase 0.
 
 Register addresses, vector counts and peripheral details below come from memory of the datasheets,
 not from reading them again. **Check each one against the datasheet before coding it**, as

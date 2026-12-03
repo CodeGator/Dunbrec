@@ -470,7 +470,7 @@ main:   ldi r16, 0xAA
 ");
     assert_eq!(p.image[2..8], [0xFF; 6]);
     // The result loads and runs.
-    let mut chip = crate::Atmega328p::new(&p.image).unwrap();
+    let mut chip = crate::Avr::new(&p.image).unwrap();
     chip.step_instruction(u64::MAX);
     chip.step_instruction(u64::MAX);
     assert_eq!(chip.pc(), 5);

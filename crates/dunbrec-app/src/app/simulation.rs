@@ -290,8 +290,9 @@ impl DunbrecApp {
             return;
         }
         let circuit = self.active_mut();
+        let chip = crate::code_ui::chip_of(circuit.doc.schematic(), name);
         if let Some(file) = circuit.doc.schematic().sources.get(name) {
-            circuit.code.build_sketch(ctx, name, &file.text);
+            circuit.code.build_sketch(ctx, name, &file.text, chip);
         }
     }
 
@@ -308,7 +309,7 @@ impl DunbrecApp {
         // once they all have (see `continue_run`).
         let sketches = unbuilt_sketches(&netlist, &self.active().firmware_files());
         if !sketches.is_empty() {
-            for (name, _) in &sketches {
+            for (name, ..) in &sketches {
                 self.active_mut().code.forget_failure(name);
             }
             self.simulation = Simulation::Building {
@@ -360,7 +361,7 @@ impl DunbrecApp {
         };
         let files = self.active().firmware_files();
         let sketches = unbuilt_sketches(&self.active().netlist.1, &files);
-        let Some((name, text)) = sketches.first() else {
+        let Some((name, text, chip)) = sketches.first() else {
             self.start_sim_with(paused);
             ctx.request_repaint();
             return;
@@ -371,7 +372,7 @@ impl DunbrecApp {
         }
         let failed = sketches
             .iter()
-            .find_map(|(name, text)| Some((name, code.build_failure(name, text)?)));
+            .find_map(|(name, text, chip)| Some((name, code.build_failure(name, text, *chip)?)));
         match failed {
             Some((name, why)) => {
                 self.simulation =
@@ -389,7 +390,7 @@ impl DunbrecApp {
                     .with_detail(why),
                 );
             }
-            None => code.build_sketch(ctx, name, text),
+            None => code.build_sketch(ctx, name, text, *chip),
         }
         ctx.request_repaint();
     }
@@ -1129,9 +1130,7 @@ impl DunbrecApp {
         if let Some(file) = self.take_new_file(made)
             && sketch
         {
-            self.active_mut()
-                .code
-                .build_sketch(ctx, &file.name, &file.text);
+            self.build_new_sketch(ctx, &file);
         }
     }
 
@@ -1171,11 +1170,16 @@ impl DunbrecApp {
         if let Some(file) = self.take_new_file(Ok(file))
             && sketch
         {
-            self.active_mut()
-                .code
-                .build_sketch(ctx, &file.name, &file.text);
+            self.build_new_sketch(ctx, &file);
         }
         Ok(said)
+    }
+
+    /// Build a sketch just made, for the chip it was given to.
+    fn build_new_sketch(&mut self, ctx: &egui::Context, file: &NewFile) {
+        let circuit = self.active_mut();
+        let chip = crate::code_ui::chip_of(circuit.doc.schematic(), &file.name);
+        circuit.code.build_sketch(ctx, &file.name, &file.text, chip);
     }
 
     /// List a source file just made for the active circuit in the project, or

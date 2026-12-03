@@ -30,6 +30,7 @@ fn mcu(firmware: &str) -> K {
     K::Mcu {
         firmware: firmware.into(),
         clock: 16e6,
+        chip: Default::default(),
     }
 }
 
@@ -588,8 +589,9 @@ fn an_arduino_sketch_built_by_the_real_toolchain_blinks_the_led_in_the_circuit()
     let err = transient(circuit, TransientOptions::new(1e-3)).unwrap_err();
     assert!(err.to_string().contains("press Build"), "{err}");
     // Build it, and the same circuit runs the compiled program.
-    let built = dunbrec_mcu::arduino::build(&cli, "blink", sketch).expect("builds");
-    dunbrec_mcu::arduino::remember(sketch, built.image);
+    let built = dunbrec_mcu::arduino::build(&cli, dunbrec_core::Chip::Atmega328p, "blink", sketch)
+        .expect("builds");
+    dunbrec_mcu::arduino::remember(dunbrec_core::Chip::Atmega328p, sketch, built.image);
     let circuit = circuit_with_source(sketch, dunbrec_core::SourceLanguage::Cpp).unwrap();
     let res = transient(circuit, TransientOptions::new(1.1)).unwrap();
     let ups = rising(&res, "D13", 2.5);
@@ -597,6 +599,46 @@ fn an_arduino_sketch_built_by_the_real_toolchain_blinks_the_led_in_the_circuit()
     assert!(ups.len() >= 2, "{ups:?}");
     let period = ups[1] - ups[0];
     assert!((period - 0.5).abs() < 0.02, "period {period}");
+}
+
+#[test]
+fn a_sketch_built_for_the_atmega168_runs_on_it() {
+    use dunbrec_core::Chip;
+    let Some(cli) = dunbrec_mcu::arduino::find_cli() else {
+        eprintln!("arduino-cli not installed: skipped");
+        return;
+    };
+    // millis, Serial and analogWrite, from the other chip's board.
+    let sketch = "void setup() { Serial.begin(9600); analogWrite(6, 64); }\n\
+                  void loop() { delay(20); Serial.println(RAMEND); }\n";
+    let built = dunbrec_mcu::arduino::build(&cli, Chip::Atmega168, "small", sketch)
+        .unwrap_or_else(|e| panic!("the sketch should build:\n{e:?}"));
+    dunbrec_mcu::arduino::remember(Chip::Atmega168, sketch, built.image);
+    // Built for one chip is not built for the other.
+    assert!(dunbrec_mcu::arduino::cached_image(Chip::Atmega328p, sketch).is_none());
+    let mut netlist = with_mcu(NetlistBuilder::new(), "source:main").build();
+    for e in &mut netlist.elements {
+        if let K::Mcu { chip, .. } = &mut e.kind {
+            *chip = Chip::Atmega168;
+        }
+    }
+    netlist.sources.insert(
+        "main".into(),
+        dunbrec_core::SourceFile {
+            language: dunbrec_core::SourceLanguage::Cpp,
+            text: sketch.into(),
+        },
+    );
+    let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+    let res = transient(circuit, TransientOptions::new(0.1)).unwrap();
+    // 0x4FF, the end of its RAM.
+    assert!(
+        serial_text(&res).starts_with("1279\r\n1279"),
+        "{:?}",
+        serial_text(&res)
+    );
+    let ups = rising(&res, "D6", 2.5);
+    assert!(ups.len() > 50, "{}", ups.len());
 }
 
 // ---- Real Arduino sketches, compiled by the real toolchain ---------------
@@ -612,9 +654,9 @@ fn build_real_sketch(sketch: &str) -> bool {
         eprintln!("arduino-cli not installed: skipped");
         return false;
     };
-    let built = dunbrec_mcu::arduino::build(&cli, "main", sketch)
+    let built = dunbrec_mcu::arduino::build(&cli, dunbrec_core::Chip::Atmega328p, "main", sketch)
         .unwrap_or_else(|e| panic!("the sketch should build:\n{e:?}"));
-    dunbrec_mcu::arduino::remember(sketch, built.image);
+    dunbrec_mcu::arduino::remember(dunbrec_core::Chip::Atmega328p, sketch, built.image);
     true
 }
 
@@ -1034,7 +1076,13 @@ fn a_source_file_is_named_by_its_path() {
             text: BLINK_SOURCE.into(),
         },
     );
-    let image = crate::load_firmware("fw/main.asm", &NoFiles, &sources).unwrap();
+    let image = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "fw/main.asm",
+        &NoFiles,
+        &sources,
+    )
+    .unwrap();
     assert_eq!(image, expected);
 
     // Not open: read from disk, relative to the schematic's folder.
@@ -1042,25 +1090,49 @@ fn a_source_file_is_named_by_its_path() {
     std::fs::create_dir_all(dir.join("fw")).unwrap();
     std::fs::write(dir.join("fw").join("main.asm"), BLINK_SOURCE).unwrap();
     let none = std::collections::BTreeMap::new();
-    let image = crate::load_firmware(" fw/main.asm ", &Folder(dir.clone()), &none).unwrap();
+    let image = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        " fw/main.asm ",
+        &Folder(dir.clone()),
+        &none,
+    )
+    .unwrap();
     assert_eq!(image, expected);
 
     // The text open in the schematic wins over the file on disk.
     let mut edited = sources.clone();
     edited.get_mut("fw/main.asm").unwrap().text = "nop\nloop: rjmp loop\n".into();
-    let image = crate::load_firmware("fw/main.asm", &Folder(dir.clone()), &edited).unwrap();
+    let image = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "fw/main.asm",
+        &Folder(dir.clone()),
+        &edited,
+    )
+    .unwrap();
     assert_ne!(image, expected);
 
     // Errors name the file.
     std::fs::write(dir.join("bad.asm"), "bogus r1\n").unwrap();
-    let err = crate::load_firmware("bad.asm", &Folder(dir.clone()), &none).unwrap_err();
+    let err = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "bad.asm",
+        &Folder(dir.clone()),
+        &none,
+    )
+    .unwrap_err();
     assert!(
         matches!(&err, FirmwareError::Assembly { name, .. } if name == "bad.asm"),
         "{err}"
     );
     assert!(err.to_string().starts_with("bad.asm:1:1:"), "{err}");
     // A missing file is explained, and a hex path still works as before.
-    let err = crate::load_firmware("gone.asm", &Folder(dir.clone()), &none).unwrap_err();
+    let err = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "gone.asm",
+        &Folder(dir.clone()),
+        &none,
+    )
+    .unwrap_err();
     assert!(
         matches!(
             &err,
@@ -1071,7 +1143,13 @@ fn a_source_file_is_named_by_its_path() {
         ),
         "{err}"
     );
-    let err = crate::load_firmware("gone.hex", &Folder(dir.clone()), &none).unwrap_err();
+    let err = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "gone.hex",
+        &Folder(dir.clone()),
+        &none,
+    )
+    .unwrap_err();
     assert!(
         matches!(
             &err,
@@ -1110,7 +1188,14 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
         ("b.asm".to_string(), file(SourceLanguage::Asm, "nop")),
         ("kept".to_string(), file(SourceLanguage::Cpp, text)),
     ]);
-    let unbuilt = |reference: &str| crate::unbuilt_sketch(reference, &NoFiles, &sources);
+    let unbuilt = |reference: &str| {
+        crate::unbuilt_sketch(
+            dunbrec_core::Chip::Atmega328p,
+            reference,
+            &NoFiles,
+            &sources,
+        )
+    };
     assert_eq!(unbuilt(" a.ino "), Some(("a.ino".into(), text.into())));
     assert_eq!(unbuilt("source:kept"), Some(("kept".into(), text.into())));
     // Nothing to build: assembly, a built-in, a .hex file, a missing file.
@@ -1128,9 +1213,25 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
     let dir = std::env::temp_dir().join(format!("dunbrec-unbuilt-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("disk.ino"), text).unwrap();
-    assert!(crate::unbuilt_sketch("disk.ino", &Folder(dir.clone()), &sources).is_some());
-    dunbrec_mcu::arduino::remember(text, vec![0, 0]);
+    assert!(
+        crate::unbuilt_sketch(
+            dunbrec_core::Chip::Atmega328p,
+            "disk.ino",
+            &Folder(dir.clone()),
+            &sources
+        )
+        .is_some()
+    );
+    dunbrec_mcu::arduino::remember(dunbrec_core::Chip::Atmega328p, text, vec![0, 0]);
     assert_eq!(unbuilt("a.ino"), None, "built");
-    assert!(crate::unbuilt_sketch("disk.ino", &Folder(dir.clone()), &sources).is_none());
+    assert!(
+        crate::unbuilt_sketch(
+            dunbrec_core::Chip::Atmega328p,
+            "disk.ino",
+            &Folder(dir.clone()),
+            &sources
+        )
+        .is_none()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -310,12 +310,36 @@ mod tests {
     }
 
     #[test]
+    fn the_chip_is_saved_only_when_it_is_not_the_one_there_always_was() {
+        use dunbrec_core::Chip;
+        for which in Chip::ALL {
+            let mut s = sample();
+            let id = s.add_component(
+                ComponentKind::Mcu {
+                    firmware: "builtin:blink".into(),
+                    clock: 16e6,
+                    chip: which,
+                },
+                Point::new(40, 0),
+            );
+            let text = to_string(&s).unwrap();
+            assert_eq!(text.contains("chip"), which != Chip::Atmega328p, "{text}");
+            let loaded = from_str(&text).unwrap();
+            assert_eq!(
+                loaded.component(id).unwrap().kind,
+                s.component(id).unwrap().kind
+            );
+        }
+    }
+
+    #[test]
     fn an_old_embedded_source_named_like_a_file_stays_in_the_circuit() {
         use dunbrec_core::{SourceFile, SourceLanguage};
         let mut s = sample();
         let chip = |firmware: &str| ComponentKind::Mcu {
             firmware: firmware.into(),
             clock: 16e6,
+            chip: Default::default(),
         };
         let id = s.add_component(chip("source:../main.asm"), Point::new(40, 0));
         for (name, text) in [("../main.asm", "nop"), ("___/main_asm", "other")] {

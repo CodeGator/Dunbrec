@@ -520,6 +520,16 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
                 // No program until the user chooses a demo or a file.
                 firmware: String::new(),
                 clock: dunbrec_core::DEFAULT_MCU_CLOCK,
+                chip: dunbrec_core::Chip::Atmega328p,
+            },
+        },
+        PaletteEntry {
+            name: "ATmega168 (Arduino)",
+            group: "Microcontrollers",
+            make: || ComponentKind::Mcu {
+                firmware: String::new(),
+                clock: dunbrec_core::DEFAULT_MCU_CLOCK,
+                chip: dunbrec_core::Chip::Atmega168,
             },
         },
         PaletteEntry {

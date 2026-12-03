@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use dunbrec_core::{
-    Diagnostic, Element, Netlist, NodeId, Schematic, SourceLanguage, units::format_value,
+    Chip, Diagnostic, Element, Netlist, NodeId, Schematic, SourceLanguage, units::format_value,
 };
 use dunbrec_sim::{Sample, lamp_name};
 use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, ViewportCommand};
@@ -329,13 +329,14 @@ fn has_mcu(netlist: &Netlist) -> bool {
 
 /// The sketches the microcontrollers of `netlist` run that have to be built
 /// first: each one's name and text.
-fn unbuilt_sketches(netlist: &Netlist, files: &fence::Files) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = netlist
+fn unbuilt_sketches(netlist: &Netlist, files: &fence::Files) -> Vec<(String, String, Chip)> {
+    let mut out: Vec<(String, String, Chip)> = netlist
         .elements
         .iter()
         .filter_map(|e| match &e.kind {
-            dunbrec_core::ComponentKind::Mcu { firmware, .. } => {
-                dunbrec_sim::unbuilt_sketch(firmware, files, &netlist.sources)
+            dunbrec_core::ComponentKind::Mcu { firmware, chip, .. } => {
+                dunbrec_sim::unbuilt_sketch(*chip, firmware, files, &netlist.sources)
+                    .map(|(name, text)| (name, text, *chip))
             }
             _ => None,
         })

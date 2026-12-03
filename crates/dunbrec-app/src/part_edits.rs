@@ -42,7 +42,7 @@ use std::collections::{HashMap, HashSet};
 
 use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
-    CD4066_DEFAULT_R_ON, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
+    CD4066_DEFAULT_R_ON, Chip, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
     DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, LedColour, MICROPHONE_CURRENT, ModelKind,
     ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Point, Polarity, RelayForm, Rotation, Schematic,
     SwitchForm, Waveform, build_netlist,
@@ -290,6 +290,11 @@ const KINDS: &[(&str, &str, &str)] = &[
         "none",
         "none, or the name of a program file the circuit already has",
     ),
+    (
+        "atmega168",
+        "none",
+        "none, or the name of a program file the circuit already has",
+    ),
 ];
 
 /// What the value of a transformer is.
@@ -440,7 +445,8 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "7seg-cathode" | "7seg-anode" | "4digit-cathode" | "4digit-anode" => {
             digit_display(word, value)?
         }
-        "atmega328p" => microcontroller(value)?,
+        "atmega328p" => microcontroller(Chip::Atmega328p, value)?,
+        "atmega168" => microcontroller(Chip::Atmega168, value)?,
         other => {
             let words: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
             return Err(format!(
@@ -898,7 +904,7 @@ fn digit_display(word: &str, value: &str) -> Result<(K, String), String> {
 }
 
 /// A microcontroller and its program.
-fn microcontroller(value: &str) -> Result<(K, String), String> {
+fn microcontroller(chip: Chip, value: &str) -> Result<(K, String), String> {
     let firmware = if value.eq_ignore_ascii_case("none") {
         String::new()
     } else {
@@ -909,11 +915,12 @@ fn microcontroller(value: &str) -> Result<(K, String), String> {
     } else {
         value
     };
-    let summary = format!("ATmega328P microcontroller, {program}");
+    let summary = format!("{} microcontroller, {program}", chip.name());
     Ok((
         K::Mcu {
             firmware,
             clock: DEFAULT_MCU_CLOCK,
+            chip,
         },
         summary,
     ))
@@ -1282,6 +1289,7 @@ fn name_chips(before: &Netlist, parts: &mut [NewPart]) -> Result<(), String> {
     let chip_pins = K::Mcu {
         firmware: String::new(),
         clock: DEFAULT_MCU_CLOCK,
+        chip: Default::default(),
     }
     .pins();
     let existing = |net: &str| {
@@ -3746,6 +3754,7 @@ R1 resistor 47k AUDIO 0
             K::Mcu {
                 firmware: String::new(),
                 clock: DEFAULT_MCU_CLOCK,
+                chip: Default::default(),
             },
             Point::new(0, 0),
         );
@@ -3824,6 +3833,7 @@ R1 resistor 47k AUDIO 0
             K::Mcu {
                 firmware: String::new(),
                 clock: DEFAULT_MCU_CLOCK,
+                chip: Default::default(),
             },
             Point::new(0, 0),
         );
