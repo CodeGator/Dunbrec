@@ -514,15 +514,12 @@ impl DunbrecApp {
     }
 
     pub(super) fn shown_tools(&mut self) -> Shown {
-        let speed = self.bench.speed;
         Shown {
             instruments: self.instrument_switches().map(|on| *on),
-            speed,
         }
     }
 
     pub(super) fn show_tools(&mut self, shown: Shown) {
-        self.bench.speed = shown.speed;
         for (switch, on) in self
             .instrument_switches()
             .into_iter()

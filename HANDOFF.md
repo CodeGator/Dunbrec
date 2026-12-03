@@ -12,6 +12,8 @@ quotes; git has those.
   the user tested it (3 December). The assistant now draws matching chains from neighbouring
   pins in even rows; the user tried it and it works. Fit, zoom buttons, zoom keys and an
   overview map for the schematic are built; not yet tried by the user.
+  "Auto" speed is now real time for anything watched or worked by hand, and a chosen speed is
+  saved with the circuit; not yet tried by the user.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
@@ -33,7 +35,7 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 880 tests pass (4 ignored); clippy and fmt clean.
+- 885 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing

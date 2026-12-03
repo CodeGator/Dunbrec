@@ -318,7 +318,8 @@ impl DunbrecApp {
             return;
         }
         self.bench.clear_readings();
-        let speed = self.bench.run_speed(has_mcu(&netlist));
+        self.follow_saved_speed();
+        let speed = self.bench.run_speed(worked_by_eye(&netlist));
         let models = self.active().doc.schematic().models.clone();
         let files = self.active().firmware_files();
         self.serial.clear();
@@ -337,13 +338,35 @@ impl DunbrecApp {
         }
     }
 
+    /// Show the speed the active circuit holds, which opening another
+    /// circuit or undoing may have changed.
+    fn follow_saved_speed(&mut self) {
+        let saved = self.active().doc.schematic().speed;
+        self.bench.follow_speed(saved);
+    }
+
+    /// The speed box of the toolbar. What is chosen is a change to the
+    /// circuit, saved with it.
+    pub(super) fn speed_choice(&mut self, ui: &mut egui::Ui) {
+        self.follow_saved_speed();
+        let ours = self.circuit_in_front();
+        let changed = ui
+            .add_enabled_ui(ours, |ui| self.bench.speed_combo(ui))
+            .inner;
+        if changed {
+            let speed = self.bench.speed_to_save();
+            self.active_mut().doc.edit(|s| s.speed = speed);
+        }
+    }
+
     /// Tell a running simulation when the speed to run at changes: another
     /// choice, another time base, or an instrument opening or closing.
     pub(super) fn sync_speed(&mut self) {
+        self.follow_saved_speed();
         let Simulation::Running(run) = &mut self.simulation else {
             return;
         };
-        let speed = self.bench.run_speed(has_mcu(&run.sim.netlist));
+        let speed = self.bench.run_speed(worked_by_eye(&run.sim.netlist));
         if speed != run.speed {
             run.sim.send(Command::SetSpeed(speed));
             run.speed = speed;
@@ -586,7 +609,7 @@ impl DunbrecApp {
                 }
                 ui.separator();
                 ui.label("Speed");
-                self.bench.speed_combo(ui);
+                self.speed_choice(ui);
                 if let Some(run) = self.simulation.run() {
                     // Fixed-width slots: the text changes every frame, and
                     // a label that grows or shrinks would shove everything

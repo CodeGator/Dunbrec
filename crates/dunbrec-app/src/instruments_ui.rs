@@ -64,9 +64,9 @@ pub(crate) enum ProbeTarget {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Speed {
-    /// Real time for a microcontroller circuit being watched without a
-    /// time-based instrument, otherwise about four screen-widths of the
-    /// scope per second (see [`Bench::run_speed`]).
+    /// Real time for a circuit with something to watch or work by hand,
+    /// while no time-based instrument is open; otherwise about four
+    /// screen-widths of the scope per second (see [`Bench::run_speed`]).
     Auto,
     /// Simulated seconds per real second.
     Fixed(f64),
@@ -158,15 +158,29 @@ impl Bench {
         self.scope.window() / 250.0
     }
 
+    /// The choice a circuit was saved with.
+    pub(crate) fn follow_speed(&mut self, saved: Option<f64>) {
+        self.speed = saved.map_or(Speed::Auto, Speed::Fixed);
+    }
+
+    /// The choice to save with the circuit: none for "Auto".
+    pub(crate) fn speed_to_save(&self) -> Option<f64> {
+        match self.speed {
+            Speed::Auto => None,
+            Speed::Fixed(s) => Some(s),
+        }
+    }
+
     /// Simulated seconds per real second to run at.
     ///
-    /// On "Auto" a circuit with a microcontroller runs in real time, as the
-    /// board would, unless the oscilloscope or logic analyser is open: their
-    /// traces need it slow enough to follow.
-    pub(crate) fn run_speed(&self, has_mcu: bool) -> f64 {
+    /// On "Auto" a circuit with something `by_eye` (to watch or to work by
+    /// hand) runs in real time, as it would on the bench, unless the
+    /// oscilloscope or logic analyser is open: their traces need it slow
+    /// enough to follow.
+    pub(crate) fn run_speed(&self, by_eye: bool) -> f64 {
         let watching = self.show_scope || self.show_logic;
         match self.speed {
-            Speed::Auto if has_mcu && !watching => 1.0,
+            Speed::Auto if by_eye && !watching => 1.0,
             speed => speed.value(&self.scope),
         }
     }
@@ -525,30 +539,33 @@ impl Bench {
                                     .max_decimals(2),
                             );
                             ui.end_row();
-                            // Measurements on the displayed sweep.
-                            if let (true, Some(st)) =
-                                (c.enabled, sweep.as_ref().and_then(|w| w.stats(ch)))
-                            {
-                                ui.label("");
-                                let freq = sweep
-                                    .as_ref()
-                                    .and_then(|w| w.frequency(ch))
-                                    .map_or("—".into(), |f| format_value(f, "Hz"));
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Vpp {}   Avg {}   RMS {}   Freq {}",
-                                        format_value(st.peak_to_peak(), "V"),
-                                        format_value(st.mean, "V"),
-                                        format_value(st.rms, "V"),
-                                        freq
-                                    ))
-                                    .monospace()
-                                    .small(),
-                                );
-                                ui.end_row();
-                            }
                         }
                     });
+                ui.add_space(4.0);
+                // Below the controls, one line for each channel that is on,
+                // there whether or not there is anything to measure yet: the
+                // window must not change size as the readings come and go.
+                // The number picks from several lists at once.
+                #[allow(clippy::needless_range_loop)]
+                for ch in 0..CHANNELS {
+                    if !self.scope.channels[ch].enabled {
+                        continue;
+                    }
+                    let stats = sweep.as_ref().and_then(|w| w.stats(ch));
+                    let frequency = sweep.as_ref().and_then(|w| w.frequency(ch));
+                    ui.horizontal(|ui| {
+                        // Fixed-width, so the columns line up. (`small()`
+                        // would swap the font for a proportional one.)
+                        let font = FontId::monospace(12.0);
+                        let name = RichText::new(format!("CH{}", ch + 1)).font(font.clone());
+                        ui.label(name.color(CHANNEL_COLORS[ch]));
+                        let line = measurement_line(
+                            stats.map(|st| [st.peak_to_peak(), st.mean, st.rms]),
+                            frequency,
+                        );
+                        ui.label(RichText::new(line).font(font));
+                    });
+                }
             }
         }
         (timebase_changed, probe_clicked)
@@ -774,9 +791,9 @@ impl Bench {
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.speed, Speed::Auto, Speed::Auto.label())
                     .on_hover_text(
-                        "About four oscilloscope screens per second. A circuit with a \
-                         microcontroller runs in real time while the oscilloscope and logic \
-                         analyser are closed.",
+                        "Real time for a circuit with lights, displays, relays, switches or \
+                         a microcontroller, while the oscilloscope and logic analyser are \
+                         closed. Otherwise about four oscilloscope screens per second.",
                     );
                 for s in [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1.0] {
                     let sp = Speed::Fixed(s);
@@ -785,6 +802,15 @@ impl Bench {
             });
         self.speed != before
     }
+}
+
+/// The readings of one channel, in columns of a fixed width so that the line
+/// is as long whatever the numbers are.
+fn measurement_line(volts: Option<[f64; 3]>, frequency: Option<f64>) -> String {
+    let show = |v: Option<f64>, unit| v.map_or("—".into(), |v| format_value(v, unit));
+    let [pp, mean, rms] = [0, 1, 2].map(|i| show(volts.map(|v| v[i]), "V"));
+    let freq = show(frequency, "Hz");
+    format!("Vpp {pp:<9}  Avg {mean:<9}  RMS {rms:<9}  Freq {freq:<9}")
 }
 
 /// A trace with many more points than the screen has columns, reduced to the
@@ -1003,6 +1029,73 @@ mod tests {
         assert_eq!(height(&thin), height(&points));
         // A sparse one is left as it is.
         assert_eq!(thinned(points[..100].to_vec()), points[..100]);
+    }
+
+    #[test]
+    fn the_measurements_take_the_same_room_whatever_they_read() {
+        let long = |v, f| measurement_line(v, f).chars().count();
+        let none = long(None, None);
+        for v in [0.0, 5.0, -4.5, 0.012_34, -123.4e-6, 99.99, 1.5e3] {
+            for f in [0.5, 60.0, 999.9, 12.34e3, 100e6] {
+                assert_eq!(long(Some([v; 3]), Some(f)), none, "{v} {f}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_scope_window_keeps_its_size_whatever_it_reads() {
+        let s = crate::examples::voltage_divider();
+        let netlist = dunbrec_core::build_netlist(&s);
+        let map = NodeMap::new(&s, &netlist);
+        let ctx = egui::Context::default();
+        let mut bench = Bench {
+            show_scope: true,
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(1400.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut sizes = Vec::new();
+        for tdiv in one_two_five(1e-3, 1.0) {
+            bench.scope.clear();
+            bench.scope.time_per_div = tdiv;
+            let (dt, mut t) = (bench.max_step(), 0.0);
+            for _ in 0..60 {
+                // A square wave with a ramp on it, so every reading varies.
+                let end = t + bench.scope.window() / 15.0;
+                while t < end {
+                    let v = if (t * 0.7) % 1.0 < 0.5 {
+                        6.0
+                    } else {
+                        3.0 + (t * 3.0) % 1.0
+                    };
+                    bench.scope.push(t, [v, -v / 1000.0, f64::NAN, f64::NAN]);
+                    t += dt;
+                }
+                bench.scope.update();
+                let _ = ctx.run(input.clone(), |ctx| {
+                    bench.scope_window(ctx, &s, &netlist, &map, false);
+                });
+                let id = egui::Id::new(crate::float::OSCILLOSCOPE);
+                sizes.extend(ctx.memory(|m| m.area_rect(id)).map(|r| r.size().round()));
+            }
+        }
+        // The first frames are egui finding the size.
+        let settled = &sizes[10..];
+        assert!(
+            settled.iter().all(|&size| size == settled[0]),
+            "{:?}",
+            settled.iter().fold(Vec::new(), |mut seen, size| {
+                if !seen.contains(size) {
+                    seen.push(*size);
+                }
+                seen
+            })
+        );
     }
 
     #[test]

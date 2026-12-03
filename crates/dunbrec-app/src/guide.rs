@@ -198,9 +198,12 @@ const GUIDE: &[Section] = &[
             "Press Run or the space bar. While the circuit is running, the toolbar has Pause, \
              Stop and Restart. You can operate switches, adjust potentiometers and change \
              values as it runs. Changing the wiring restarts the simulation.",
-            "Speed sets how much simulated time passes in each real second. Auto chooses a \
-             speed to suit the oscilloscope. If the circuit is too demanding to run at the \
-             chosen speed, the toolbar shows what fraction of that speed is being reached.",
+            "Speed sets how much simulated time passes in each real second. Auto runs in real \
+             time if the circuit has lights, displays, relays, switches or a microcontroller \
+             and the oscilloscope and logic analyser are closed. Otherwise it chooses a speed \
+             to suit the oscilloscope. A speed other than Auto is saved with the circuit. If \
+             the circuit is too demanding to run at the chosen speed, the toolbar shows what \
+             fraction of that speed is being reached.",
             "You can show DC voltages on the schematic while the circuit is stopped, using the \
              option in the Simulate menu. The Values panel lists voltages and currents. A large \
              circuit may take a moment to work out: you can carry on, and the Values panel says \

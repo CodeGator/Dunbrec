@@ -1741,6 +1741,10 @@ pub struct Schematic {
     /// load with none.
     #[serde(default)]
     pub sources: BTreeMap<String, SourceFile>,
+    /// The simulation speed chosen for this circuit, in simulated seconds
+    /// per real second; none leaves it to the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
     /// Next id to hand out; shared by components, wires and labels.
     #[serde(default)]
     next_id: u32,
@@ -1761,6 +1765,12 @@ impl Schematic {
     ///
     /// The first reason found that it cannot be trusted.
     pub fn check(&self) -> Result<(), &'static str> {
+        if self
+            .speed
+            .is_some_and(|s| !(s.is_finite() && s > 0.0 && s <= 1e3))
+        {
+            return Err("the simulation speed is out of range");
+        }
         let mut seen = HashSet::new();
         let ids = self
             .components

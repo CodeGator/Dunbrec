@@ -1415,6 +1415,32 @@ fn bottom_bar(app: &mut DunbrecApp, width: f32) -> Vec<(String, f64, f64)> {
 }
 
 #[test]
+fn a_chosen_speed_is_kept_with_its_circuit() {
+    use crate::instruments_ui::Speed;
+    let mut f = fixture("speed");
+    let (blink, divider) = (f.blink.clone(), f.root.join("Divider.dbr"));
+    f.open(&blink);
+    assert!(!f.rig.app.active().doc.is_dirty());
+    f.rig.click("Auto");
+    f.rig.click("Real time (1 s/s)");
+    f.rig.settle();
+    assert_eq!(f.rig.app.active().doc.schematic().speed, Some(1.0));
+    assert!(f.rig.app.active().doc.is_dirty(), "it is a change to save");
+
+    // Another circuit has its own.
+    f.open(&divider);
+    f.rig.settle();
+    assert_eq!(f.rig.app.bench.speed, Speed::Auto);
+    f.open(&blink);
+    f.rig.settle();
+    assert_eq!(f.rig.app.bench.speed, Speed::Fixed(1.0));
+    // And it can be undone like any change.
+    f.rig.app.active_mut().doc.undo();
+    f.rig.settle();
+    assert_eq!(f.rig.app.bench.speed, Speed::Auto);
+}
+
+#[test]
 fn the_bottom_bar_says_only_what_helps() {
     let mut f = fixture("status");
     assert!(bottom_bar(&mut f.rig.app, 1000.0).is_empty(), "no circuit");

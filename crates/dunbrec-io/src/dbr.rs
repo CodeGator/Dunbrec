@@ -310,6 +310,20 @@ mod tests {
     }
 
     #[test]
+    fn the_speed_is_saved_only_when_one_was_chosen() {
+        let mut s = sample();
+        let text = to_string(&s).unwrap();
+        assert!(!text.contains("speed:"), "{text}");
+        assert_eq!(from_str(&text).unwrap().speed, None);
+        s.speed = Some(0.01);
+        let text = to_string(&s).unwrap();
+        assert_eq!(from_str(&text).unwrap().speed, Some(0.01));
+        // Nonsense is refused, not run at.
+        let bad = text.replace("0.01", "-1.0");
+        assert!(bad != text && from_str(&bad).is_err(), "{bad}");
+    }
+
+    #[test]
     fn the_chip_is_saved_only_when_it_is_not_the_one_there_always_was() {
         use dunbrec_core::Chip;
         for which in Chip::ALL {

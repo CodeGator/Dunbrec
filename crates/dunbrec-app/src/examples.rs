@@ -1585,6 +1585,24 @@ mod tests {
     }
 
     #[test]
+    fn examples_to_watch_or_work_run_in_real_time_on_auto() {
+        for (name, by_eye) in [
+            ("555 LED blinker", true),
+            ("555 one-shot", true),
+            ("Binary counter", true),
+            ("Logic gates", true),
+            ("Relay driver", true),
+            ("Arduino blink", true),
+            ("Common-emitter amplifier", false),
+            ("Transformer power supply", false),
+        ] {
+            let ex = examples().iter().find(|e| e.name == name).unwrap();
+            let netlist = build_netlist(&(ex.build)());
+            assert_eq!(crate::app::worked_by_eye(&netlist), by_eye, "{name}");
+        }
+    }
+
+    #[test]
     fn arduino_examples_run() {
         use dunbrec_sim::{TransientOptions, transient};
         let run = |s: &Schematic, t: f64| {

@@ -22,7 +22,7 @@ use crate::examples::{Category, examples};
 use crate::examples_ui::ExamplesWindow;
 use crate::fence;
 use crate::guide::Guide;
-use crate::instruments_ui::{Bench, MeterSignal, Signals, Speed};
+use crate::instruments_ui::{Bench, MeterSignal, Signals};
 use crate::leds::Lights;
 use crate::library::{PaletteEntry, palette_groups};
 use crate::live::{Command, Event, LiveSim};
@@ -184,12 +184,11 @@ struct AssignAsk {
     chosen: usize,
 }
 
-/// Which instrument windows are on screen, and the speed chosen: these stay
-/// as they are when the user moves to another circuit.
+/// Which instrument windows are on screen: these stay as they are when the
+/// user moves to another circuit. (The speed goes with each circuit.)
 #[derive(Clone, Copy)]
 struct Shown {
     instruments: [bool; 9],
-    speed: Speed,
 }
 
 pub(crate) struct DunbrecApp {
@@ -319,12 +318,26 @@ fn enlarge(style: &mut egui::Style, by: f32) {
     spacing.menu_width *= by;
 }
 
-/// Whether the circuit has a microcontroller, which sets the "Auto" speed.
-fn has_mcu(netlist: &Netlist) -> bool {
-    netlist
-        .elements
-        .iter()
-        .any(|e| matches!(e.kind, dunbrec_core::ComponentKind::Mcu { .. }))
+/// Whether the circuit has something a person watches or works by hand,
+/// which sets the "Auto" speed: at any speed but real time, a light that
+/// should blink looks stuck.
+pub(crate) fn worked_by_eye(netlist: &Netlist) -> bool {
+    use dunbrec_core::ComponentKind as K;
+    netlist.elements.iter().any(|e| {
+        matches!(
+            e.kind,
+            K::Mcu { .. }
+                | K::Led { .. }
+                | K::LogicLed
+                | K::LedBar { .. }
+                | K::SevenSegment { .. }
+                | K::FourDigit { .. }
+                | K::Relay { .. }
+                | K::Switch { .. }
+                | K::MultiSwitch { .. }
+                | K::LogicSwitch { .. }
+        )
+    })
 }
 
 /// The sketches the microcontrollers of `netlist` run that have to be built
