@@ -2861,3 +2861,25 @@ fn f1_opens_the_user_guide_with_or_without_a_project() {
     assert!(f.rig.app.guide.open);
     assert!(shows_part(&f, "Getting started"), "{:?}", f.rig.seen);
 }
+
+#[test]
+fn a_circuit_given_at_start_opens_in_the_project_that_lists_it() {
+    let mut f = fixture("listed");
+    f.rig.app.close_project();
+    // One no project lists waits on the Projects screen.
+    let stray = f.root.join("Stray.dbr");
+    dunbrec_io::dbr::save(&(examples()[0].build)(), &stray).unwrap();
+    f.rig.app.waiting_circuit = Some(stray.clone());
+    f.rig.app.open_waiting_in_its_project();
+    f.rig.settle();
+    assert!(f.rig.app.project.is_none() && !f.rig.app.circuit_open);
+    assert_eq!(f.rig.app.waiting_circuit, Some(stray));
+    // A listed one opens its project, and itself in it.
+    f.rig.app.waiting_circuit = Some(f.blink.clone());
+    f.rig.app.open_waiting_in_its_project();
+    f.rig.settle();
+    assert_eq!(f.rig.app.project.as_ref().unwrap().name(), "P");
+    assert!(f.rig.app.waiting_circuit.is_none() && f.rig.app.circuit_open);
+    assert_eq!(f.rig.app.active().doc.path(), Some(f.blink.as_path()));
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+}

@@ -26,7 +26,11 @@ quotes; git has those.
   this file and commit messages). The user asked for the fixes to be made for them: most are
   done and released in 0.9.0 to 0.11.0; a few reorganisations are only partly done, by the user's
   choice. The report records the state of each item.
-- 816 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
+- In 0.12.0 a circuit file given at start now opens in the project that lists it, if that is
+  in its folder or above (`project::listing`). Not yet tried by the user.
+- With 0.11.0 installed, Windows has both file types registered to Dunbrec, and double-clicking
+  a circuit file starts it (user, 3 December). Not tried: installing afresh and uninstalling.
+- 818 tests pass (4 ignored); clippy and fmt clean. Rust 1.99 (edition 2024, MSRV 1.90),
   Windows 11.
 
 ## Building and releasing
@@ -162,7 +166,8 @@ cargo fmt --all
    expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
    Dunbrec has, and KiCad transformers with a split primary or two secondaries.
 7. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
-   only files its circuit already has; the installer's project-file association is untried.
+   only files its circuit already has; double-clicking a project file in Windows is untried.
+   A circuit waiting on the Projects screen is not opened by opening a project there.
 8. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
    same-named open files may share a cursor and undo (untested).
 9. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;

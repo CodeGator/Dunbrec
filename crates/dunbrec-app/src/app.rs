@@ -245,8 +245,8 @@ pub(crate) struct DunbrecApp {
     /// A circuit is open (opened, made, or imported). With none open the
     /// schematic is not shown and nothing that acts on a circuit can be done.
     circuit_open: bool,
-    /// A circuit file the program was started with that is in no project;
-    /// the Projects screen offers to make one for it.
+    /// A circuit file the program was started with for which no project was
+    /// found; the Projects screen offers to make one for it.
     waiting_circuit: Option<PathBuf>,
     assistant: crate::assistant::Assistant,
 
@@ -381,8 +381,9 @@ impl DunbrecApp {
         cc.egui_ctx.set_fonts(crate::fonts::definitions());
         cc.egui_ctx.set_theme(settings.theme.preference());
         cc.egui_ctx.set_zoom_factor(settings.text_size.factor());
-        // A circuit file given at start with no project to put it in waits on
-        // the Projects screen; nothing of it is opened until it has a project.
+        // A circuit file given at start waits until it has a project: the one
+        // that lists it, if one is found, or else one the Projects screen
+        // offers to make. Nothing of it is opened before then.
         let mut waiting_circuit = None;
         let initial = match initial {
             Some((_, Some(path))) if initial_project.is_none() => {
@@ -468,6 +469,7 @@ impl DunbrecApp {
         if let Some(file) = initial_project {
             app.open_project(&file);
         }
+        app.open_waiting_in_its_project();
         // A circuit given at start does not come through `add_circuit`.
         if app.circuit_open {
             app.active_mut().give_builtins_files(|_| false);
