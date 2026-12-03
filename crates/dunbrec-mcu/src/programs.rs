@@ -3,6 +3,7 @@
 //! ATmega328P, using the same pins an Arduino sketch would.
 
 use crate::asm::{Asm, io, mem};
+use dunbrec_core::Chip;
 
 /// (name, description) of every built-in program.
 pub const BUILTIN: &[(&str, &str)] = &[
@@ -17,26 +18,32 @@ pub const BUILTIN: &[(&str, &str)] = &[
     ),
 ];
 
-/// The flash image of a built-in program.
+/// The flash image of a built-in program for the ATmega328P.
+pub fn builtin(name: &str) -> Option<Vec<u8>> {
+    builtin_for(Chip::Atmega328p, name)
+}
+
+/// The flash image of a built-in program for `chip`.
 ///
 /// # Panics
 ///
 /// If a built-in program does not assemble, which the tests rule out.
-pub fn builtin(name: &str) -> Option<Vec<u8>> {
+pub fn builtin_for(chip: Chip, name: &str) -> Option<Vec<u8>> {
+    let top = chip.ramend();
     let asm = match name {
-        "blink" => blink(),
-        "fade" => fade(),
-        "pot-pwm-serial" => pot_pwm_serial(),
+        "blink" => blink(top),
+        "fade" => fade(top),
+        "pot-pwm-serial" => pot_pwm_serial(top),
         _ => return None,
     };
     Some(asm.finish().expect("built-in programs assemble"))
 }
 
-fn blink() -> Asm {
+fn blink(top: u16) -> Asm {
     let mut a = Asm::new();
     a.vectors(&[(0, "reset"), (11, "t1_compa")], "unused");
     a.label("unused").reti();
-    a.label("reset").init_stack();
+    a.label("reset").init_stack_at(top);
     a.sbi(io::DDRB, 5);
     // Timer 1, CTC with TOP = OCR1A = 31249, clk/256: 0.5 s per match.
     a.ldi(16, 0x7A).sts(mem::OCR1AH, 16);
@@ -50,11 +57,11 @@ fn blink() -> Asm {
     a
 }
 
-fn fade() -> Asm {
+fn fade(top: u16) -> Asm {
     let mut a = Asm::new();
     a.vectors(&[(0, "reset"), (16, "t0_ovf")], "unused");
     a.label("unused").reti();
-    a.label("reset").init_stack();
+    a.label("reset").init_stack_at(top);
     a.sbi(io::DDRD, 6);
     // Timer 0 fast PWM, non-inverting on OC0A (D6), clk/64: 976.6 Hz.
     a.ldi(16, 0x83).out(io::TCCR0A, 16);
@@ -76,11 +83,11 @@ fn fade() -> Asm {
     a
 }
 
-fn pot_pwm_serial() -> Asm {
+fn pot_pwm_serial(top: u16) -> Asm {
     let mut a = Asm::new();
     a.vectors(&[(0, "reset")], "unused");
     a.label("unused").reti();
-    a.label("reset").init_stack();
+    a.label("reset").init_stack_at(top);
     a.sbi(io::DDRD, 6);
     a.ldi(16, 0x83).out(io::TCCR0A, 16);
     a.ldi(16, 0x03).out(io::TCCR0B, 16);

@@ -3,14 +3,14 @@
 //! the datasheet.
 
 use crate::asm::{Asm, io, mem};
-use crate::{Atmega328p, PinDrive, Stop};
+use crate::{Avr, PinDrive, Stop};
 
-fn chip(a: &Asm) -> Atmega328p {
-    Atmega328p::new(&a.finish().unwrap()).unwrap()
+fn chip(a: &Asm) -> Avr {
+    Avr::new(&a.finish().unwrap()).unwrap()
 }
 
 /// Run a program that ends in `rjmp end` for a while.
-fn run(a: &mut Asm, cycles: u64) -> Atmega328p {
+fn run(a: &mut Asm, cycles: u64) -> Avr {
     a.label("end").rjmp("end");
     let mut c = chip(a);
     while c.run(cycles) != Stop::Reached {}
@@ -19,7 +19,7 @@ fn run(a: &mut Asm, cycles: u64) -> Atmega328p {
 }
 
 /// Drive changes of `pin` up to `until`: (cycle, new drive).
-fn edges(c: &mut Atmega328p, pin: usize, until: u64) -> Vec<(u64, PinDrive)> {
+fn edges(c: &mut Avr, pin: usize, until: u64) -> Vec<(u64, PinDrive)> {
     let mut out = Vec::new();
     let mut last = c.pin_drives()[pin];
     loop {
@@ -173,7 +173,7 @@ fn memory_stack_and_calls() {
         .position(|p| u16::from_le_bytes([p[0], p[1]]) & 0xFE0E == 0x940E)
         .unwrap()
         + 2;
-    let mut c = Atmega328p::new(&image).unwrap();
+    let mut c = Avr::new(&image).unwrap();
     while c.run(500) != Stop::Reached {}
     assert_eq!(c.peek(0x100), 0x11);
     assert_eq!(c.peek(0x101), 0x22);
@@ -356,6 +356,38 @@ fn external_and_pin_change_interrupts() {
 }
 
 #[test]
+fn timer1_captures_the_chosen_edge_of_d8() {
+    // Normal mode at the CPU clock, capturing rising edges (ICES1): the
+    // handler counts them and keeps the captured value.
+    let mut a = Asm::new();
+    a.vectors(&[(0, "reset"), (10, "capt")], "reset");
+    a.label("reset").init_stack();
+    a.clr(20);
+    a.ldi(16, 0x41).sts(mem::TCCR1B, 16);
+    a.ldi(16, 0x20).sts(mem::TIMSK1, 16);
+    a.sei();
+    a.label("loop").rjmp("loop");
+    a.label("capt").inc(20);
+    a.lds(21, mem::ICR1L).lds(22, mem::ICR1H).reti();
+    let mut c = chip(&a);
+    let captured = |c: &Avr| u64::from(c.reg(21)) | u64::from(c.reg(22)) << 8;
+    c.run(1000);
+    c.set_input(8, true);
+    let first_at = c.cycle();
+    c.run(3000);
+    let first = captured(&c);
+    c.set_input(8, false); // the other edge: nothing
+    c.run(5000);
+    assert_eq!((c.reg(20), captured(&c)), (1, first));
+    c.set_input(8, true);
+    let second_at = c.cycle();
+    c.run(7000);
+    assert_eq!(c.reg(20), 2);
+    // The timer started a few cycles after reset: the difference is exact.
+    assert_eq!(captured(&c) - first, second_at - first_at);
+}
+
+#[test]
 fn adc_conversion() {
     // AVCC reference, right-adjusted, channel 1, clk/128.
     let mut a = Asm::new();
@@ -430,12 +462,12 @@ fn faults_are_reported() {
             .unwrap()
             .contains("unsupported instruction 0x9204")
     );
-    assert!(Atmega328p::new(&vec![0; 40_000]).is_err());
+    assert!(Avr::new(&vec![0; 40_000]).is_err());
 }
 
 #[test]
 fn builtin_blink_and_fade() {
-    let mut c = Atmega328p::new(&crate::programs::builtin("blink").unwrap()).unwrap();
+    let mut c = Avr::new(&crate::programs::builtin("blink").unwrap()).unwrap();
     let e = edges(&mut c, 13, 34_000_000);
     let changes: Vec<u64> = e.iter().map(|e| e.0).skip(1).collect();
     assert_eq!(changes.len(), 4, "{e:?}");
@@ -444,7 +476,7 @@ fn builtin_blink_and_fade() {
         assert!(t.abs_diff(expect) < 100, "toggle {k} at {t}");
     }
 
-    let mut c = Atmega328p::new(&crate::programs::builtin("fade").unwrap()).unwrap();
+    let mut c = Avr::new(&crate::programs::builtin("fade").unwrap()).unwrap();
     while c.run(1_600_000) != Stop::Reached {} // 0.1 s: 24 overflow groups → duty ~24
     let duty = c.peek(0x47);
     assert!((20..=28).contains(&duty), "{duty}");
@@ -452,7 +484,7 @@ fn builtin_blink_and_fade() {
 
 #[test]
 fn builtin_pot_pwm_serial() {
-    let mut c = Atmega328p::new(&crate::programs::builtin("pot-pwm-serial").unwrap()).unwrap();
+    let mut c = Avr::new(&crate::programs::builtin("pot-pwm-serial").unwrap()).unwrap();
     let end = 16_000_000 / 4;
     loop {
         match c.run(end) {
@@ -468,6 +500,65 @@ fn builtin_pot_pwm_serial() {
     );
     // PWM follows the top 8 bits of the reading.
     assert_eq!(c.peek(0x47), 128);
+}
+
+#[test]
+fn the_atmega168_has_half_the_memory() {
+    use dunbrec_core::Chip;
+    let small = Chip::Atmega168;
+    assert_eq!(small.ramend(), 0x04FF);
+    assert_eq!(Chip::Atmega328p.ramend(), 0x08FF);
+    // 20 KB goes into an ATmega328P and not into an ATmega168.
+    assert!(Avr::new(&vec![0; 20_000]).is_ok());
+    let err = Avr::with_chip(small, &vec![0; 20_000]).unwrap_err();
+    assert!(err.to_string().contains("ATmega168's 16 KB"), "{err}");
+
+    // The assembler's names follow the chip, and so does what fits.
+    let source = "ldi r16, low(RAMEND)\nsts 0x100, r16\n\
+                  ldi r16, high(RAMEND)\nsts 0x101, r16\n\
+                  ldi r16, 0x5A\nsts RAMEND, r16\nsts RAMEND + 1, r16\n\
+                  push r16\nl: rjmp l\n";
+    for which in Chip::ALL {
+        let built = crate::asm_text::assemble_for(which, source).unwrap();
+        let mut c = Avr::with_chip(which, &built.image).unwrap();
+        c.run(100);
+        assert!(c.fault().is_none(), "{:?}", c.fault());
+        let top = u16::from(c.peek(0x100)) | u16::from(c.peek(0x101)) << 8;
+        assert_eq!(top, which.ramend(), "{}", which.name());
+        // The last byte holds what was pushed there; there is none above it.
+        assert_eq!(c.peek(usize::from(top)), 0x5A);
+        assert_eq!(c.peek(usize::from(top) + 1), 0);
+    }
+    let long = "nop\n.org 0x2000\nnop\n";
+    assert!(crate::asm_text::assemble_for(Chip::Atmega328p, long).is_ok());
+    assert!(crate::asm_text::assemble_for(small, long).is_err());
+}
+
+#[test]
+fn the_built_in_programs_run_on_the_atmega168() {
+    use crate::programs::builtin_for;
+    use dunbrec_core::Chip;
+    let load = |name| {
+        let image = builtin_for(Chip::Atmega168, name).unwrap();
+        Avr::with_chip(Chip::Atmega168, &image).unwrap()
+    };
+    // Timer 1's interrupt, timer 0's PWM, and the ADC with serial.
+    let mut c = load("blink");
+    assert_eq!(edges(&mut c, 13, 34_000_000).len(), 5);
+    let mut c = load("fade");
+    while c.run(1_600_000) != Stop::Reached {}
+    assert!((20..=28).contains(&c.peek(0x47)), "{}", c.peek(0x47));
+    let mut c = load("pot-pwm-serial");
+    loop {
+        match c.run(16_000_000 / 4) {
+            Stop::AdcSample(0) => c.set_analog(0, 2.5),
+            Stop::Reached => break,
+            _ => {}
+        }
+    }
+    let text: String = c.take_serial().iter().map(|b| b.1 as char).collect();
+    assert!(text.contains("A0 = 0512"), "{text:?}");
+    assert!(c.fault().is_none(), "{:?}", c.fault());
 }
 
 /// Emulation speed in release builds (run with `--release --ignored`).
@@ -594,7 +685,7 @@ fn stepping_runs_exactly_one_instruction() {
     let mut a = Asm::new();
     a.ldi(16, 7).ldi(17, 9).add(16, 17).label("end").rjmp("end");
     let mut c = chip(&a);
-    let step = |c: &mut Atmega328p| c.step_instruction(u64::MAX);
+    let step = |c: &mut Avr| c.step_instruction(u64::MAX);
 
     assert_eq!(step(&mut c), Stop::Stepped);
     assert_eq!((c.pc(), c.reg(16), c.cycle()), (1, 7, 1));

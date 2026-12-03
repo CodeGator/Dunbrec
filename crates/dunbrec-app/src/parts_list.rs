@@ -96,6 +96,10 @@ fn item(kind: &K) -> Option<Item> {
                 ohms(*coil_resistance)
             ),
         ),
+        K::OptoCoupler { ratio } => (
+            kind_name(kind),
+            format!("{}% transfer ratio", (ratio * 100.0).round()),
+        ),
         K::Transformer {
             ratio,
             primary_inductance,
@@ -117,7 +121,7 @@ fn item(kind: &K) -> Option<Item> {
         | K::Inverter { .. }
         | K::LogicLed
         | K::LogicSwitch { .. } => (kind_name(kind), String::new()),
-        K::Mcu { .. } => ("Microcontroller", "ATmega328P".to_string()),
+        K::Mcu { chip, .. } => ("Microcontroller", chip.name().to_string()),
         K::Cd4066 { .. } => ("Quad analog switch", value_text(kind)),
         K::Led { .. }
         | K::LedBar { .. }

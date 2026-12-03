@@ -91,6 +91,11 @@ const GUIDE: &[Section] = &[
             "When you create a circuit or program file, Dunbrec asks you to save it in the \
              project. Choose Save, or Not now to decide later. Press Ctrl+S to save. Files are \
              also saved before a build or a run.",
+            "While there is unsaved work, Dunbrec keeps a copy of it, a few seconds behind, in \
+             its own data folder. If the computer or Dunbrec stops before you save, opening the \
+             project again asks what to do. Restore opens the work with its changes still \
+             unsaved, so no file changes until you save. Discard deletes the copy. Not now asks \
+             again next time.",
             "Program files must be inside the project folder. A program file that no chip is \
              using is shown in grey at the bottom of the list. You can still edit it.",
         ],
@@ -121,6 +126,21 @@ const GUIDE: &[Section] = &[
         pictures: &[],
     },
     Section {
+        title: "Getting around a circuit",
+        text: &[
+            "• Zoom: Hold Ctrl and turn the mouse wheel, or pinch on a touchpad. You can also \
+             press + and -, use the buttons at the bottom right, or use the View menu.",
+            "• Whole circuit: Press F, or Fit at the bottom right, to see all of it however big \
+             it is. Press 0, or Actual size, to go back to 100 %.",
+            "• Move: The wheel scrolls up and down, and with Shift left and right. Drag with the \
+             middle button, or use the scroll bars.",
+            "• Overview map: While part of the circuit is out of view, a small map in the corner \
+             shows all of it, with a frame round what you see. Click or drag on the map to go \
+             there. View > Overview map turns it off.",
+        ],
+        pictures: &[],
+    },
+    Section {
         title: "Parts",
         text: &[
             "The palette arranges parts in the groups below. Select a part on the schematic to \
@@ -133,8 +153,8 @@ const GUIDE: &[Section] = &[
              switch. Double-click a switch to change it, even while the circuit is running. A \
              push button stays pressed while you hold the mouse button on it.",
             "• Diodes: General-purpose and zener diodes, and some specific part numbers.",
-            "• Transistors: General-purpose bipolar transistors and MOSFETs, plus the 2N3904 \
-             and 2N3906.",
+            "• Transistors: General-purpose bipolar transistors and MOSFETs, the 2N3904 and \
+             2N3906, and an opto-coupler (see below).",
             "• LEDs and displays: Single LEDs, a 10-segment bar, and 7-segment and 4-digit \
              displays. Always put a resistor in series with an LED.",
             "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
@@ -151,8 +171,24 @@ const GUIDE: &[Section] = &[
              source.",
             "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
              switches and logic LEDs.",
-            "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano.",
+            "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano, and the \
+             ATmega168 of older boards.",
             "• Controlled sources: The four ideal types (VCVS, VCCS, CCVS and CCCS).",
+            "## Opto-couplers",
+            "An opto-coupler is an LED and a light-sensitive transistor in one package, like a \
+             PC817. Current through the LED lets the transistor pass current, with no electrical \
+             connection between the two sides. See the Opto-coupler example.",
+            "• Pins: A and K are the LED's anode and cathode; C and E are the transistor's \
+             collector and emitter.",
+            "• LED: Put a resistor in series with it, as for any LED.",
+            "• Transfer ratio: The output current as a percentage of the LED current, until the \
+             transistor is fully on. Change it in Properties.",
+            "• Speed: It takes a few microseconds to switch, and longer with a large load \
+             resistor.",
+            "• Ground: Voltages are read from ground, so a side with no connection to it shows \
+             odd values. A 1 MΩ resistor from that side to ground gives it a zero.",
+            "• Limitations: The transfer ratio does not change with current or temperature, and \
+             the voltage the two sides can stand between them is not checked.",
             "## Relays",
             "• Pins: A1 and A2 are the coil, and can be connected either way round. C is the \
              common contact, NC is normally closed and NO is normally open.",
@@ -177,9 +213,14 @@ const GUIDE: &[Section] = &[
             "Press Run or the space bar. While the circuit is running, the toolbar has Pause, \
              Stop and Restart. You can operate switches, adjust potentiometers and change \
              values as it runs. Changing the wiring restarts the simulation.",
-            "Speed sets how much simulated time passes in each real second. Auto chooses a \
-             speed to suit the oscilloscope. If the circuit is too demanding to run at the \
-             chosen speed, the toolbar shows what fraction of that speed is being reached.",
+            "Speed sets how much simulated time passes in each real second. Auto runs in real \
+             time if the circuit has lights, displays, relays, switches or a microcontroller \
+             and the oscilloscope, logic analyser and spectrum analyser are closed. With only \
+             the spectrum analyser of those open, it runs one of the analyser's readings each \
+             second. Otherwise it chooses a speed to suit the oscilloscope. A speed other than \
+             Auto is saved with the circuit. If \
+             the circuit is too demanding to run at the chosen speed, the toolbar shows what \
+             fraction of that speed is being reached.",
             "You can show DC voltages on the schematic while the circuit is stopped, using the \
              option in the Simulate menu. The Values panel lists voltages and currents. A large \
              circuit may take a moment to work out: you can carry on, and the Values panel says \
@@ -199,6 +240,16 @@ const GUIDE: &[Section] = &[
              is not connected). It can also measure the current through a part that you click.",
             "• Function generator: Controls the output of a voltage source on your schematic.",
             "• Logic analyser: Eight channels for digital signals.",
+            "• Spectrum analyser: Shows which frequencies make up one signal. Connect its probe, \
+             choose how high a frequency to show, and run the circuit. The plot is in decibels \
+             (0 dB is a wave of 1 V to the crest) or in volts. Below it are the steady (DC) part \
+             of the signal and its largest peaks.",
+            "The analyser works from a stretch of simulated time, which it says in its window. \
+             A lower top frequency separates close frequencies better but needs a longer \
+             stretch: up to 1 kHz takes 0.8 seconds of simulated time, up to 10 kHz takes 80 \
+             milliseconds. With the oscilloscope and logic analyser closed, Speed on Auto runs \
+             one such stretch each second. To see harmonics, try the Square wave harmonics \
+             example.",
             "Pop out puts an instrument in its own window, which you can move outside the main \
              window. Instruments > Dock all instruments brings them all back.",
         ],
@@ -221,6 +272,10 @@ const GUIDE: &[Section] = &[
         text: &[
             "Place an ATmega328P (Arduino) from the palette. It has its own 5 V power, so you \
              do not need to wire a supply to it.",
+            "The ATmega168 has the same pins with half the memory: 16 KB for the program and \
+             1 KB of RAM. To change a chip you have already wired, choose Chip in Properties. \
+             A sketch is built again for the new chip. A .hex file must have been compiled for \
+             the chip that runs it.",
             "In Properties, choose its program. This can be a new Arduino sketch, a new \
              assembly file, a demo, or a .hex file compiled elsewhere. To make a .hex file in \
              the Arduino IDE, choose Sketch > Export Compiled Binary, and use the file without \
@@ -307,6 +362,8 @@ const GUIDE: &[Section] = &[
              LM393 comparators and CD4066 switches.",
             "• Relays: Exported with the contacts fixed in the coil-off position, so they will \
              not switch in the other simulator.",
+            "• Opto-couplers: Exported as the parts inside, and imported again as those parts. \
+             Opto-couplers in other programs' files are not recognised as one part.",
             "• Chips: An op-amp, LM386, 7805 or LM317 exported by Dunbrec is imported as the \
              same chip. If its model has been edited, the parts inside it are imported instead.",
         ],
@@ -321,6 +378,11 @@ const GUIDE: &[Section] = &[
              Claude (using your API key, which is kept in the Windows Credential Manager) or \
              Claude Code (your own installation and sign-in). Your question and circuit are \
              sent to the one you choose.",
+            "Small models run with Ollama often get explanations of circuits wrong. Check what \
+             they tell you.",
+            "With your question it gets the circuit, its checks and programs, the values being \
+             shown, and what the open oscilloscope, logic analyser, multimeter and debugger \
+             show. It is not sent the spectrum analyser's readings.",
             "Press Enter to send, or Shift+Enter for a new line. A suggested change is made \
              only when you press Apply, and you can reverse it with Undo.",
             "Parts it adds are drawn beside what they join, with wires, where there is room. \

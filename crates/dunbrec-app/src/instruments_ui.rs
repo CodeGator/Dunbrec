@@ -7,11 +7,15 @@
 use crate::float::{self, Spec};
 use dunbrec_core::{ComponentId, Netlist, NodeId, Point, Schematic, units::format_value};
 use dunbrec_instruments::scope::{CHANNELS, DIVISIONS_X, DIVISIONS_Y, PRE_TRIGGER_DIVISIONS};
-use dunbrec_instruments::{Meter, MeterMode, Scope, ScopeStatus, TriggerEdge, TriggerMode};
+use dunbrec_instruments::spectrum::{PEAKS, Peak, Reading};
+use dunbrec_instruments::{
+    Meter, MeterMode, Scope, ScopeStatus, Spectrum, TriggerEdge, TriggerMode,
+};
 use egui::{Align2, Color32, FontId, Rect, RichText, Sense, Shape, Stroke, Ui, pos2, vec2};
 
 use crate::canvas::{Marker, NodeMap};
 use crate::logic_ui::{LOGIC_CHANNELS, LOGIC_COLOR, LogicAnalyzer};
+use crate::plot::{Axis, Series, plot_within};
 
 /// Trace colours, as on a classic four-channel scope.
 pub(crate) const CHANNEL_COLORS: [Color32; CHANNELS] = [
@@ -22,6 +26,7 @@ pub(crate) const CHANNEL_COLORS: [Color32; CHANNELS] = [
 ];
 const METER_PLUS: Color32 = Color32::from_rgb(235, 60, 50);
 const METER_COM: Color32 = Color32::from_rgb(140, 140, 150);
+const SPECTRUM_COLOR: Color32 = Color32::from_rgb(255, 150, 60);
 
 /// 1-2-5 sequence between `from` and `to`.
 fn one_two_five(from: f64, to: f64) -> Vec<f64> {
@@ -51,6 +56,7 @@ pub(crate) enum ProbeSlot {
     SweepOut,
     /// A logic analyser channel.
     Logic(usize),
+    Spectrum,
 }
 
 /// What a probe is connected to.
@@ -64,9 +70,9 @@ pub(crate) enum ProbeTarget {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Speed {
-    /// Real time for a microcontroller circuit being watched without a
-    /// time-based instrument, otherwise about four screen-widths of the
-    /// scope per second (see [`Bench::run_speed`]).
+    /// Real time for a circuit with something to watch or work by hand,
+    /// while no time-based instrument is open; otherwise about four
+    /// screen-widths of the scope per second (see [`Bench::run_speed`]).
     Auto,
     /// Simulated seconds per real second.
     Fixed(f64),
@@ -95,6 +101,7 @@ pub(crate) struct Signals {
     pub scope: [Option<NodeId>; CHANNELS],
     pub meter: MeterSignal,
     pub logic: [Option<NodeId>; LOGIC_CHANNELS],
+    pub spectrum: Option<NodeId>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -118,6 +125,11 @@ pub(crate) struct Bench {
     pub logic_probes: [Option<Point>; LOGIC_CHANNELS],
     pub logic: LogicAnalyzer,
     pub show_logic: bool,
+    pub spectrum_probe: Option<Point>,
+    pub spectrum: Spectrum,
+    /// The spectrum is drawn in decibels, not volts.
+    pub spectrum_decibels: bool,
+    pub show_spectrum: bool,
     pub active: ProbeSlot,
     pub show_scope: bool,
     pub show_meter: bool,
@@ -143,6 +155,10 @@ impl Default for Bench {
             logic_probes: [None; LOGIC_CHANNELS],
             logic: LogicAnalyzer::default(),
             show_logic: false,
+            spectrum_probe: None,
+            spectrum: Spectrum::default(),
+            spectrum_decibels: true,
+            show_spectrum: false,
             active: ProbeSlot::Scope(0),
             show_scope: false,
             show_meter: false,
@@ -153,20 +169,43 @@ impl Default for Bench {
 }
 
 impl Bench {
-    /// Largest simulation step for the scope to draw smooth traces.
+    /// Largest simulation step for the scope to draw smooth traces, and
+    /// for the spectrum analyser's samples while it is open.
     pub(crate) fn max_step(&self) -> f64 {
-        self.scope.window() / 250.0
+        let scope = self.scope.window() / 250.0;
+        if self.show_spectrum {
+            scope.min(self.spectrum.sample_step())
+        } else {
+            scope
+        }
+    }
+
+    /// The choice a circuit was saved with.
+    pub(crate) fn follow_speed(&mut self, saved: Option<f64>) {
+        self.speed = saved.map_or(Speed::Auto, Speed::Fixed);
+    }
+
+    /// The choice to save with the circuit: none for "Auto".
+    pub(crate) fn speed_to_save(&self) -> Option<f64> {
+        match self.speed {
+            Speed::Auto => None,
+            Speed::Fixed(s) => Some(s),
+        }
     }
 
     /// Simulated seconds per real second to run at.
     ///
-    /// On "Auto" a circuit with a microcontroller runs in real time, as the
-    /// board would, unless the oscilloscope or logic analyser is open: their
-    /// traces need it slow enough to follow.
-    pub(crate) fn run_speed(&self, has_mcu: bool) -> f64 {
-        let watching = self.show_scope || self.show_logic;
+    /// On "Auto" a circuit with something `by_eye` (to watch or to work by
+    /// hand) runs in real time, as it would on the bench, unless the
+    /// oscilloscope or logic analyser is open: their traces need it slow
+    /// enough to follow. With only the spectrum analyser open to follow
+    /// the signal, it runs a record of the analyser's each second.
+    pub(crate) fn run_speed(&self, by_eye: bool) -> f64 {
+        let traces = self.show_scope || self.show_logic;
+        let watching = traces || self.show_spectrum;
         match self.speed {
-            Speed::Auto if has_mcu && !watching => 1.0,
+            Speed::Auto if self.show_spectrum && !traces => self.spectrum.record(),
+            Speed::Auto if by_eye && !watching => 1.0,
             speed => speed.value(&self.scope),
         }
     }
@@ -175,6 +214,7 @@ impl Bench {
         self.scope.clear();
         self.meter.clear();
         self.logic.clear();
+        self.spectrum.clear();
     }
 
     /// True if the probe being connected takes a part, not a point.
@@ -225,6 +265,12 @@ impl Bench {
                 }
                 self.logic_probes[ch] = Some(at);
             }
+            ProbeSlot::Spectrum => {
+                if !on_net {
+                    return Err("Click on a wire or pin for the spectrum analyser.".into());
+                }
+                self.spectrum_probe = Some(at);
+            }
             ProbeSlot::BodeOut | ProbeSlot::SweepOut => {
                 if !on_net {
                     return Err("Click on a wire or pin for the output to plot.".into());
@@ -267,6 +313,7 @@ impl Bench {
             scope,
             meter,
             logic,
+            spectrum: node(&self.spectrum_probe),
         }
     }
 
@@ -314,6 +361,13 @@ impl Bench {
                     color: LOGIC_COLOR,
                 });
             }
+        }
+        if let Some(at) = self.spectrum_probe {
+            out.push(Marker {
+                at,
+                text: "SPECTRUM".into(),
+                color: SPECTRUM_COLOR,
+            });
         }
         for (p, text) in [(self.bode_out, "BODE"), (self.sweep_out, "SWEEP")] {
             if let Some(at) = p {
@@ -366,8 +420,8 @@ impl Bench {
 
     // ------------------------------------------------- oscilloscope ---
 
-    /// The oscilloscope as a floating window. Returns (timebase changed, a
-    /// probe button was clicked).
+    /// The oscilloscope as a floating window. Returns true if a probe
+    /// button was clicked.
     pub(crate) fn scope_window(
         &mut self,
         ctx: &egui::Context,
@@ -375,8 +429,8 @@ impl Bench {
         netlist: &Netlist,
         map: &NodeMap,
         probe_tool_active: bool,
-    ) -> (bool, bool) {
-        let mut result = (false, false);
+    ) -> bool {
+        let mut result = false;
         let mut open = self.show_scope;
         let spec = Spec {
             title: float::OSCILLOSCOPE,
@@ -392,7 +446,7 @@ impl Bench {
         result
     }
 
-    /// Returns (timebase changed, a probe button was clicked).
+    /// Returns true if a probe button was clicked.
     pub(crate) fn scope_ui(
         &mut self,
         ui: &mut Ui,
@@ -400,8 +454,7 @@ impl Bench {
         netlist: &Netlist,
         map: &NodeMap,
         probe_tool_active: bool,
-    ) -> (bool, bool) {
-        let mut timebase_changed = false;
+    ) -> bool {
         let mut probe_clicked = false;
         {
             {
@@ -413,7 +466,6 @@ impl Bench {
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Time/div");
-                    let before = self.scope.time_per_div;
                     egui::ComboBox::from_id_salt("tdiv")
                         .selected_text(format_value(self.scope.time_per_div, "s"))
                         .show_ui(ui, |ui| {
@@ -425,7 +477,6 @@ impl Bench {
                                 );
                             }
                         });
-                    timebase_changed = self.scope.time_per_div != before;
                     ui.separator();
                     ui.label("Trigger");
                     for (mode, name) in [
@@ -525,33 +576,137 @@ impl Bench {
                                     .max_decimals(2),
                             );
                             ui.end_row();
-                            // Measurements on the displayed sweep.
-                            if let (true, Some(st)) =
-                                (c.enabled, sweep.as_ref().and_then(|w| w.stats(ch)))
-                            {
-                                ui.label("");
-                                let freq = sweep
-                                    .as_ref()
-                                    .and_then(|w| w.frequency(ch))
-                                    .map_or("—".into(), |f| format_value(f, "Hz"));
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Vpp {}   Avg {}   RMS {}   Freq {}",
-                                        format_value(st.peak_to_peak(), "V"),
-                                        format_value(st.mean, "V"),
-                                        format_value(st.rms, "V"),
-                                        freq
-                                    ))
-                                    .monospace()
-                                    .small(),
-                                );
-                                ui.end_row();
-                            }
                         }
                     });
+                ui.add_space(4.0);
+                // Below the controls, one line for each channel that is on,
+                // there whether or not there is anything to measure yet: the
+                // window must not change size as the readings come and go.
+                // The number picks from several lists at once.
+                #[allow(clippy::needless_range_loop)]
+                for ch in 0..CHANNELS {
+                    if !self.scope.channels[ch].enabled {
+                        continue;
+                    }
+                    let stats = sweep.as_ref().and_then(|w| w.stats(ch));
+                    let frequency = sweep.as_ref().and_then(|w| w.frequency(ch));
+                    ui.horizontal(|ui| {
+                        // Fixed-width, so the columns line up. (`small()`
+                        // would swap the font for a proportional one.)
+                        let font = FontId::monospace(12.0);
+                        let name = RichText::new(format!("CH{}", ch + 1)).font(font.clone());
+                        ui.label(name.color(CHANNEL_COLORS[ch]));
+                        let line = measurement_line(
+                            stats.map(|st| [st.peak_to_peak(), st.mean, st.rms]),
+                            frequency,
+                        );
+                        ui.label(RichText::new(line).font(font));
+                    });
+                }
             }
         }
-        (timebase_changed, probe_clicked)
+        probe_clicked
+    }
+
+    // -------------------------------------------- spectrum analyser ---
+
+    /// The spectrum analyser as a floating window. Returns true if a probe
+    /// button was clicked.
+    pub(crate) fn spectrum_window(
+        &mut self,
+        ctx: &egui::Context,
+        s: &Schematic,
+        netlist: &Netlist,
+        map: &NodeMap,
+        probe_tool_active: bool,
+    ) -> bool {
+        let mut probe_clicked = false;
+        let mut open = self.show_spectrum;
+        let spec = Spec {
+            title: float::SPECTRUM_ANALYSER,
+            size: [560.0, 560.0],
+            resizable: true,
+            // On the right, clear of the schematic, and below where the
+            // oscilloscope starts so that both title bars show.
+            pos: Some(ctx.content_rect().right_top() + vec2(-580.0, 130.0)),
+        };
+        float::window(ctx, spec, &mut open, |ui| {
+            probe_clicked = self.spectrum_ui(ui, s, netlist, map, probe_tool_active);
+        });
+        self.show_spectrum = open;
+        probe_clicked
+    }
+
+    /// Returns true if a probe button was clicked.
+    fn spectrum_ui(
+        &mut self,
+        ui: &mut Ui,
+        s: &Schematic,
+        netlist: &Netlist,
+        map: &NodeMap,
+        probe_tool_active: bool,
+    ) -> bool {
+        let mut probe_clicked = false;
+        ui.horizontal(|ui| {
+            if self.probe_button(ui, ProbeSlot::Spectrum, probe_tool_active) {
+                probe_clicked = true;
+            }
+            let target = self.spectrum_probe.map(ProbeTarget::Node);
+            ui.label(self.describe(target, s, netlist, map));
+        });
+        ui.horizontal(|ui| {
+            ui.label("Up to");
+            let mut span = self.spectrum.span();
+            egui::ComboBox::from_id_salt("span")
+                .selected_text(format_value(span, "Hz"))
+                .show_ui(ui, |ui| {
+                    for v in one_two_five(10.0, 1e6) {
+                        ui.selectable_value(&mut span, v, format_value(v, "Hz"));
+                    }
+                });
+            self.spectrum.set_span(span);
+            ui.separator();
+            ui.selectable_value(&mut self.spectrum_decibels, true, "Decibels");
+            ui.selectable_value(&mut self.spectrum_decibels, false, "Volts");
+        });
+        let reading = self.spectrum.reading();
+        draw_spectrum(ui, reading, self.spectrum.span(), self.spectrum_decibels);
+
+        // As many lines whatever there is to say, so that the window keeps
+        // its size.
+        let font = FontId::monospace(12.0);
+        let line = |ui: &mut Ui, text: String| {
+            ui.label(RichText::new(text).font(font.clone()));
+        };
+        let status = if self.spectrum_probe.is_none() {
+            "Connect the probe, then press Run.".into()
+        } else if reading.is_none() {
+            format!(
+                "Gathering {:.0} % of {} of signal",
+                100.0 * self.spectrum.gathered(),
+                format_value(self.spectrum.record(), "s")
+            )
+        } else {
+            format!(
+                "From {} of signal, in steps of {}",
+                format_value(self.spectrum.record(), "s"),
+                format_value(self.spectrum.spacing(), "Hz")
+            )
+        };
+        line(ui, status);
+        let dc = reading.map_or("—".into(), |r| {
+            // Less than a nanovolt is the arithmetic, not the circuit.
+            let dc = if r.dc.abs() < 1e-9 { 0.0 } else { r.dc };
+            format_value(dc, "V")
+        });
+        line(ui, format!("Steady (DC) part  {dc}"));
+        ui.add_space(4.0);
+        line(ui, "Largest peaks (volts to the crest)".into());
+        for i in 0..PEAKS {
+            let peak = reading.and_then(|r| r.peaks.get(i));
+            line(ui, peak_line(peak));
+        }
+        probe_clicked
     }
 
     // ----------------------------------------------------- multimeter ---
@@ -774,9 +929,9 @@ impl Bench {
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.speed, Speed::Auto, Speed::Auto.label())
                     .on_hover_text(
-                        "About four oscilloscope screens per second. A circuit with a \
-                         microcontroller runs in real time while the oscilloscope and logic \
-                         analyser are closed.",
+                        "Real time for a circuit with lights, displays, relays, switches or \
+                         a microcontroller, while the oscilloscope and logic analyser are \
+                         closed. Otherwise about four oscilloscope screens per second.",
                     );
                 for s in [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1.0] {
                     let sp = Speed::Fixed(s);
@@ -785,6 +940,89 @@ impl Bench {
             });
         self.speed != before
     }
+}
+
+/// The readings of one channel, in columns of a fixed width so that the line
+/// is as long whatever the numbers are.
+fn measurement_line(volts: Option<[f64; 3]>, frequency: Option<f64>) -> String {
+    let show = |v: Option<f64>, unit| v.map_or("—".into(), |v| format_value(v, unit));
+    let [pp, mean, rms] = [0, 1, 2].map(|i| show(volts.map(|v| v[i]), "V"));
+    let freq = show(frequency, "Hz");
+    format!("Vpp {pp:<9}  Avg {mean:<9}  RMS {rms:<9}  Freq {freq:<9}")
+}
+
+/// 0 dB is a wave of 1 V to the crest.
+fn decibels(volts: f64) -> f64 {
+    20.0 * volts.max(1e-12).log10()
+}
+
+/// One listed peak, in columns of a fixed width.
+fn peak_line(peak: Option<&Peak>) -> String {
+    let Some(p) = peak else {
+        return "  —".into();
+    };
+    format!(
+        "  {:<10}  {:<9}  {:>6.1} dB",
+        format_value(p.frequency, "Hz"),
+        format_value(p.amplitude, "V"),
+        decibels(p.amplitude)
+    )
+}
+
+/// How far the decibel scale goes below its top.
+const DECIBEL_RANGE: f64 = 100.0;
+
+/// The top and bottom of the spectrum plot: round figures, so that the
+/// scale holds still while the readings wander.
+fn spectrum_scale(largest: f64, in_decibels: bool) -> (f64, f64) {
+    if in_decibels {
+        let top = (decibels(largest.max(1e-6)) / 20.0 + 0.05).ceil() * 20.0;
+        (top - DECIBEL_RANGE, top)
+    } else {
+        let largest = largest.max(1e-6) * 1.05;
+        let decade = 10f64.powf(largest.log10().floor());
+        let top = [1.0, 2.0, 5.0, 10.0]
+            .iter()
+            .map(|m| m * decade)
+            .find(|&t| t >= largest)
+            .unwrap_or(10.0 * decade);
+        (0.0, top)
+    }
+}
+
+fn draw_spectrum(ui: &mut Ui, reading: Option<&Reading>, span: f64, in_decibels: bool) {
+    let largest = reading.map_or(1.0, |r| r.lines.iter().copied().fold(0.0, f64::max));
+    let (bottom, top) = spectrum_scale(largest, in_decibels);
+    let points = reading.map_or_else(Vec::new, |r| {
+        r.lines
+            .iter()
+            .enumerate()
+            .map(|(k, &v)| {
+                let y = if in_decibels {
+                    decibels(v).max(bottom)
+                } else {
+                    v
+                };
+                (k as f64 * r.spacing, y)
+            })
+            .collect()
+    });
+    let x = Axis {
+        label: "Frequency",
+        unit: "Hz",
+        log: false,
+    };
+    let y = Axis {
+        label: if in_decibels { "dB" } else { "Volts" },
+        unit: if in_decibels { "" } else { "V" },
+        log: false,
+    };
+    let series = [Series {
+        label: String::new(),
+        color: SPECTRUM_COLOR,
+        points,
+    }];
+    plot_within(ui, 280.0, &x, &y, &series, (0.0, span), (bottom, top));
 }
 
 /// A trace with many more points than the screen has columns, reduced to the
@@ -1003,6 +1241,146 @@ mod tests {
         assert_eq!(height(&thin), height(&points));
         // A sparse one is left as it is.
         assert_eq!(thinned(points[..100].to_vec()), points[..100]);
+    }
+
+    #[test]
+    fn the_measurements_take_the_same_room_whatever_they_read() {
+        let long = |v, f| measurement_line(v, f).chars().count();
+        let none = long(None, None);
+        for v in [0.0, 5.0, -4.5, 0.012_34, -123.4e-6, 99.99, 1.5e3] {
+            for f in [0.5, 60.0, 999.9, 12.34e3, 100e6] {
+                assert_eq!(long(Some([v; 3]), Some(f)), none, "{v} {f}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_scope_window_keeps_its_size_whatever_it_reads() {
+        let s = crate::examples::voltage_divider();
+        let netlist = dunbrec_core::build_netlist(&s);
+        let map = NodeMap::new(&s, &netlist);
+        let ctx = egui::Context::default();
+        let mut bench = Bench {
+            show_scope: true,
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(1400.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut sizes = Vec::new();
+        for tdiv in one_two_five(1e-3, 1.0) {
+            bench.scope.clear();
+            bench.scope.time_per_div = tdiv;
+            let (dt, mut t) = (bench.max_step(), 0.0);
+            for _ in 0..60 {
+                // A square wave with a ramp on it, so every reading varies.
+                let end = t + bench.scope.window() / 15.0;
+                while t < end {
+                    let v = if (t * 0.7) % 1.0 < 0.5 {
+                        6.0
+                    } else {
+                        3.0 + (t * 3.0) % 1.0
+                    };
+                    bench.scope.push(t, [v, -v / 1000.0, f64::NAN, f64::NAN]);
+                    t += dt;
+                }
+                bench.scope.update();
+                let _ = ctx.run(input.clone(), |ctx| {
+                    bench.scope_window(ctx, &s, &netlist, &map, false);
+                });
+                let id = egui::Id::new(crate::float::OSCILLOSCOPE);
+                sizes.extend(ctx.memory(|m| m.area_rect(id)).map(|r| r.size().round()));
+            }
+        }
+        // The first frames are egui finding the size.
+        let settled = &sizes[10..];
+        assert!(
+            settled.iter().all(|&size| size == settled[0]),
+            "{:?}",
+            settled.iter().fold(Vec::new(), |mut seen, size| {
+                if !seen.contains(size) {
+                    seen.push(*size);
+                }
+                seen
+            })
+        );
+    }
+
+    #[test]
+    fn the_spectrum_scale_is_in_round_figures() {
+        assert_eq!(spectrum_scale(1.27, true), (-80.0, 20.0));
+        assert_eq!(spectrum_scale(0.5, true), (-100.0, 0.0));
+        assert_eq!(spectrum_scale(1.27, false), (0.0, 2.0));
+        assert_eq!(spectrum_scale(0.3, false), (0.0, 0.5));
+    }
+
+    #[test]
+    fn the_spectrum_analyser_sets_the_step_and_the_speed_while_open() {
+        let mut bench = Bench::default();
+        let (step, speed) = (bench.max_step(), bench.run_speed(false));
+        bench.show_spectrum = true;
+        bench.spectrum.set_span(100e3);
+        assert!(bench.max_step() < step);
+        // A record a second.
+        assert_eq!(bench.run_speed(false), bench.spectrum.record());
+        assert_eq!(bench.run_speed(true), bench.spectrum.record());
+        // The oscilloscope's traces come first.
+        bench.show_scope = true;
+        assert_eq!(bench.run_speed(false), speed);
+        bench.show_scope = false;
+        bench.show_spectrum = false;
+        assert_eq!((bench.max_step(), bench.run_speed(false)), (step, speed));
+    }
+
+    #[test]
+    fn the_spectrum_window_keeps_its_size_as_it_reads() {
+        let s = crate::examples::voltage_divider();
+        let netlist = dunbrec_core::build_netlist(&s);
+        let map = NodeMap::new(&s, &netlist);
+        let ctx = egui::Context::default();
+        let mut bench = Bench {
+            show_spectrum: true,
+            spectrum_probe: Some(s.labels[0].position),
+            ..Default::default()
+        };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(1400.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut sizes = Vec::new();
+        let (dt, mut t) = (bench.spectrum.sample_step(), 0.0);
+        for frame in 0..60 {
+            let end = t + bench.spectrum.record() / 20.0;
+            while t < end {
+                // Louder and then quieter, with a square wave's harmonics.
+                let size = if frame < 40 { 5.0 } else { 0.001 };
+                let v = if (t * 997.0).fract() < 0.5 {
+                    size
+                } else {
+                    -size
+                };
+                bench.spectrum.push(t, v);
+                t += dt;
+            }
+            bench.spectrum.update();
+            let _ = ctx.run(input.clone(), |ctx| {
+                bench.spectrum_window(ctx, &s, &netlist, &map, false);
+            });
+            let id = egui::Id::new(crate::float::SPECTRUM_ANALYSER);
+            sizes.extend(ctx.memory(|m| m.area_rect(id)).map(|r| r.size().round()));
+        }
+        assert!(bench.spectrum.reading().is_some());
+        assert!(
+            sizes[10..].iter().all(|&size| size == sizes[10]),
+            "{sizes:?}"
+        );
     }
 
     #[test]

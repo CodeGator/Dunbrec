@@ -83,6 +83,21 @@ pub(crate) fn plot(
     y_axis: &Axis,
     series: &[Series],
 ) -> Option<f64> {
+    let x = range(series, |p| p.0, x_axis.log);
+    let y = range(series, |p| p.1, false);
+    plot_within(ui, height, x_axis, y_axis, series, x, y)
+}
+
+/// [`plot`] with the ends of both axes given, not taken from the points.
+pub(crate) fn plot_within(
+    ui: &mut Ui,
+    height: f32,
+    x_axis: &Axis,
+    y_axis: &Axis,
+    series: &[Series],
+    (x0, x1): (f64, f64),
+    (y0, y1): (f64, f64),
+) -> Option<f64> {
     let width = ui.available_width().max(200.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
@@ -101,10 +116,8 @@ pub(crate) fn plot(
         )
     };
     painter.rect_filled(rect, 4.0, bg);
-    let area = Rect::from_min_max(rect.min + vec2(62.0, 10.0), rect.max - vec2(12.0, 34.0));
+    let area = Rect::from_min_max(rect.min + vec2(62.0, 10.0), rect.max - vec2(24.0, 34.0));
 
-    let (x0, x1) = range(series, |p| p.0, x_axis.log);
-    let (y0, y1) = range(series, |p| p.1, false);
     let fx = |x: f64| -> f32 {
         let t = if x_axis.log {
             (x.log10() - x0.log10()) / (x1.log10() - x0.log10())

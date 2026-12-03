@@ -6,9 +6,16 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-02)
+## Status (2026-12-03)
 
-- **0.11.0** is released and published. **0.12.0** is on branch `0.12.0`.
+- **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`: crash recovery is built;
+  the user tested it (3 December). The assistant now draws matching chains from neighbouring
+  pins in even rows; the user tried it and it works. Fit, zoom buttons, zoom keys and an
+  overview map for the schematic are built; not yet tried by the user.
+  "Auto" speed is now real time for anything watched or worked by hand, and a chosen speed is
+  saved with the circuit; not yet tried by the user.
+  A spectrum analyser (one probe; not sent to the assistant) is built; the user tried it and it is fine.
+  A four-pin opto-coupler is built; the user tried it and it looks good.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
@@ -23,31 +30,20 @@ quotes; git has those.
   inductance; Dunbrec's are a quarter to a half below those of Omron's G5V-2-H, a different
   relay with the same resistances. Left as they are.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
-  this file and commit messages). The user asked for the fixes to be made for them: most are
-  done and released in 0.9.0 to 0.11.0; a few reorganisations are only partly done, by the user's
-  choice. The report records the state of each item.
-- In 0.12.0 a circuit file given at start opens in the project that lists it, if that is
-  in its folder or above (`project::listing`). The user saw it work (3 December).
-- 0.12.0's installer associates only project files. The user reports the installer tested
-  (3 December).
-- 0.12.0 adds the LM358, LM393 and TLC555, built from TI's data sheets and checked by tests.
-  The user asks for them to be taken as tried (3 December) and will report any problem.
-- The assistant can make a new program file for a chip (`dunbrec-newfile`); the user tried it
-  and it looked good (3 December).
-- A 555 or TLC555 oscillator now starts without a starting voltage on its capacitor (3
-  December); tested, not yet tried in a window.
-- The assistant's card warns of new parts that join the circuit only at ground, and a run
-  warns of a microcontroller pin that has carried over 20 mA for 10 µs (3 December); the
-  user tried them and they looked good.
-- Fixed (3 December): in two circuits with same-named programs, Ctrl+Z in one could put in
-  the other's text. Project folders may still have subfolders.
-- 853 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+  this file and commit messages). It is finished: the user dropped what was left (3 December), so
+  don't list or propose it.
+- In 0.12.0 the user tried, or asked to be taken as tried (3 December): opening a circuit
+  file in its project, the installer, the LM358, LM393 and TLC555, the assistant's new program
+  files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
+  starting voltage, and same-named programs' undo, were tested later and are fine.
+- Project folders may have subfolders (they hold what Windows or older projects put there).
+- 898 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–21
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–25
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -92,6 +88,7 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- Work a crash left is offered when its project is opened, not at startup (3 December).
 - Windows ties only project files to Dunbrec, not circuit files (3 December). So a circuit
   given with Open with that no project lists is left unopened if another project is opened:
   accepted.
@@ -115,7 +112,8 @@ cargo fmt --all
 - A new project gets a folder of its own unless the user unticks it.
 - A circuit or source file new to a project asks to be saved into it at once ("Save" or
   "Not now"), instead of waiting for a manual save.
-- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept.
+- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept, and
+  keeping it was turned down (3 December): don't propose it.
 
 **Files**
 
@@ -164,33 +162,28 @@ cargo fmt --all
    the size SPICE would give it, except in a Dunbrec export, where one left out means 1. The diode reads `NBV` as ngspice does;
    neither program uses `IBVL` and `NBVL`, and Dunbrec ignores the recombination current `ISR`
    and `NR` (nanoamps).
-2. **Real Arduino firmware tests** (need `arduino-cli`; about a minute) now cover `millis`,
-   `analogWrite` and `analogRead`, `Serial`, `attachInterrupt` (both pins, all modes), Timer1
-   interrupts, `tone`, `pulseIn` and `shiftOut`. Not covered: pin-change interrupts, Timer1 input
-   capture, PWM on pins 9 and 10, `Wire` and `SPI` (unsupported).
+2. **Real Arduino firmware tests** (need `arduino-cli`; about a minute) cover `millis`,
+   `analogWrite` on all three timers, `analogRead`, `Serial`, `attachInterrupt`, pin-change
+   interrupts, timer 1's compare, overflow and capture interrupts, `tone`, `pulseIn` and
+   `shiftOut`. `Wire` and `SPI` are unsupported.
 3. **Assistant:** wires for added parts of up to 8 pins and rewiring of pins are built, and the
-   user tried both (3 December). Also open: no logic analyser data
-   in its context; local models are weak at explaining circuits (untried idea: give them each
-   net with everything on it).
-4. **MCU firmware:** phases A–C built, D (more chips) not. See
-   [docs/mcu-firmware-development.md](docs/mcu-firmware-development.md).
+   user tried both (3 December). It is now given the logic analyser's channels; not yet tried in
+   the app. Local models explaining circuits poorly is accepted (3 December): the guide says so,
+   don't work on it.
+4. **More chips:** the ATmega168 is built; the user tried it and it works (3 December). Next the user
+   wants the ATtiny85 in stages: pins and timers with assembly, then ADC and PWM, then sketches
+   (needs ATTinyCore). Agree the decisions in [docs/more-avr-chips.md](docs/more-avr-chips.md)
+   first, and check its chip details against data sheets. Dunbrec up to 0.12.0 opens an
+   ATmega168 circuit as an ATmega328P.
 5. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
    expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
    Dunbrec has, and KiCad transformers with a split primary or two secondaries.
 6. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
    only files its circuit already has.
-7. **Responsiveness:** the DC operating point is calculated on its own thread
-   (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
-   first solve and reading the project's files are still on the interface thread: move them
-   only if sluggishness shows, and agreed first.
-8. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
+7. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
    holds them will not work. Supporting them is not planned or agreed.
 
 ## Offered, not agreed (ask first)
 
-- Fan chains on neighbouring pins into evenly spaced rows.
-- Crash recovery: keep a copy of unsaved work.
-- Keep KiCad's own arrangement when importing.
-- A second power supply example, using the centre-tapped transformer and two diodes.
 - Ask to add a circuit file opened from outside the project (today it is not asked about).

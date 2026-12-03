@@ -860,6 +860,7 @@ mod tests {
         let chip = || K::Mcu {
             firmware: String::new(),
             clock: dunbrec_core::DEFAULT_MCU_CLOCK,
+            chip: Default::default(),
         };
         let first = s.add_component_named(chip(), "U1".to_string(), dunbrec_core::Point::new(0, 0));
         assert_eq!(program_chip(&s, &program("")).unwrap().0, first);

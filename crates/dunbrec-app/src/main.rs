@@ -44,6 +44,7 @@ mod project;
 mod project_ui;
 mod projects_screen;
 mod properties;
+mod recovery;
 mod serial_ui;
 mod settings;
 mod settings_ui;

@@ -303,6 +303,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "Opto-coupler",
+            group: "Transistors",
+            make: || ComponentKind::OptoCoupler { ratio: 1.0 },
+        },
+        PaletteEntry {
             name: "LED",
             group: "LEDs and displays",
             make: || ComponentKind::Led {
@@ -520,6 +525,16 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
                 // No program until the user chooses a demo or a file.
                 firmware: String::new(),
                 clock: dunbrec_core::DEFAULT_MCU_CLOCK,
+                chip: dunbrec_core::Chip::Atmega328p,
+            },
+        },
+        PaletteEntry {
+            name: "ATmega168 (Arduino)",
+            group: "Microcontrollers",
+            make: || ComponentKind::Mcu {
+                firmware: String::new(),
+                clock: dunbrec_core::DEFAULT_MCU_CLOCK,
+                chip: dunbrec_core::Chip::Atmega168,
             },
         },
         PaletteEntry {
@@ -582,6 +597,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         }
         K::MultiSwitch { .. } => "",
         K::Relay { .. } => "switch coil",
+        K::OptoCoupler { .. } => "optocoupler optoisolator isolator pc817",
         K::Led { .. } => "light emitting diode",
         K::LedBar { .. } | K::SevenSegment { .. } | K::FourDigit { .. } => "led light digit number",
         K::Speaker { .. } => "audio",

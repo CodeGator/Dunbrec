@@ -42,7 +42,7 @@ use std::collections::{HashMap, HashSet};
 
 use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
-    CD4066_DEFAULT_R_ON, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
+    CD4066_DEFAULT_R_ON, Chip, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
     DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, LedColour, MICROPHONE_CURRENT, ModelKind,
     ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Point, Polarity, RelayForm, Rotation, Schematic,
     SwitchForm, Waveform, build_netlist,
@@ -59,6 +59,7 @@ use crate::library::{
 };
 
 mod rewire;
+mod rows;
 pub(crate) use rewire::{Move, REWIRE_TAG, check_rewire, parse_rewire, rewire};
 
 /// Fence tag of a block that adds parts.
@@ -216,6 +217,11 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("switch", "open", "open or closed"),
     ("transformer", "10:1", TURNS),
     ("transformer-ct", "10:1", TURNS),
+    (
+        "optocoupler",
+        "100",
+        "its current transfer ratio in percent, or default",
+    ),
     ("relay", "5", COIL),
     ("relay-dpdt", "5", COIL),
     (
@@ -289,6 +295,11 @@ const KINDS: &[(&str, &str, &str)] = &[
         "none",
         "none, or the name of a program file the circuit already has",
     ),
+    (
+        "atmega168",
+        "none",
+        "none, or the name of a program file the circuit already has",
+    ),
 ];
 
 /// What the value of a transformer is.
@@ -341,6 +352,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "microphone" => microphone(value)?,
         "speaker" => speaker(value)?,
         "transformer" | "transformer-ct" => transformer(word, value)?,
+        "optocoupler" => opto_coupler(value)?,
         "relay" | "relay-dpdt" => relay(word, value)?,
         "varcap" => variable_capacitor(value)?,
         "antenna" => (K::antenna(), "antenna".to_string()),
@@ -439,7 +451,8 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "7seg-cathode" | "7seg-anode" | "4digit-cathode" | "4digit-anode" => {
             digit_display(word, value)?
         }
-        "atmega328p" => microcontroller(value)?,
+        "atmega328p" => microcontroller(Chip::Atmega328p, value)?,
+        "atmega168" => microcontroller(Chip::Atmega168, value)?,
         other => {
             let words: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
             return Err(format!(
@@ -481,6 +494,7 @@ fn usual_word(word: &str) -> &str {
         "7805" => "lm7805",
         "317" => "lm317",
         "xfmr" => "transformer",
+        "opto-coupler" | "opto" | "optoisolator" | "opto-isolator" | "pc817" => "optocoupler",
         "spdt-relay" | "relay-spdt" => "relay",
         "variable-capacitor" | "variablecapacitor" | "varicap" | "trimmer" => "varcap",
         "aerial" => "antenna",
@@ -589,6 +603,21 @@ fn speaker(value: &str) -> Result<(K, String), String> {
     Ok((
         K::Speaker { impedance: v },
         format!("{} speaker", format_value(v, "Ω")),
+    ))
+}
+
+/// An opto-coupler, its transfer ratio given in percent.
+fn opto_coupler(value: &str) -> Result<(K, String), String> {
+    let percent = if value.eq_ignore_ascii_case("default") {
+        100.0
+    } else {
+        positive(value.trim().trim_end_matches('%'))?
+    };
+    Ok((
+        K::OptoCoupler {
+            ratio: percent / 100.0,
+        },
+        format!("opto-coupler {percent}%"),
     ))
 }
 
@@ -897,7 +926,7 @@ fn digit_display(word: &str, value: &str) -> Result<(K, String), String> {
 }
 
 /// A microcontroller and its program.
-fn microcontroller(value: &str) -> Result<(K, String), String> {
+fn microcontroller(chip: Chip, value: &str) -> Result<(K, String), String> {
     let firmware = if value.eq_ignore_ascii_case("none") {
         String::new()
     } else {
@@ -908,11 +937,12 @@ fn microcontroller(value: &str) -> Result<(K, String), String> {
     } else {
         value
     };
-    let summary = format!("ATmega328P microcontroller, {program}");
+    let summary = format!("{} microcontroller, {program}", chip.name());
     Ok((
         K::Mcu {
             firmware,
             clock: DEFAULT_MCU_CLOCK,
+            chip,
         },
         summary,
     ))
@@ -1105,8 +1135,11 @@ pub(crate) fn add_parts(s: &mut Schematic, parts: &[NewPart]) -> Result<Vec<Stri
     let mut leftover: Vec<&NewPart> = parts.iter().collect();
     // In turns, as long as one gets somewhere: a part drawn by one turn may
     // be what another needs in order to be wired.
-    let mut now = before.clone();
-    let mut seen = nets.clone();
+    // Before anything else takes their places: matching chains from
+    // neighbouring pins, lined up together.
+    rows::draw_rows(s, &before, &nets, parts, &mut leftover, &mut notes);
+    let mut now = build_netlist(s);
+    let mut seen = as_drawn(&before, &now, &nets);
     loop {
         let waiting = leftover.len();
         let map = NodeMap::new(s, &now);
@@ -1278,6 +1311,7 @@ fn name_chips(before: &Netlist, parts: &mut [NewPart]) -> Result<(), String> {
     let chip_pins = K::Mcu {
         firmware: String::new(),
         clock: DEFAULT_MCU_CLOCK,
+        chip: Default::default(),
     }
     .pins();
     let existing = |net: &str| {
@@ -2182,6 +2216,174 @@ fn on(w: &Seg, p: Point) -> bool {
     (w.horizontal() || w.vertical()) && x0 <= p.x && p.x <= x1 && y0 <= p.y && p.y <= y1
 }
 
+/// What a chain drawn with wires must keep clear of.
+struct Around {
+    /// Parts and the text of labels.
+    boxes: Vec<Area>,
+    wires: Vec<Seg>,
+    /// The way out from each pin, best left free for what may join it later.
+    ways_out: Vec<(Point, Seg)>,
+    /// Anything a new wire passes over or ends on joins it.
+    joints: Vec<Point>,
+}
+
+impl Around {
+    fn of(s: &Schematic) -> Self {
+        let mut boxes: Vec<Area> = s
+            .components
+            .iter()
+            .map(|c| {
+                let pins: Vec<Point> = c.pin_positions().map(|(_, at)| at).collect();
+                if matches!(c.kind, K::Ground) {
+                    ground_area(c.position, c.rotation)
+                } else {
+                    body_of(&pins, false)
+                }
+            })
+            .collect();
+        boxes.extend(s.labels.iter().map(|l| label_area(l.position, &l.name)));
+        let wires = s
+            .wires
+            .iter()
+            .map(|w| Seg { a: w.a, b: w.b })
+            .filter(|w| w.horizontal() || w.vertical())
+            .collect();
+        let ways_out = s
+            .components
+            .iter()
+            .flat_map(|c| {
+                c.pin_positions()
+                    .map(|(def, at)| {
+                        let away = pin_direction(c, def.offset);
+                        let way = Seg {
+                            a: step(at, away, 1),
+                            b: step(at, away, 3 * STUB),
+                        };
+                        (at, way)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        Self {
+            boxes,
+            wires,
+            ways_out,
+            joints: points_of(s).collect(),
+        }
+    }
+
+    /// Whether `run`, a way of drawing `chain` from the pin at `anchor`,
+    /// keeps clear: if so, its cost for length, crossings and pins it gets in
+    /// the way of is added, and the space of each of its parts returned.
+    /// It may end on any of `targets`.
+    fn admit(
+        &self,
+        run: &mut Run,
+        chain: &Chain,
+        anchor: Point,
+        targets: &[Point],
+    ) -> Option<Vec<Area>> {
+        // Room for each part and the text beside it.
+        let mut bodies: Vec<Area> = Vec::new();
+        for (link, &(position, rotation)) in chain.links.iter().zip(&run.parts) {
+            let ends: Vec<Point> = link
+                .part
+                .kind
+                .pins()
+                .iter()
+                .map(|p| {
+                    let o = rotation.apply(p.offset);
+                    Point::new(position.x + o.x, position.y + o.y)
+                })
+                .collect();
+            let body = body_of(&ends, false);
+            let roomy = Area {
+                y0: body.y0 - 1,
+                y1: body.y1 + 1,
+                ..body
+            };
+            if self.boxes.iter().any(|b| b.overlaps(&roomy))
+                || self.wires.iter().any(|w| roomy.crossed_by(w))
+            {
+                return None;
+            }
+            bodies.push(body);
+        }
+        if let Some((at, rotation)) = run.ground {
+            let area = ground_area(at, rotation);
+            if self.boxes.iter().any(|b| b.overlaps(&area))
+                || self.wires.iter().any(|w| area.crossed_by(w))
+            {
+                return None;
+            }
+        }
+        if let (Some(at), End::Open(name)) = (run.label, &chain.end) {
+            let area = label_area(at, name);
+            if self.boxes.iter().chain(&bodies).any(|b| b.overlaps(&area)) {
+                return None;
+            }
+        }
+        run.wires.retain(|w| w.a != w.b);
+        // It may only touch the circuit where it starts, and where it ends if
+        // it ends there.
+        let meant = |p: Point| p == anchor || targets.contains(&p);
+        let new_ends = run.wires.iter().flat_map(|w| [w.a, w.b]);
+        let ground = run.ground.map(|g| g.0);
+        if self
+            .joints
+            .iter()
+            .any(|&p| !meant(p) && run.wires.iter().any(|w| on(w, p)))
+            || new_ends
+                .chain(ground)
+                .any(|p| !meant(p) && self.wires.iter().any(|w| on(w, p)))
+        {
+            return None;
+        }
+        for w in &run.wires {
+            if self.boxes.iter().chain(&bodies).any(|b| b.crossed_by(w))
+                || self.wires.iter().any(|e| collinear_overlap(w, e))
+            {
+                return None;
+            }
+            let crossings = self.wires.iter().filter(|e| crosses(w, e)).count();
+            run.cost += w.length() + 2 + 6 * crossings as i32;
+        }
+        let blocked = self
+            .ways_out
+            .iter()
+            .filter(|(pin, way)| {
+                *pin != anchor && run.wires.iter().any(|w| collinear_overlap(w, way))
+            })
+            .count();
+        run.cost += 20 * blocked as i32;
+        Some(bodies)
+    }
+}
+
+/// Draw `chain` the way `run` lays it out.
+fn put(s: &mut Schematic, chain: &Chain, run: &Run) {
+    for (link, &(position, rotation)) in chain.links.iter().zip(&run.parts) {
+        let part = link.part;
+        let id = s.add_component_named(part.kind.clone(), part.designator.clone(), position);
+        if let Some(c) = s.component_mut(id) {
+            c.rotation = rotation;
+        }
+        library::ensure_model(s, &part.kind);
+    }
+    for w in &run.wires {
+        s.add_wire(w.a, w.b);
+    }
+    if let Some((at, rotation)) = run.ground {
+        let id = s.add_component(K::Ground, at);
+        if let Some(c) = s.component_mut(id) {
+            c.rotation = rotation;
+        }
+    }
+    if let (Some(at), End::Open(name)) = (run.label, &chain.end) {
+        s.add_label(name.clone(), at);
+    }
+}
+
 /// Draw `chain` with wires beside a pin on the net it starts from: the
 /// shortest, straightest way that keeps clear of what is drawn and passes
 /// the check. `None` leaves its parts for the labels.
@@ -2218,46 +2420,7 @@ fn draw_chain(
         _ => Vec::new(),
     };
 
-    // What the new drawing must keep clear of, labels included.
-    let mut boxes: Vec<Area> = s
-        .components
-        .iter()
-        .map(|c| {
-            let pins: Vec<Point> = c.pin_positions().map(|(_, at)| at).collect();
-            if matches!(c.kind, K::Ground) {
-                ground_area(c.position, c.rotation)
-            } else {
-                body_of(&pins, false)
-            }
-        })
-        .collect();
-    boxes.extend(s.labels.iter().map(|l| label_area(l.position, &l.name)));
-    let wires: Vec<Seg> = s
-        .wires
-        .iter()
-        .map(|w| Seg { a: w.a, b: w.b })
-        .filter(|w| w.horizontal() || w.vertical())
-        .collect();
-
-    // The way out from each pin, best left free for what may join it later.
-    let ways_out: Vec<(Point, Seg)> = s
-        .components
-        .iter()
-        .flat_map(|c| {
-            c.pin_positions()
-                .map(|(def, at)| {
-                    let away = pin_direction(c, def.offset);
-                    let way = Seg {
-                        a: step(at, away, 1),
-                        b: step(at, away, 3 * STUB),
-                    };
-                    (at, way)
-                })
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    // Anything a new wire passes over or ends on joins it.
-    let joints: Vec<Point> = points_of(s).collect();
+    let around = Around::of(s);
 
     let [right, down] = [Point::new(1, 0), Point::new(0, 1)];
     let [left, up] = [Point::new(-1, 0), Point::new(0, -1)];
@@ -2275,78 +2438,9 @@ fn draw_chain(
                     'run: for mut run in
                         lay_out(chain, anchor, along, (turn, aside, lead), &targets)
                     {
-                        // Room for each part and the text beside it.
-                        let mut bodies: Vec<Area> = Vec::new();
-                        for (link, &(position, rotation)) in chain.links.iter().zip(&run.parts) {
-                            let ends: Vec<Point> = link
-                                .part
-                                .kind
-                                .pins()
-                                .iter()
-                                .map(|p| {
-                                    let o = rotation.apply(p.offset);
-                                    Point::new(position.x + o.x, position.y + o.y)
-                                })
-                                .collect();
-                            let body = body_of(&ends, false);
-                            let roomy = Area {
-                                y0: body.y0 - 1,
-                                y1: body.y1 + 1,
-                                ..body
-                            };
-                            if boxes.iter().any(|b| b.overlaps(&roomy))
-                                || wires.iter().any(|w| roomy.crossed_by(w))
-                            {
-                                continue 'run;
-                            }
-                            bodies.push(body);
+                        if around.admit(&mut run, chain, anchor, &targets).is_none() {
+                            continue 'run;
                         }
-                        if let Some((at, rotation)) = run.ground {
-                            let area = ground_area(at, rotation);
-                            if boxes.iter().any(|b| b.overlaps(&area))
-                                || wires.iter().any(|w| area.crossed_by(w))
-                            {
-                                continue;
-                            }
-                        }
-                        if let (Some(at), End::Open(name)) = (run.label, &chain.end) {
-                            let area = label_area(at, name);
-                            if boxes.iter().chain(&bodies).any(|b| b.overlaps(&area)) {
-                                continue;
-                            }
-                        }
-                        run.wires.retain(|w| w.a != w.b);
-                        // It may only touch the circuit where it starts, and
-                        // where it ends if it ends there.
-                        let meant = |p: Point| p == anchor || targets.contains(&p);
-                        let new_ends = run.wires.iter().flat_map(|w| [w.a, w.b]);
-                        let ground = run.ground.map(|g| g.0);
-                        if joints
-                            .iter()
-                            .any(|&p| !meant(p) && run.wires.iter().any(|w| on(w, p)))
-                            || new_ends
-                                .chain(ground)
-                                .any(|p| !meant(p) && wires.iter().any(|w| on(w, p)))
-                        {
-                            continue;
-                        }
-                        for w in &run.wires {
-                            if boxes.iter().chain(&bodies).any(|b| b.crossed_by(w))
-                                || wires.iter().any(|e| collinear_overlap(w, e))
-                            {
-                                continue 'run;
-                            }
-                            let crossings = wires.iter().filter(|e| crosses(w, e)).count();
-                            run.cost += w.length() + 2 + 6 * crossings as i32;
-                        }
-                        let blocked = ways_out
-                            .iter()
-                            .filter(|(pin, way)| {
-                                *pin != anchor
-                                    && run.wires.iter().any(|w| collinear_overlap(w, way))
-                            })
-                            .count();
-                        run.cost += 20 * blocked as i32;
                         // The way the pin points is the natural one, and
                         // upwards the least.
                         if along != outward {
@@ -2364,26 +2458,7 @@ fn draw_chain(
     let drawn: Vec<NewPart> = chain.links.iter().map(|l| l.part.clone()).collect();
     for run in runs.into_iter().take(TRIES) {
         let mut trial = s.clone();
-        for (part, &(position, rotation)) in drawn.iter().zip(&run.parts) {
-            let id =
-                trial.add_component_named(part.kind.clone(), part.designator.clone(), position);
-            if let Some(c) = trial.component_mut(id) {
-                c.rotation = rotation;
-            }
-            library::ensure_model(&mut trial, &part.kind);
-        }
-        for w in &run.wires {
-            trial.add_wire(w.a, w.b);
-        }
-        if let Some((at, rotation)) = run.ground {
-            let id = trial.add_component(K::Ground, at);
-            if let Some(c) = trial.component_mut(id) {
-                c.rotation = rotation;
-            }
-        }
-        if let (Some(at), End::Open(name)) = (run.label, &chain.end) {
-            trial.add_label(name.clone(), at);
-        }
+        put(&mut trial, chain, &run);
         if verify(&trial, before, &drawn, nets).is_ok() {
             *s = trial;
             let names: Vec<&str> = drawn.iter().map(|p| p.designator.as_str()).collect();
@@ -3701,6 +3776,7 @@ R1 resistor 47k AUDIO 0
             K::Mcu {
                 firmware: String::new(),
                 clock: DEFAULT_MCU_CLOCK,
+                chip: Default::default(),
             },
             Point::new(0, 0),
         );
@@ -3779,6 +3855,7 @@ R1 resistor 47k AUDIO 0
             K::Mcu {
                 firmware: String::new(),
                 clock: DEFAULT_MCU_CLOCK,
+                chip: Default::default(),
             },
             Point::new(0, 0),
         );
@@ -3953,6 +4030,85 @@ R1 resistor 47k AUDIO 0
         )
         .unwrap();
         assert!(s.labels.is_empty(), "{}", ascii(&s));
+        assert_clear(&s);
+    }
+
+    /// Fail unless the parts `names` are level with each other in each row,
+    /// the rows evenly spaced and the columns lined up.
+    fn assert_rows(s: &Schematic, rows: &[[&str; 2]]) {
+        let at = |name: &str| find(s, name).unwrap().position;
+        let mut ys = Vec::new();
+        for [first, second] in rows {
+            assert_eq!(at(first).y, at(second).y, "{}", ascii(s));
+            assert_eq!(at(first).x, at(rows[0][0]).x, "{}", ascii(s));
+            assert_eq!(at(second).x, at(rows[0][1]).x, "{}", ascii(s));
+            ys.push(at(first).y);
+        }
+        ys.sort();
+        let gaps: Vec<i32> = ys.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(gaps.iter().all(|&g| g == gaps[0]), "{gaps:?}\n{}", ascii(s));
+    }
+
+    #[test]
+    fn matching_chains_on_neighbouring_pins_are_drawn_in_even_rows() {
+        // Either side of the chip, and with more rows than three.
+        for pins in [
+            &["D2", "D3", "D4"][..],
+            &["D8", "D9"],
+            &["A0", "A1", "A2"],
+            &["D2", "D3", "D4", "D5", "D6"],
+        ] {
+            let mut s = lone_chip();
+            let text: String = pins
+                .iter()
+                .enumerate()
+                .map(|(i, pin)| format!("R{i} resistor 220 U1.{pin} N{i}x\nL{i} led red N{i}x 0\n"))
+                .collect();
+            let notes = add_parts(&mut s, &parse_add(&text).unwrap()).unwrap();
+            println!("{pins:?}: {notes:?}\n{}", ascii(&s));
+            assert!(notes.iter().any(|n| n.contains("even rows")), "{notes:?}");
+            assert!(s.labels.is_empty(), "{}", ascii(&s));
+            assert_clear(&s);
+            let names: Vec<(String, String)> = (0..pins.len())
+                .map(|i| (format!("R{i}"), format!("L{i}")))
+                .collect();
+            let rows: Vec<[&str; 2]> = names.iter().map(|(r, l)| [&r[..], &l[..]]).collect();
+            assert_rows(&s, &rows);
+            for (i, pin) in pins.iter().enumerate() {
+                let r = build_netlist(&s).element(&format!("R{i}")).unwrap().nodes[0];
+                assert_eq!(r, chip_net(&s, "U1", pin), "{pin}");
+            }
+        }
+    }
+
+    #[test]
+    fn single_parts_and_open_ends_line_up_too() {
+        for text in [
+            "S1 pushbutton open U1.D2 0\nS2 pushbutton open U1.D3 0\nS3 pushbutton open U1.D4 0",
+            "R1 resistor 1k U1.D2 OUTA\nR2 resistor 1k U1.D3 OUTB",
+        ] {
+            let mut s = lone_chip();
+            let notes = add_parts(&mut s, &parse_add(text).unwrap()).unwrap();
+            println!("{notes:?}\n{}", ascii(&s));
+            assert!(notes.iter().any(|n| n.contains("even rows")), "{notes:?}");
+            assert_apart(&s);
+            let xs: HashSet<i32> = s
+                .components
+                .iter()
+                .filter(|c| matches!(c.kind, K::Switch { .. } | K::Resistor { .. }))
+                .map(|c| c.position.x)
+                .collect();
+            assert_eq!(xs.len(), 1, "{}", ascii(&s));
+        }
+    }
+
+    #[test]
+    fn unlike_chains_are_drawn_one_at_a_time() {
+        let mut s = lone_chip();
+        let text = "R1 resistor 220 U1.D2 X\nL1 led red X 0\nC1 capacitor 100n U1.D3 0";
+        let notes = add_parts(&mut s, &parse_add(text).unwrap()).unwrap();
+        println!("{notes:?}\n{}", ascii(&s));
+        assert!(!notes.iter().any(|n| n.contains("even rows")), "{notes:?}");
         assert_clear(&s);
     }
 

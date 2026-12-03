@@ -27,7 +27,7 @@ const CONTEXT_LIMIT: usize = 24_000;
 
 const INSTRUCTIONS: &str = "\
 You are the assistant built into Dunbrec, a circuit simulator and schematic editor \
-with an ATmega328P (Arduino Uno) emulator. Help the user troubleshoot circuits, \
+with an emulator of the ATmega328P (Arduino Uno) and ATmega168. Help the user troubleshoot circuits, \
 design circuits, and write or debug firmware (AVR assembly or Arduino C++). \
 Be concrete and concise: name parts by their designators, give component values, \
 and explain why. When live readings are included, they are a snapshot taken when \
@@ -117,7 +117,7 @@ R2 resistor 220 U1.D2 SEGA
 R3 resistor 220 U1.D3 SEGB
 ```
 Every LED, and every segment of a display, needs its own resistor in series (about 220 Ω \
-from 5 V, 150 Ω for blue or white). The ATmega328P is powered at 5 V without any wiring. \
+from 5 V, 150 Ω for blue or white). A microcontroller is powered at 5 V without any wiring. \
 A new one has no program unless its value names a file the circuit already has: to give it \
 a new one, follow it with a dunbrec-newfile block. Controlled \
 sources take their two output pins and then their two control pins. A transformer passes \
@@ -269,7 +269,9 @@ fn as_spice(title: &str, schematic: &Schematic, netlist: &Netlist) -> Option<Str
     let renamed = netlist.elements.iter().any(|e| {
         matches!(
             e.kind,
-            ComponentKind::Led { .. } | ComponentKind::Transformer { .. }
+            ComponentKind::Led { .. }
+                | ComponentKind::Transformer { .. }
+                | ComponentKind::OptoCoupler { .. }
         ) || e.kind.led_segments().is_some()
     });
     if renamed {

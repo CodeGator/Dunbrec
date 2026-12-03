@@ -46,14 +46,17 @@
 //! Errors carry the line and column, and every error in the source is
 //! reported, not only the first.
 
+use dunbrec_core::Chip;
 use std::collections::HashMap;
 
 use crate::isa::{
     BRANCH_CLEAR_NAMES, BRANCH_SET_NAMES, CLEAR_NAMES, Form, OPS, Op, REGISTERS, SET_NAMES,
 };
 
-/// Words of flash on the ATmega328P.
-pub const FLASH_WORDS: usize = 16 * 1024;
+/// Words of flash on `chip`.
+pub fn flash_words(chip: Chip) -> usize {
+    chip.flash_bytes() / 2
+}
 
 /// A problem in the source, with its place (both counted from 1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,7 +126,20 @@ impl Assembled {
 ///
 /// Every error found in `source`.
 pub fn assemble(source: &str) -> Result<Assembled, Vec<AsmError>> {
-    let mut asm = Assembler::default();
+    assemble_for(Chip::Atmega328p, source)
+}
+
+/// As [`assemble`], for `chip`: `RAMEND`, `FLASHEND` and how much fits
+/// follow it.
+///
+/// # Errors
+///
+/// Every error found in `source`.
+pub fn assemble_for(chip: Chip, source: &str) -> Result<Assembled, Vec<AsmError>> {
+    let mut asm = Assembler {
+        chip,
+        ..Default::default()
+    };
     asm.pass_one(source);
     asm.pass_two();
     asm.finish(source)
@@ -315,7 +331,7 @@ fn port_bit(name: &str) -> Option<i64> {
 
 /// A chip-defined name (already upper-cased). `data` says whether the
 /// caller wants data-space addresses (LDS, STS) or I/O addresses.
-fn builtin(name: &str, data: bool) -> Option<i64> {
+fn builtin(name: &str, data: bool, chip: Chip) -> Option<i64> {
     if let Some((addr, _)) = REGISTERS.iter().find(|(_, n)| *n == name) {
         let addr = i64::from(*addr);
         return Some(if !data && (0x20..=0x5F).contains(&addr) {
@@ -334,10 +350,10 @@ fn builtin(name: &str, data: bool) -> Option<i64> {
         return Some(v);
     }
     match name {
-        "RAMEND" => Some(0x08FF),
+        "RAMEND" => Some(chip.ramend().into()),
         "SRAM_START" => Some(0x0100),
-        "SRAM_SIZE" => Some(2048),
-        "FLASHEND" => Some(FLASH_WORDS as i64 - 1),
+        "SRAM_SIZE" => Some(chip.sram_bytes() as i64),
+        "FLASHEND" => Some(flash_words(chip) as i64 - 1),
         _ => None,
     }
 }
@@ -351,7 +367,7 @@ pub fn is_mnemonic(name: &str) -> bool {
 /// Is `name` a name the chip defines (a register, a bit, a vector address)?
 pub fn is_chip_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
-    upper == "PC" || builtin(&upper, false).is_some()
+    upper == "PC" || builtin(&upper, false, Chip::default()).is_some()
 }
 
 /// Is `name` a register: `r0` to `r31` or a pointer half (`XL`, `ZH`...)?
@@ -399,6 +415,7 @@ struct Ctx<'a> {
     pc: i64,
     /// True when a number is a data-space address (LDS, STS).
     data: bool,
+    chip: Chip,
 }
 
 /// A problem inside an expression: the byte offset in the expression text.
@@ -614,7 +631,7 @@ impl<'a> Parser<'a> {
         if upper == "PC" {
             return Ok(self.ctx.pc);
         }
-        if let Some(v) = builtin(&upper, self.ctx.data) {
+        if let Some(v) = builtin(&upper, self.ctx.data, self.ctx.chip) {
             return Ok(v);
         }
         self.err(at, format!("'{name}' is not defined"))
@@ -843,6 +860,8 @@ fn parse_string(text: &str) -> Result<Vec<u8>, (usize, String)> {
 
 #[derive(Default)]
 struct Assembler {
+    /// The chip assembled for.
+    chip: Chip,
     lines: Vec<String>,
     symbols: HashMap<String, Sym>,
     /// Labels as written, for the result.
@@ -908,6 +927,7 @@ impl Assembler {
             user: &self.symbols,
             pc: pc as i64,
             data: false,
+            chip: self.chip,
         }
     }
 
@@ -999,7 +1019,7 @@ impl Assembler {
                             self.addr
                         ),
                     ),
-                    Ok(v) if v as usize > FLASH_WORDS => {
+                    Ok(v) if v as usize > flash_words(self.chip) => {
                         self.error(li, op.at, "this address is beyond the end of flash")
                     }
                     Ok(v) => self.addr = v as usize,
@@ -1102,11 +1122,16 @@ impl Assembler {
                     continue;
                 }
             };
-            if st.addr + words.len() > FLASH_WORDS {
+            let room = flash_words(self.chip);
+            if st.addr + words.len() > room {
                 self.error(
                     st.line,
                     st.at,
-                    "the program does not fit: the flash is 16K words (32 KB)",
+                    format!(
+                        "the program does not fit: the flash is {}K words ({} KB)",
+                        room / 1024,
+                        self.chip.flash_bytes() / 1024
+                    ),
                 );
                 continue;
             }
@@ -1294,6 +1319,7 @@ impl Assembler {
             user: &self.symbols,
             pc: pc as i64,
             data: true,
+            chip: self.chip,
         };
         let v = evaluate(&op.text, &ctx).map_err(|e| E::new(op.at + e.at, e.msg))?;
         if !(0..=0xFFFF).contains(&v) {
@@ -1565,8 +1591,8 @@ impl Assembler {
             Form::Branch { .. } => unreachable!("branches are handled by name"),
             Form::Abs22 => {
                 want(1)?;
-                let k = self.number(&ops[0], addr, 0, FLASH_WORDS as i64 - 1, "the word address")?
-                    as u32;
+                let last = flash_words(self.chip) as i64 - 1;
+                let k = self.number(&ops[0], addr, 0, last, "the word address")? as u32;
                 vec![
                     p | (((k >> 17) & 0x1F) << 4 | ((k >> 16) & 1)) as u16,
                     k as u16,

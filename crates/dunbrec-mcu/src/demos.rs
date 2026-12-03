@@ -36,9 +36,9 @@ pub fn demo(name: &str) -> Option<&'static Demo> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Atmega328p, Stop, arduino, asm_text};
+    use crate::{Avr, Stop, arduino, asm_text};
 
-    /// Pin numbers as [`Atmega328p`] counts them: D0 to D13.
+    /// Pin numbers as [`Avr`] counts them: D0 to D13.
     const D4: usize = 4;
     const D5: usize = 5;
     const D6: usize = 6;
@@ -50,13 +50,13 @@ mod tests {
         /// Times (in seconds) at which the watched pin's drive changed.
         changes: Vec<f64>,
         serial: String,
-        chip: Atmega328p,
+        chip: Avr,
     }
 
     /// Run `image` for `seconds` with 2.5 V on every analog input, watching
     /// `pin`.
     fn run(image: &[u8], pin: usize, seconds: f64) -> Seen {
-        let mut chip = Atmega328p::new(image).expect("fits the chip");
+        let mut chip = Avr::new(image).expect("fits the chip");
         let end = (seconds * SECOND as f64) as u64;
         let mut changes = Vec::new();
         let mut last = chip.pin_drives()[pin];
@@ -181,9 +181,14 @@ mod tests {
             return;
         };
         let built = |name: &str| {
-            arduino::build(&cli, name, demo(name).unwrap().sketch)
-                .unwrap_or_else(|e| panic!("{name}: {e}"))
-                .image
+            arduino::build(
+                &cli,
+                dunbrec_core::Chip::Atmega328p,
+                name,
+                demo(name).unwrap().sketch,
+            )
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .image
         };
         let seen = run(&built("blink"), D13, 1.8);
         let g = gaps(&seen.changes);

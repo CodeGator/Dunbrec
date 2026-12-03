@@ -275,6 +275,7 @@ mod tests {
             ComponentKind::Mcu {
                 firmware: String::new(),
                 clock: 16e6,
+                chip: Default::default(),
             },
             ComponentKind::LedBar { colour },
             ComponentKind::SevenSegment { colour, common },

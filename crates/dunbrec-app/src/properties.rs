@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use dunbrec_core::Chip;
 use dunbrec_core::{
     CommonPin, ComponentId, ComponentKind, LedColour, ModelKind, Polarity, STATIONS, Schematic,
     SourceLanguage, Station, SwitchForm, Waveform,
@@ -198,6 +199,7 @@ impl Properties {
             kind @ ComponentKind::VariableCapacitor { .. } => self.variable_capacitor(ui, id, kind),
             ComponentKind::Antenna { stations } => self.antenna(ui, id, stations),
             ComponentKind::Earphone { capacitance } => self.earphone(ui, id, capacitance),
+            ComponentKind::OptoCoupler { ratio } => self.transfer_ratio(ui, id, ratio),
             ComponentKind::Transformer {
                 ratio,
                 primary_inductance,
@@ -288,8 +290,13 @@ impl Properties {
             ComponentKind::Timer555 => description(ui, ABOUT_555),
             ComponentKind::Tlc555 => description(ui, ABOUT_TLC555),
             ComponentKind::Lm393 => description(ui, ABOUT_LM393),
-            ComponentKind::Mcu { firmware, clock } => {
-                self.microcontroller(ui, schematic, id, firmware, clock)
+            ComponentKind::Mcu {
+                firmware,
+                clock,
+                chip,
+            } => {
+                let swapped = chip_choice(ui, id, chip);
+                self.microcontroller(ui, schematic, id, firmware, clock) | swapped
             }
         }
     }
@@ -811,6 +818,32 @@ impl Properties {
         }
     }
 
+    /// An opto-coupler's current transfer ratio, typed and shown as a
+    /// percentage; true if `ratio` changed.
+    fn transfer_ratio(&mut self, ui: &mut Ui, id: ComponentId, ratio: &mut f64) -> bool {
+        const LABEL: &str = "Transfer ratio %";
+        let k = key(id, LABEL);
+        // To four figures, so that 0.07 is not shown as 7.000000000000001.
+        let shown = ((*ratio * 1e6).round() / 1e4).to_string();
+        let Some(text) = self.text_field(ui, &k, LABEL, &shown) else {
+            return false;
+        };
+        match parse_eng(text.trim().trim_end_matches('%')) {
+            Ok(v) if v.is_finite() && v > 0.0 => {
+                self.errors.remove(&k);
+                *ratio = v / 100.0;
+                true
+            }
+            _ => {
+                self.errors.insert(
+                    k,
+                    format!("{LABEL}: '{text}' is not a percentage above zero (try 100)"),
+                );
+                false
+            }
+        }
+    }
+
     /// A plain number, shown without the prefixes of a quantity (0.999, not
     /// "999 m"); true if `value` changed.
     fn number(&mut self, ui: &mut Ui, id: ComponentId, label: &str, value: &mut f64) -> bool {
@@ -1192,6 +1225,29 @@ fn speaker(ui: &mut Ui, id: ComponentId, impedance: &mut f64) -> bool {
     *impedance != before
 }
 
+/// Which chip a microcontroller is. Both have the same pins, so the wiring
+/// stays.
+fn chip_choice(ui: &mut Ui, id: ComponentId, chip: &mut Chip) -> bool {
+    let before = *chip;
+    ui.label("Chip");
+    egui::ComboBox::from_id_salt(("chip", id))
+        .width(CONTROL_WIDTH)
+        .selected_text(chip.name())
+        .show_ui(ui, |ui| {
+            for each in Chip::ALL {
+                let about = format!(
+                    "{}: {} KB of flash, {} KB of RAM",
+                    each.name(),
+                    each.flash_bytes() / 1024,
+                    each.sram_bytes() / 1024
+                );
+                ui.selectable_value(chip, each, about);
+            }
+        });
+    ui.end_row();
+    *chip != before
+}
+
 /// The button that picks a compiled program. True if one was picked.
 fn browse_for_hex(ui: &mut Ui, firmware: &mut String) -> bool {
     let mut changed = false;
@@ -1367,6 +1423,7 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
             ..
         } => "Transformer",
         ComponentKind::Transformer { .. } => "Centre-tapped transformer",
+        ComponentKind::OptoCoupler { .. } => "Opto-coupler",
         ComponentKind::Vcvs { .. } => "Voltage-controlled voltage source",
         ComponentKind::Vccs { .. } => "Voltage-controlled current source",
         ComponentKind::Ccvs { .. } => "Current-controlled voltage source",
@@ -1382,7 +1439,14 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::LedBar { .. } => "LED bar display",
         ComponentKind::SevenSegment { .. } => "7-segment display",
         ComponentKind::FourDigit { .. } => "4-digit 7-segment display",
-        ComponentKind::Mcu { .. } => "Microcontroller (ATmega328P)",
+        ComponentKind::Mcu {
+            chip: Chip::Atmega328p,
+            ..
+        } => "Microcontroller (ATmega328P)",
+        ComponentKind::Mcu {
+            chip: Chip::Atmega168,
+            ..
+        } => "Microcontroller (ATmega168)",
         ComponentKind::OpAmp { .. } => "Operational amplifier",
         ComponentKind::Timer555 => "NE555 timer",
         ComponentKind::Tlc555 => "CMOS 555 timer",

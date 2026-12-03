@@ -715,6 +715,7 @@ mod tests {
                 K::Mcu {
                     firmware: "builtin:pot-pwm-serial".into(),
                     clock: 16e6,
+                    chip: Default::default(),
                 },
                 &pins,
             )
@@ -754,6 +755,7 @@ mod tests {
                 K::Mcu {
                     firmware: "fw.hex".into(),
                     clock: 16e6,
+                    chip: Default::default(),
                 },
                 &pins,
             )

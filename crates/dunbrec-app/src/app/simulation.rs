@@ -94,6 +94,27 @@ impl DunbrecApp {
         if plain(Key::S) {
             self.active_mut().canvas.cancel();
         }
+        // Not Ctrl with + and -, which size the whole interface. On many
+        // keyboards + takes Shift.
+        let zoom_key = |key| ctx.input(|i| i.key_pressed(key) && !i.modifiers.command);
+        if zoom_key(Key::Plus) || zoom_key(Key::Equals) {
+            self.active_mut().canvas.zoom_in();
+        }
+        if zoom_key(Key::Minus) {
+            self.active_mut().canvas.zoom_out();
+        }
+        if plain(Key::Num0) {
+            self.active_mut().canvas.actual_size();
+        }
+        if plain(Key::F) {
+            self.fit_circuit();
+        }
+    }
+
+    /// Show the whole of the active circuit.
+    pub(super) fn fit_circuit(&mut self) {
+        let circuit = &mut self.circuits[self.active];
+        circuit.canvas.fit(circuit.doc.schematic());
     }
 
     /// Logic LEDs whose input is high: from the running simulation, or
@@ -269,8 +290,9 @@ impl DunbrecApp {
             return;
         }
         let circuit = self.active_mut();
+        let chip = crate::code_ui::chip_of(circuit.doc.schematic(), name);
         if let Some(file) = circuit.doc.schematic().sources.get(name) {
-            circuit.code.build_sketch(ctx, name, &file.text);
+            circuit.code.build_sketch(ctx, name, &file.text, chip);
         }
     }
 
@@ -287,7 +309,7 @@ impl DunbrecApp {
         // once they all have (see `continue_run`).
         let sketches = unbuilt_sketches(&netlist, &self.active().firmware_files());
         if !sketches.is_empty() {
-            for (name, _) in &sketches {
+            for (name, ..) in &sketches {
                 self.active_mut().code.forget_failure(name);
             }
             self.simulation = Simulation::Building {
@@ -296,7 +318,8 @@ impl DunbrecApp {
             return;
         }
         self.bench.clear_readings();
-        let speed = self.bench.run_speed(has_mcu(&netlist));
+        self.follow_saved_speed();
+        let speed = self.bench.run_speed(worked_by_eye(&netlist));
         let models = self.active().doc.schematic().models.clone();
         let files = self.active().firmware_files();
         self.serial.clear();
@@ -305,26 +328,56 @@ impl DunbrecApp {
         self.debugger.load(&netlist, &files);
         self.debug_loaded = Some(self.active().netlist.0);
         let debug = self.debugger.setup(&netlist, paused);
-        match LiveSim::start_debug(netlist, models, self.bench.max_step(), speed, &files, debug) {
+        let max_step = self.bench.max_step();
+        match LiveSim::start_debug(netlist, models, max_step, speed, &files, debug) {
             Ok(sim) => {
                 self.debugger.sim_started();
                 let generation = self.active().doc.generation();
-                self.simulation = Simulation::Running(Box::new(Run::new(sim, speed, generation)));
+                self.simulation =
+                    Simulation::Running(Box::new(Run::new(sim, speed, max_step, generation)));
             }
             Err(e) => self.simulation = Simulation::failed(e),
         }
     }
 
-    /// Tell a running simulation when the speed to run at changes: another
-    /// choice, another time base, or an instrument opening or closing.
+    /// Show the speed the active circuit holds, which opening another
+    /// circuit or undoing may have changed.
+    fn follow_saved_speed(&mut self) {
+        let saved = self.active().doc.schematic().speed;
+        self.bench.follow_speed(saved);
+    }
+
+    /// The speed box of the toolbar. What is chosen is a change to the
+    /// circuit, saved with it.
+    pub(super) fn speed_choice(&mut self, ui: &mut egui::Ui) {
+        self.follow_saved_speed();
+        let ours = self.circuit_in_front();
+        let changed = ui
+            .add_enabled_ui(ours, |ui| self.bench.speed_combo(ui))
+            .inner;
+        if changed {
+            let speed = self.bench.speed_to_save();
+            self.active_mut().doc.edit(|s| s.speed = speed);
+        }
+    }
+
+    /// Tell a running simulation when the speed to run at, or the longest
+    /// step to take, changes: another choice, another time base or span, or
+    /// an instrument opening or closing.
     pub(super) fn sync_speed(&mut self) {
+        self.follow_saved_speed();
         let Simulation::Running(run) = &mut self.simulation else {
             return;
         };
-        let speed = self.bench.run_speed(has_mcu(&run.sim.netlist));
+        let speed = self.bench.run_speed(worked_by_eye(&run.sim.netlist));
         if speed != run.speed {
             run.sim.send(Command::SetSpeed(speed));
             run.speed = speed;
+        }
+        let max_step = self.bench.max_step();
+        if max_step != run.max_step {
+            run.sim.send(Command::SetMaxStep(max_step));
+            run.max_step = max_step;
         }
     }
 
@@ -339,7 +392,7 @@ impl DunbrecApp {
         };
         let files = self.active().firmware_files();
         let sketches = unbuilt_sketches(&self.active().netlist.1, &files);
-        let Some((name, text)) = sketches.first() else {
+        let Some((name, text, chip)) = sketches.first() else {
             self.start_sim_with(paused);
             ctx.request_repaint();
             return;
@@ -350,7 +403,7 @@ impl DunbrecApp {
         }
         let failed = sketches
             .iter()
-            .find_map(|(name, text)| Some((name, code.build_failure(name, text)?)));
+            .find_map(|(name, text, chip)| Some((name, code.build_failure(name, text, *chip)?)));
         match failed {
             Some((name, why)) => {
                 self.simulation =
@@ -368,7 +421,7 @@ impl DunbrecApp {
                     .with_detail(why),
                 );
             }
-            None => code.build_sketch(ctx, name, text),
+            None => code.build_sketch(ctx, name, text, *chip),
         }
         ctx.request_repaint();
     }
@@ -449,6 +502,7 @@ impl DunbrecApp {
             }
         }
         self.bench.scope.update();
+        self.bench.spectrum.update();
         if let Some(e) = error {
             self.stop_sim();
             self.simulation = Simulation::failed(format!("Simulation stopped: {e}"));
@@ -564,7 +618,7 @@ impl DunbrecApp {
                 }
                 ui.separator();
                 ui.label("Speed");
-                self.bench.speed_combo(ui);
+                self.speed_choice(ui);
                 if let Some(run) = self.simulation.run() {
                     // Fixed-width slots: the text changes every frame, and
                     // a label that grows or shrinks would shove everything
@@ -678,12 +732,7 @@ impl DunbrecApp {
         let map = &circuit.node_map.1;
         let mut probe_clicked = false;
         if self.bench.show_scope {
-            let (timebase_changed, clicked) =
-                self.bench.scope_window(ctx, s, netlist, map, probing);
-            probe_clicked |= clicked;
-            if timebase_changed && let Some(live) = self.simulation.sim_mut() {
-                live.send(Command::SetMaxStep(self.bench.max_step()));
-            }
+            probe_clicked |= self.bench.scope_window(ctx, s, netlist, map, probing);
         }
         if self.bench.show_meter {
             let running = self.simulation.run().is_some();
@@ -705,6 +754,16 @@ impl DunbrecApp {
                 self.bench
                     .logic_window(ctx, s, &circuit.netlist.1, &circuit.node_map.1, probing);
         }
+        if self.bench.show_spectrum {
+            let s = circuit.doc.schematic();
+            probe_clicked |= self.bench.spectrum_window(
+                ctx,
+                s,
+                &circuit.netlist.1,
+                &circuit.node_map.1,
+                probing,
+            );
+        }
         self.serial.window(ctx);
         if probe_clicked {
             circuit.canvas.tool = Tool::Probe;
@@ -724,7 +783,8 @@ impl DunbrecApp {
     }
 
     /// What the open instruments show, for the assistant: the oscilloscope's
-    /// channels, the multimeter, and the stopped microcontroller.
+    /// and logic analyser's channels, the multimeter, and the stopped
+    /// microcontroller.
     pub(super) fn instrument_sections(&self) -> Vec<(String, Vec<String>)> {
         let mut out = Vec::new();
         let (s, netlist, map) = (
@@ -768,6 +828,33 @@ impl DunbrecApp {
                     format!(
                         "Oscilloscope ({} per division, measured over the screen)",
                         format_value(self.bench.scope.time_per_div, "s")
+                    ),
+                    lines,
+                ));
+            }
+        }
+        if self.bench.show_logic {
+            let channels: Vec<(usize, String)> = self
+                .bench
+                .logic_probes
+                .iter()
+                .enumerate()
+                .filter_map(|(ch, probe)| {
+                    let net = match map.node_at(s, netlist, (*probe)?) {
+                        Some(n) if n.is_ground() => "0 (ground)".to_string(),
+                        Some(n) => netlist.nodes[n.0].name.clone(),
+                        None => return None,
+                    };
+                    Some((ch, net))
+                })
+                .collect();
+            let lines = self.bench.logic.report(&channels);
+            if !lines.is_empty() {
+                out.push((
+                    format!(
+                        "Logic analyser ({} on the screen; its channels D0 to D7 are not chip \
+                         pins)",
+                        format_value(self.bench.logic.window(), "s")
                     ),
                     lines,
                 ));
@@ -855,6 +942,7 @@ impl DunbrecApp {
         } else {
             Vec::new()
         };
+        self.circuits[self.active].canvas.overview = !self.settings.no_overview_map;
         // The panels borrow the parts of the circuit one by one.
         let dc_pending = self.circuits[self.active].dc_pending();
         let OpenCircuit {
@@ -1079,9 +1167,7 @@ impl DunbrecApp {
         if let Some(file) = self.take_new_file(made)
             && sketch
         {
-            self.active_mut()
-                .code
-                .build_sketch(ctx, &file.name, &file.text);
+            self.build_new_sketch(ctx, &file);
         }
     }
 
@@ -1121,11 +1207,16 @@ impl DunbrecApp {
         if let Some(file) = self.take_new_file(Ok(file))
             && sketch
         {
-            self.active_mut()
-                .code
-                .build_sketch(ctx, &file.name, &file.text);
+            self.build_new_sketch(ctx, &file);
         }
         Ok(said)
+    }
+
+    /// Build a sketch just made, for the chip it was given to.
+    fn build_new_sketch(&mut self, ctx: &egui::Context, file: &NewFile) {
+        let circuit = self.active_mut();
+        let chip = crate::code_ui::chip_of(circuit.doc.schematic(), &file.name);
+        circuit.code.build_sketch(ctx, &file.name, &file.text, chip);
     }
 
     /// List a source file just made for the active circuit in the project, or

@@ -185,6 +185,30 @@ pub(crate) fn examples() -> &'static [Example] {
                     the variable capacitor to find the stations",
             build: crystal_radio,
         },
+        Example {
+            name: "Centre-tapped power supply",
+            category: Category::Power,
+            about: "Mains to about 15 V DC with a centre-tapped transformer and two diodes",
+            build: centre_tapped_supply,
+        },
+        Example {
+            name: "Arduino blink (ATmega168)",
+            category: Category::Microcontrollers,
+            about: "The same blink on the ATmega168 of older boards",
+            build: atmega168_blink,
+        },
+        Example {
+            name: "Square wave harmonics",
+            category: Category::Basics,
+            about: "Probe VIN and VOUT with the spectrum analyser",
+            build: square_wave_harmonics,
+        },
+        Example {
+            name: "Opto-coupler",
+            category: Category::Basics,
+            about: "A switch on one supply works an LED on another",
+            build: opto_coupler,
+        },
     ]
 }
 
@@ -705,6 +729,7 @@ fn mcu(program: &str) -> K {
     K::Mcu {
         firmware: format!("{}{program}", dunbrec_mcu::firmware::BUILTIN_PREFIX),
         clock: dunbrec_core::DEFAULT_MCU_CLOCK,
+        chip: Default::default(),
     }
 }
 
@@ -729,6 +754,17 @@ pub(crate) fn arduino_blink() -> Schematic {
     place(&mut s, K::LogicLed, 12, -3, Rotation::R0); // input (9,-3)
     wire(&mut s, &[(6, -3), (9, -3)]);
     s.add_label("D13", Point::new(7, -3));
+    s
+}
+
+/// [`arduino_blink`] with an ATmega168 as the chip.
+pub(crate) fn atmega168_blink() -> Schematic {
+    let mut s = arduino_blink();
+    for c in &mut s.components {
+        if let K::Mcu { chip, .. } = &mut c.kind {
+            *chip = dunbrec_core::Chip::Atmega168;
+        }
+    }
     s
 }
 
@@ -893,6 +929,74 @@ pub(crate) fn rc_lowpass() -> Schematic {
     )
 }
 
+/// A 1 kHz square wave, ±1 V, and the same after a low-pass filter. On the
+/// spectrum analyser VIN is odd harmonics (1.27 V at 1 kHz, a third of that
+/// at 3 kHz and so on); VOUT shows the filter taking more from the higher
+/// ones.
+pub(crate) fn square_wave_harmonics() -> Schematic {
+    ladder(
+        K::VoltageSource {
+            waveform: Waveform::Pulse {
+                v1: -1.0,
+                v2: 1.0,
+                delay: 0.0,
+                rise: 1e-6,
+                fall: 1e-6,
+                width: 499e-6,
+                period: 1e-3,
+            },
+        },
+        (r(1e3), Rotation::R0),
+        vec![c(100e-9)],
+        Rotation::R90,
+    )
+}
+
+/// The closed switch puts 11 mA through the opto-coupler's LED, which turns
+/// on its transistor to light an LED from a 12 V supply of its own. Open the
+/// switch to put it out.
+/// The two sides share no wire. Voltages are read from ground, so the 12 V
+/// side is given its zero through 1 MΩ, which carries next to nothing.
+pub(crate) fn opto_coupler() -> Schematic {
+    let mut s = Schematic::new();
+    // A (-3,-2), K (-3,2), C (3,-2), E (3,2).
+    place(&mut s, K::OptoCoupler { ratio: 1.0 }, 0, 0, Rotation::R0);
+    let source = |volts| K::VoltageSource {
+        waveform: Waveform::Dc(volts),
+    };
+    // The input side.
+    place(&mut s, source(5.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    let switch = K::Switch {
+        closed: true,
+        r_on: SWITCH_R_ON,
+        r_off: SWITCH_R_OFF,
+        momentary: false,
+    };
+    place(&mut s, switch, -13, -5, Rotation::R0); // (-15,-5) (-11,-5)
+    place(&mut s, r(330.0), -8, -5, Rotation::R0); // (-10,-5) (-6,-5)
+    wire(&mut s, &[(-18, -2), (-18, -5), (-15, -5)]);
+    wire(&mut s, &[(-11, -5), (-10, -5)]);
+    wire(&mut s, &[(-6, -5), (-3, -5), (-3, -2)]);
+    wire(&mut s, &[(-3, 2), (-3, 5), (-18, 5), (-18, 2)]);
+    place(&mut s, K::Ground, -18, 5, Rotation::R0);
+    s.add_label("IN", Point::new(-3, -4));
+    // The output side: its LED's anode is towards the supply.
+    place(&mut s, source(12.0), 20, 0, Rotation::R0); // (20,-2) (20,2)
+    place(&mut s, r(1e3), 14, -8, Rotation::R0); // (12,-8) (16,-8)
+    let red = K::Led {
+        colour: LedColour::Red,
+    };
+    place(&mut s, red, 8, -8, Rotation::R180); // A (10,-8) K (6,-8)
+    wire(&mut s, &[(20, -2), (20, -8), (16, -8)]);
+    wire(&mut s, &[(12, -8), (10, -8)]);
+    wire(&mut s, &[(6, -8), (3, -8), (3, -2)]);
+    wire(&mut s, &[(3, 2), (3, 5), (20, 5), (20, 2)]);
+    place(&mut s, r(1e6), 20, 7, Rotation::R90); // (20,5) (20,9)
+    place(&mut s, K::Ground, 20, 9, Rotation::R0);
+    s.add_label("VOUT", Point::new(3, -4));
+    s
+}
+
 /// 1N4148 into a smoothing capacitor and 1 kΩ load, from 10 V 50 Hz.
 pub(crate) fn half_wave_rectifier() -> Schematic {
     ladder(
@@ -961,6 +1065,53 @@ pub(crate) fn regulated_supply() -> Schematic {
     }
     s.add_label("VDC", Point::new(19, -8));
     s.add_label("VOUT", Point::new(45, -8));
+    s
+}
+
+/// The job of [`transformer_supply`] done with two diodes: the centre tap is
+/// ground, and the two ends of the secondary take turns to feed the output.
+/// Only one diode is in the way, so it gives a little more than a bridge, from
+/// a secondary of twice the turns. Scope AC1, AC2 and VOUT.
+pub(crate) fn centre_tapped_supply() -> Schematic {
+    let mut s = Schematic::new();
+    place(&mut s, sine(325.0, 50.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    let mut transformer = K::transformer(true);
+    if let K::Transformer {
+        ratio,
+        primary_resistance,
+        secondary_resistance,
+        ..
+    } = &mut transformer
+    {
+        // 11.5 V each side of the tap.
+        (*ratio, *primary_resistance, *secondary_resistance) = (10.0, 40.0, 0.4);
+    }
+    // P1 (-8,-2) P2 (-8,2) S1 (-2,-2) CT (-2,0) S2 (-2,2).
+    place(&mut s, transformer, -5, 0, Rotation::R0);
+    place(&mut s, K::Ground, -13, 2, Rotation::R0);
+    wire(&mut s, &[(-18, -2), (-8, -2)]);
+    wire(&mut s, &[(-18, 2), (-8, 2)]);
+    for y in [-8, 4] {
+        let diode = K::Diode {
+            model: GENERIC_DIODE.into(),
+        };
+        place(&mut s, diode, 6, y, Rotation::R0); // A (4,y) K (8,y)
+    }
+    wire(&mut s, &[(-2, -2), (-2, -8), (4, -8)]);
+    wire(&mut s, &[(-2, 2), (-2, 4), (4, 4)]);
+    wire(&mut s, &[(8, 4), (10, 4), (10, -8)]);
+    wire(&mut s, &[(8, -8), (22, -8)]);
+    wire(&mut s, &[(-2, 0), (2, 0), (2, 8), (22, 8)]);
+    place(&mut s, c(470e-6), 16, 0, Rotation::R90); // (16,-2) (16,2)
+    place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
+    for x in [16, 22] {
+        across_the_rails(&mut s, x);
+    }
+    place(&mut s, K::Ground, 13, 8, Rotation::R0);
+    s.add_label("VIN", Point::new(-14, -2));
+    s.add_label("AC1", Point::new(0, -8));
+    s.add_label("AC2", Point::new(-1, 4));
+    s.add_label("VOUT", Point::new(19, -8));
     s
 }
 
@@ -1257,7 +1408,10 @@ mod tests {
                 "Voltage divider" => assert!((vout - 5.0).abs() < 1e-9),
                 "Common-emitter amplifier" => assert!(vout > 3.0 && vout < 10.0, "VOUT = {vout}"),
                 // Sine sources are 0 V at the operating point.
-                "RC low-pass filter" | "Half-wave rectifier" | "Transformer power supply" => {
+                "RC low-pass filter"
+                | "Half-wave rectifier"
+                | "Transformer power supply"
+                | "Centre-tapped power supply" => {
                     assert!(vout.abs() < 1e-6, "{vout}")
                 }
                 "Regulated power supply" => assert!(vout.abs() < 0.05, "{vout}"),
@@ -1280,6 +1434,10 @@ mod tests {
                     assert!((vout - 4.5).abs() < 0.2, "VOUT = {vout}");
                     assert!(op.voltage_by_name("SPK").unwrap().abs() < 1e-3);
                 }
+                // Switch closed: the transistor is fully on.
+                "Opto-coupler" => assert!(vout > 0.0 && vout < 0.5, "VOUT = {vout}"),
+                // The square wave starts low, at -1 V.
+                "Square wave harmonics" => assert!((vout + 1.0).abs() < 0.01, "VOUT = {vout}"),
                 other => panic!("no expectation for {other}"),
             }
         }
@@ -1494,6 +1652,102 @@ mod tests {
     }
 
     #[test]
+    fn the_centre_tapped_supply_is_fed_by_each_end_in_turn() {
+        let s = centre_tapped_supply();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        assert!(circuit.warnings().is_empty(), "{:?}", circuit.warnings());
+        let nets = ["AC1", "AC2", "VOUT"];
+        let [one, two, out] = swings(&s, 0.2, 0.1, nets);
+        // The two ends swing alike, either side of the grounded tap.
+        for (low, high) in [one, two] {
+            assert!(high > 15.0 && high < 17.0 && low < -15.0, "{low} .. {high}");
+        }
+        assert!(out.0 > 14.5 && out.1 < 16.0, "{out:?}");
+        // Topped up every half cycle: little ripple.
+        assert!(out.1 - out.0 > 0.1 && out.1 - out.0 < 0.5, "{out:?}");
+    }
+
+    #[test]
+    fn examples_to_watch_or_work_run_in_real_time_on_auto() {
+        for (name, by_eye) in [
+            ("555 LED blinker", true),
+            ("555 one-shot", true),
+            ("Binary counter", true),
+            ("Logic gates", true),
+            ("Relay driver", true),
+            ("Arduino blink", true),
+            ("Common-emitter amplifier", false),
+            ("Transformer power supply", false),
+        ] {
+            let ex = examples().iter().find(|e| e.name == name).unwrap();
+            let netlist = build_netlist(&(ex.build)());
+            assert_eq!(crate::app::worked_by_eye(&netlist), by_eye, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_square_wave_has_the_harmonics_the_analyser_should_find() {
+        use dunbrec_instruments::Spectrum;
+        use dunbrec_sim::{TransientOptions, transient};
+        let netlist = build_netlist(&square_wave_harmonics());
+        let circuit = Circuit::from_netlist(&netlist, &Default::default()).unwrap();
+        let mut analyser = Spectrum::default();
+        let options =
+            TransientOptions::new(analyser.record() * 1.5).with_max_step(analyser.sample_step());
+        let res = transient(circuit, options).unwrap();
+        let peaks = |analyser: &mut Spectrum, name| {
+            analyser.clear();
+            for (&t, &v) in res.times.iter().zip(res.voltage(name).unwrap()) {
+                analyser.push(t, v);
+            }
+            analyser.update();
+            analyser.reading().unwrap().peaks.clone()
+        };
+        let input = peaks(&mut analyser, "VIN");
+        // Half way between harmonics the screen is clear.
+        let reading = analyser.reading().unwrap();
+        for hz in [200.0, 600.0, 1800.0, 2000.0, 9800.0] {
+            let level = reading.lines[(hz / reading.spacing).round() as usize];
+            assert!(level < 2e-3, "{hz} Hz: {level}");
+        }
+        let output = peaks(&mut analyser, "VOUT");
+        for (found, harmonic) in input.iter().zip([1.0, 3.0, 5.0]) {
+            assert!((found.frequency - harmonic * 1e3).abs() < 5.0, "{input:?}");
+            assert!(
+                (found.amplitude * harmonic - 1.273).abs() < 0.03,
+                "{input:?}"
+            );
+        }
+        // The filter, 3 dB down at 1.6 kHz: |H| = 1 / sqrt(1 + (f/fc)^2).
+        for (i, harmonic) in [1.0_f64, 3.0, 5.0].into_iter().enumerate() {
+            let gain = output[i].amplitude / input[i].amplitude;
+            let ideal = 1.0 / (1.0 + (harmonic * 1e3 / 1591.5).powi(2)).sqrt();
+            assert!((gain - ideal).abs() < 0.02, "{harmonic}: {gain} {ideal}");
+        }
+    }
+
+    #[test]
+    fn the_opto_coupler_switches() {
+        let led_current = |closed: bool| {
+            let mut s = opto_coupler();
+            for c in &mut s.components {
+                if let K::Switch { closed: c, .. } = &mut c.kind {
+                    *c = closed;
+                }
+            }
+            let netlist = build_netlist(&s);
+            let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+            let op = operating_point(&circuit).unwrap();
+            // The only LED part: the one the output lights.
+            op.current("LED1").unwrap()
+        };
+        assert!(led_current(false).abs() < 1e-6, "{}", led_current(false));
+        let on = led_current(true);
+        assert!((8e-3..11e-3).contains(&on), "{on}");
+    }
+
+    #[test]
     fn arduino_examples_run() {
         use dunbrec_sim::{TransientOptions, transient};
         let run = |s: &Schematic, t: f64| {
@@ -1502,6 +1756,16 @@ mod tests {
             transient(circuit, TransientOptions::new(t).with_max_step(1e-3)).unwrap()
         };
         let res = run(&arduino_blink(), 0.6);
+        assert!(*res.voltage("D13").unwrap().last().unwrap() > 4.5);
+        let small = atmega168_blink();
+        assert!(small.components.iter().any(|c| matches!(
+            c.kind,
+            K::Mcu {
+                chip: dunbrec_core::Chip::Atmega168,
+                ..
+            }
+        )));
+        let res = run(&small, 0.6);
         assert!(*res.voltage("D13").unwrap().last().unwrap() > 4.5);
         let res = run(&arduino_fade(), 0.6);
         let v = *res.voltage("VOUT").unwrap().last().unwrap();

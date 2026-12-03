@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–21, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–25, see File → Open example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -26,7 +26,7 @@ cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schemati
 | `dunbrec-core` | Schematic data model, units, device models, parts library, netlister |
 | `dunbrec-io` | `.dbr` format, SPICE import/export, KiCad import, automatic layout |
 | `dunbrec-sim` | Simulation engine: MNA, Newton-Raphson, DC/sweep/AC/transient, device models |
-| `dunbrec-mcu` | ATmega328P emulator (AVR core and peripherals), Intel HEX, a small assembler |
+| `dunbrec-mcu` | ATmega328P and ATmega168 emulator (AVR core and peripherals), Intel HEX, a small assembler |
 | `dunbrec-instruments` | Oscilloscope and multimeter signal processing |
 | `dunbrec-app` | egui/eframe desktop application |
 
@@ -150,6 +150,13 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - **Edits:** go on with an edit that may span a save using `Document::continue_edit`, not
   `schematic_mut` (which is for changes that are not edits). Test saving while typing with real key
   events.
+- **Crash recovery** (`recovery.rs`, `app/recover.rs`): each dirty circuit or program has a copy
+  in `%APPDATA%\Dunbrec\data\recovery\<session>`, brought up to date at the end of a frame. A
+  session holds a lock on its folder; one whose lock can be taken was not closed properly, and its
+  copies are offered when their project is opened. Only `on_exit` removes a session's folder: don't
+  do it on drop, which a panic also reaches. Copies are found by the project file's path, so a
+  project renamed or moved after a crash is not offered them. State of a circuit that saving
+  depends on must go in `Snapshot`. Only `start` turns it on, so tests don't touch the real folder.
 - Ctrl+Tab is taken in `raw_input_hook`, before egui sees it.
 
 ## Projects and source files
@@ -201,6 +208,9 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   chains, then parts of 3 to 8 pins (`try_wire_many`); what is left gets a tidy drawing
   (`tidy.rs`) or labels. How a drawing looks is not tested: render a few to judge a change.
   `name_chips` accepts the ways models write a chip's pin.
+- Before those turns, `part_edits/rows.rs` draws alike chains of one suggestion (ending at ground
+  or a name) from neighbouring pins on one side of a part in even rows, a whole group or none.
+  It shares the clearance rules with single chains (`Around`).
 - `part_edits/rewire.rs` moves a pin: it takes out the branch serving only that pin, draws a new
   one, and `holds` checks that the pins not being moved are connected as before.
 - **Claude Code** (`ai/claude_code.rs`) runs with no tools in an empty temporary folder. It reads
@@ -292,5 +302,6 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - Trying a real model through a temporary test: remove the test afterwards, and keep Claude Code
   tries few (they use the user's plan).
 - Screenshots come from a temporary patch that sets a scene and sends
-  `ViewportCommand::Screenshot`: give it a project, drop input, retitle the window, use a release
-  build and separate settings, and hide file paths. Restore the files afterwards.
+  `ViewportCommand::Screenshot`: give it a project, drop input, retitle the window, use separate
+  settings, and hide file paths. Restore the files afterwards. A release build for the README's
+  pictures; to check how something looks, `cargo build` is enough and far quicker.

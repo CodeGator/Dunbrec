@@ -1,6 +1,6 @@
 //! Microcontroller emulation for Dunbrec.
 //!
-//! [`Atmega328p`] runs real compiled AVR firmware (the chip on the Arduino
+//! [`Avr`] runs real compiled AVR firmware (the chip on the Arduino
 //! Uno and Nano) instruction by instruction, with the peripherals most
 //! hobby firmware relies on:
 //!
@@ -12,10 +12,10 @@
 //! * USART transmit (`Serial.print`), including the waveform on the TX pin.
 //!
 //! The emulator knows nothing about circuits. A host (the simulator) runs
-//! it in slices with [`Atmega328p::run`], which stops whenever the outside
+//! it in slices with [`Avr::run`], which stops whenever the outside
 //! world matters: a pin's drive changed, or the ADC needs an analog sample.
-//! The host feeds pin levels back with [`Atmega328p::set_input`] and
-//! analog voltages with [`Atmega328p::set_analog`].
+//! The host feeds pin levels back with [`Avr::set_input`] and
+//! analog voltages with [`Avr::set_analog`].
 //!
 //! Firmware comes from Intel HEX files ([`hex`]), as produced by the Arduino
 //! IDE ("Export Compiled Binary") or `avr-objcopy`, or from the built-in
@@ -36,8 +36,7 @@ pub mod process;
 pub mod programs;
 
 pub use avr::{
-    ARDUINO_NAMES, Atmega328p, CpuSnapshot, DEFAULT_CLOCK, FLASH_BYTES, PIN_COUNT, PIN_NAMES,
-    PinDrive, Stop, TooLarge,
+    ARDUINO_NAMES, Avr, CpuSnapshot, DEFAULT_CLOCK, PIN_COUNT, PIN_NAMES, PinDrive, Stop, TooLarge,
 };
 
 #[cfg(test)]

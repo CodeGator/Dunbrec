@@ -17,6 +17,7 @@
 //! sketch is compiled only when it has changed: the simulation uses the build
 //! of exactly its text, which the application makes before it starts a run.
 
+use dunbrec_core::Chip;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -27,8 +28,13 @@ use std::time::Duration;
 
 use crate::process;
 
-/// The board every sketch is built for.
-pub const FQBN: &str = "arduino:avr:uno";
+/// The board a sketch for `chip` is built for.
+pub fn fqbn(chip: Chip) -> &'static str {
+    match chip {
+        Chip::Atmega328p => "arduino:avr:uno",
+        Chip::Atmega168 => "arduino:avr:nano:cpu=atmega168",
+    }
+}
 
 /// The longest a build may take. The first one after installing compiles the
 /// Arduino core too, and takes a minute or so.
@@ -230,7 +236,7 @@ pub fn close() {
 ///
 /// If the sketch does not compile, the tool or its AVR core is missing, the
 /// build takes too long, or Dunbrec is closing.
-pub fn build(cli: &Path, name: &str, source: &str) -> Result<BuildOutput, BuildError> {
+pub fn build(cli: &Path, chip: Chip, name: &str, source: &str) -> Result<BuildOutput, BuildError> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let sketch = sketch_name(name);
     let root = std::env::temp_dir().join(format!(
@@ -244,13 +250,14 @@ pub fn build(cli: &Path, name: &str, source: &str) -> Result<BuildOutput, BuildE
     if CLOSING.load(Ordering::Relaxed) {
         return Err(BuildError::Other("Dunbrec is closing".into()));
     }
-    let result = build_in(cli, &sketch, source, &root);
+    let result = build_in(cli, chip, &sketch, source, &root);
     let _ = std::fs::remove_dir_all(&root);
     result
 }
 
 fn build_in(
     cli: &Path,
+    chip: Chip,
     sketch: &str,
     source: &str,
     root: &Path,
@@ -265,7 +272,13 @@ fn build_in(
 
     let mut compile = process::command(cli);
     compile
-        .args(["compile", "--no-color", "--fqbn", FQBN, "--output-dir"])
+        .args([
+            "compile",
+            "--no-color",
+            "--fqbn",
+            fqbn(chip),
+            "--output-dir",
+        ])
         .arg(&out)
         .arg(&folder);
     let (ok, log) = process::run_limited(compile, BUILD_LIMIT, &CLOSING).map_err(|e| {
@@ -314,24 +327,27 @@ pub fn hash_of(source: &str) -> u64 {
     h.finish()
 }
 
-static BUILT: Mutex<Option<HashMap<u64, Vec<u8>>>> = Mutex::new(None);
+/// Built images, by chip and the hash of the sketch.
+type Images = HashMap<(Chip, u64), Vec<u8>>;
 
-/// Remember the image built from `source`.
-pub fn remember(source: &str, image: Vec<u8>) {
+static BUILT: Mutex<Option<Images>> = Mutex::new(None);
+
+/// Remember the image built from `source` for `chip`.
+pub fn remember(chip: Chip, source: &str, image: Vec<u8>) {
     BUILT
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(HashMap::new)
-        .insert(hash_of(source), image);
+        .insert((chip, hash_of(source)), image);
 }
 
-/// The image last built from exactly this `source`, if any.
-pub fn cached_image(source: &str) -> Option<Vec<u8>> {
+/// The image last built for `chip` from exactly this `source`, if any.
+pub fn cached_image(chip: Chip, source: &str) -> Option<Vec<u8>> {
     BUILT
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()?
-        .get(&hash_of(source))
+        .get(&(chip, hash_of(source)))
         .cloned()
 }
 
@@ -400,17 +416,26 @@ Error during build: exit status 1
 
     #[test]
     fn a_missing_tool_is_explained() {
-        let err = build(Path::new("no/such/arduino-cli"), "x", BLINK).unwrap_err();
+        let err = build(
+            Path::new("no/such/arduino-cli"),
+            Chip::Atmega328p,
+            "x",
+            BLINK,
+        )
+        .unwrap_err();
         assert!(matches!(err, BuildError::NoToolchain(_)), "{err:?}");
         assert!(err.to_string().contains("winget install"), "{err}");
     }
 
     #[test]
     fn built_images_are_remembered_by_their_text() {
-        assert_eq!(cached_image("never built"), None);
-        remember("some sketch", vec![1, 2, 3]);
-        assert_eq!(cached_image("some sketch"), Some(vec![1, 2, 3]));
-        assert_eq!(cached_image("some sketch "), None);
+        assert_eq!(cached_image(Chip::Atmega328p, "never built"), None);
+        remember(Chip::Atmega328p, "some sketch", vec![1, 2, 3]);
+        assert_eq!(
+            cached_image(Chip::Atmega328p, "some sketch"),
+            Some(vec![1, 2, 3])
+        );
+        assert_eq!(cached_image(Chip::Atmega328p, "some sketch "), None);
     }
 
     #[cfg(windows)]
@@ -443,11 +468,11 @@ Error during build: exit status 1
             eprintln!("arduino-cli not installed: skipped");
             return;
         };
-        let built = build(&cli, "blink", BLINK).expect("the sketch builds");
+        let built = build(&cli, Chip::Atmega328p, "blink", BLINK).expect("the sketch builds");
         assert!(built.image.len() > 500, "{} bytes", built.image.len());
         // The compiled program toggles the LED pin (PB5): run it for one
         // second of chip time and count the changes of PORTB.
-        let mut chip = crate::Atmega328p::new(&built.image).unwrap();
+        let mut chip = crate::Avr::new(&built.image).unwrap();
         let mut changes = 0;
         let mut last = chip.pin_drives();
         let end = 16_000_000u64;
@@ -475,7 +500,9 @@ Error during build: exit status 1
             return;
         };
         let source = "void setup() {}\nvoid loop() {\n  nothing_here();\n}\n";
-        let Err(BuildError::Failed { diagnostics, .. }) = build(&cli, "broken", source) else {
+        let Err(BuildError::Failed { diagnostics, .. }) =
+            build(&cli, Chip::Atmega328p, "broken", source)
+        else {
             panic!("the sketch should fail to build");
         };
         let first = diagnostics.iter().find(|d| d.error).expect("an error");

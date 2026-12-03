@@ -173,6 +173,12 @@ const RELAY_DPDT: &[PinDef] = &[
 ];
 /// Transformer pins: the primary on the left, the secondary on the right. The
 /// top pin of each winding is in phase with the other's.
+const OPTO: &[PinDef] = &[
+    pin("A", -3, -2),
+    pin("K", -3, 2),
+    pin("C", 3, -2),
+    pin("E", 3, 2),
+];
 const TRANSFORMER: &[PinDef] = &[
     pin("P1", -3, -2),
     pin("P2", -3, 2),
@@ -940,6 +946,15 @@ pub enum ComponentKind {
         frequency: f64,
     },
 
+    /// An opto-coupler: an infrared LED lighting a phototransistor, with no
+    /// electrical connection between them. Pins A, K (the LED), C, E (the
+    /// transistor).
+    OptoCoupler {
+        /// Current transfer ratio: output current over LED current while the
+        /// transistor is not saturated; 1.0 is 100 %.
+        ratio: f64,
+    },
+
     // ---- Lights ----
     /// A light-emitting diode: a real one, which needs a resistor in series
     /// and shines according to its current.
@@ -967,7 +982,7 @@ pub enum ComponentKind {
     },
 
     // ---- Microcontrollers ----
-    /// ATmega328P (Arduino Uno/Nano) running firmware from `firmware`: the
+    /// A microcontroller running firmware from `firmware`: the
     /// path of an Intel HEX file (relative to the schematic's folder, or
     /// absolute) or `builtin:<name>`. Powered at 5 V implicitly.
     Mcu {
@@ -975,7 +990,61 @@ pub enum ComponentKind {
         /// Clock frequency (Hz); must match what the firmware was built for.
         #[serde(default = "default_mcu_clock")]
         clock: f64,
+        /// Which chip it is. Not written for the ATmega328P, so that such a
+        /// circuit is saved as before there was a choice.
+        #[serde(default, skip_serializing_if = "Chip::is_default")]
+        chip: Chip,
     },
+}
+
+/// A microcontroller Dunbrec can emulate. Both have the same pins and
+/// peripherals, and differ in how much memory they hold.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Chip {
+    /// As on the Arduino Uno and Nano.
+    #[default]
+    Atmega328p,
+    /// As on older Nanos, the Diecimila and some Pro Minis.
+    Atmega168,
+}
+
+impl Chip {
+    pub const ALL: [Chip; 2] = [Chip::Atmega328p, Chip::Atmega168];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Chip::Atmega328p => "ATmega328P",
+            Chip::Atmega168 => "ATmega168",
+        }
+    }
+
+    /// Program memory (bytes).
+    pub fn flash_bytes(self) -> usize {
+        match self {
+            Chip::Atmega328p => 32 * 1024,
+            Chip::Atmega168 => 16 * 1024,
+        }
+    }
+
+    /// Working memory (bytes).
+    pub fn sram_bytes(self) -> usize {
+        match self {
+            Chip::Atmega328p => 2048,
+            Chip::Atmega168 => 1024,
+        }
+    }
+
+    /// The last address of working memory, which starts at 0x100.
+    pub fn ramend(self) -> u16 {
+        0x100 + self.sram_bytes() as u16 - 1
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Chip::default()
+    }
 }
 
 /// The highest frequency of a logic clock, a microcontroller's clock or a
@@ -1356,6 +1425,7 @@ impl ComponentKind {
                 ..
             } => TRANSFORMER,
             ComponentKind::Transformer { .. } => TRANSFORMER_CT,
+            ComponentKind::OptoCoupler { .. } => OPTO,
             ComponentKind::Vcvs { .. }
             | ComponentKind::Vccs { .. }
             | ComponentKind::Ccvs { .. }
@@ -1399,6 +1469,7 @@ impl ComponentKind {
             ComponentKind::Potentiometer { .. } => "RV",
             ComponentKind::Relay { .. } => "K",
             ComponentKind::Transformer { .. } => "T",
+            ComponentKind::OptoCoupler { .. } => "U",
             ComponentKind::Speaker { .. } => "LS",
             ComponentKind::Microphone { .. } => "MK",
             ComponentKind::Vcvs { .. } => "E",
@@ -1687,6 +1758,10 @@ pub struct Schematic {
     /// load with none.
     #[serde(default)]
     pub sources: BTreeMap<String, SourceFile>,
+    /// The simulation speed chosen for this circuit, in simulated seconds
+    /// per real second; none leaves it to the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
     /// Next id to hand out; shared by components, wires and labels.
     #[serde(default)]
     next_id: u32,
@@ -1707,6 +1782,12 @@ impl Schematic {
     ///
     /// The first reason found that it cannot be trusted.
     pub fn check(&self) -> Result<(), &'static str> {
+        if self
+            .speed
+            .is_some_and(|s| !(s.is_finite() && s > 0.0 && s <= 1e3))
+        {
+            return Err("the simulation speed is out of range");
+        }
         let mut seen = HashSet::new();
         let ids = self
             .components

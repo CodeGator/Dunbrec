@@ -22,10 +22,11 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
+use dunbrec_core::Chip;
 use dunbrec_core::files::MOST_SOURCE;
 use dunbrec_core::{ComponentKind, NodeId, SOURCE_PREFIX, SourceFile, SourceLanguage};
 use dunbrec_mcu::firmware::{FirmwareError, FirmwareFiles};
-use dunbrec_mcu::{Atmega328p, CpuSnapshot, PIN_COUNT, PinDrive, Stop};
+use dunbrec_mcu::{Avr, CpuSnapshot, PIN_COUNT, PinDrive, Stop};
 
 use crate::ac::{AcContext, AcStamper};
 use crate::device::{Device, Mode, StampContext};
@@ -225,7 +226,7 @@ pub struct McuInfo {
 /// A chip run ahead of the circuit to its next event.
 #[derive(Debug, Clone)]
 struct Ahead {
-    chip: Atmega328p,
+    chip: Avr,
     /// Why it stopped.
     stop: Stop,
     /// It was started as a single step.
@@ -237,7 +238,7 @@ struct Part {
     spec: McuSpec,
     clock: f64,
     /// State at the last committed point.
-    chip: Atmega328p,
+    chip: Avr,
     /// Speculative copy run to its next event.
     ahead: Option<Ahead>,
     /// A single step requested at this cycle that has not finished yet.
@@ -322,6 +323,7 @@ impl Part {
 /// What stops there being an image: nothing chosen, a file that cannot be had,
 /// bad HEX, assembly errors, or a sketch not yet built.
 pub fn load_firmware(
+    chip: Chip,
     reference: &str,
     files: &dyn FirmwareFiles,
     sources: &BTreeMap<String, SourceFile>,
@@ -329,9 +331,9 @@ pub fn load_firmware(
     match find_source(reference, files, sources) {
         Some(found) => {
             let (name, file) = found?;
-            build_source(&name, &file)
+            build_source(chip, &name, &file)
         }
-        None => dunbrec_mcu::firmware::load(reference, files),
+        None => dunbrec_mcu::firmware::load_for(chip, reference, files),
     }
 }
 
@@ -340,13 +342,14 @@ pub fn load_firmware(
 /// [`dunbrec_mcu::arduino`]) before [`load_firmware`] can give its image.
 /// References are resolved as `load_firmware` does.
 pub fn unbuilt_sketch(
+    chip: Chip,
     reference: &str,
     files: &dyn FirmwareFiles,
     sources: &BTreeMap<String, SourceFile>,
 ) -> Option<(String, String)> {
     let (name, file) = find_source(reference, files, sources)?.ok()?;
     let unbuilt = file.language == SourceLanguage::Cpp
-        && dunbrec_mcu::arduino::cached_image(&file.text).is_none();
+        && dunbrec_mcu::arduino::cached_image(chip, &file.text).is_none();
     unbuilt.then(|| (name, file.into_owned().text))
 }
 
@@ -378,15 +381,15 @@ fn find_source<'a>(
 }
 
 /// Build a source file into a flash image.
-fn build_source(name: &str, file: &SourceFile) -> Result<Vec<u8>, FirmwareError> {
+fn build_source(chip: Chip, name: &str, file: &SourceFile) -> Result<Vec<u8>, FirmwareError> {
     match file.language {
-        SourceLanguage::Asm => dunbrec_mcu::asm_text::assemble(&file.text)
+        SourceLanguage::Asm => dunbrec_mcu::asm_text::assemble_for(chip, &file.text)
             .map(|built| built.image)
             .map_err(|errors| FirmwareError::Assembly {
                 name: name.to_string(),
                 errors,
             }),
-        SourceLanguage::Cpp => dunbrec_mcu::arduino::cached_image(&file.text)
+        SourceLanguage::Cpp => dunbrec_mcu::arduino::cached_image(chip, &file.text)
             .ok_or_else(|| FirmwareError::NotBuilt(name.to_string())),
     }
 }
@@ -413,15 +416,20 @@ impl McuSystem {
         let parts = specs
             .iter()
             .map(|spec| {
-                let ComponentKind::Mcu { firmware, clock } = &spec.kind else {
+                let ComponentKind::Mcu {
+                    firmware,
+                    clock,
+                    chip: which,
+                } = &spec.kind
+                else {
                     unreachable!("MCU specs are built for MCU parts");
                 };
                 let err = |source: FirmwareError| SimError::Firmware {
                     designator: spec.designator.clone(),
                     source,
                 };
-                let image = load_firmware(firmware, files, sources).map_err(err)?;
-                let chip = Atmega328p::new(&image).map_err(|e| err(e.into()))?;
+                let image = load_firmware(*which, firmware, files, sources).map_err(err)?;
+                let chip = Avr::with_chip(*which, &image).map_err(|e| err(e.into()))?;
                 Ok(Part {
                     spec: spec.clone(),
                     clock: *clock,

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use dunbrec_core::{
-    Diagnostic, Element, Netlist, NodeId, Schematic, SourceLanguage, units::format_value,
+    Chip, Diagnostic, Element, Netlist, NodeId, Schematic, SourceLanguage, units::format_value,
 };
 use dunbrec_sim::{Sample, lamp_name};
 use egui::{Color32, Key, KeyboardShortcut, Modifiers, RichText, ViewportCommand};
@@ -22,7 +22,7 @@ use crate::examples::{Category, examples};
 use crate::examples_ui::ExamplesWindow;
 use crate::fence;
 use crate::guide::Guide;
-use crate::instruments_ui::{Bench, MeterSignal, Signals, Speed};
+use crate::instruments_ui::{Bench, MeterSignal, Signals};
 use crate::leds::Lights;
 use crate::library::{PaletteEntry, palette_groups};
 use crate::live::{Command, Event, LiveSim};
@@ -40,6 +40,7 @@ mod circuits;
 mod files;
 mod interface;
 mod projects;
+mod recover;
 mod run;
 mod simulation;
 #[cfg(test)]
@@ -105,6 +106,9 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("Mouse wheel", "Scroll the schematic up and down"),
     ("Shift + wheel", "Scroll it left and right"),
     ("Ctrl + wheel", "Zoom (so does a pinch on a touchpad)"),
+    ("+ / -", "Zoom the schematic in / out"),
+    ("F", "Show the whole circuit"),
+    ("0", "Zoom to actual size (100 %)"),
     ("Middle drag", "Move the drawing"),
 ];
 
@@ -180,12 +184,11 @@ struct AssignAsk {
     chosen: usize,
 }
 
-/// Which instrument windows are on screen, and the speed chosen: these stay
-/// as they are when the user moves to another circuit.
+/// Which instrument windows are on screen: these stay as they are when the
+/// user moves to another circuit. (The speed goes with each circuit.)
 #[derive(Clone, Copy)]
 struct Shown {
-    instruments: [bool; 9],
-    speed: Speed,
+    instruments: [bool; 10],
 }
 
 pub(crate) struct DunbrecApp {
@@ -248,6 +251,14 @@ pub(crate) struct DunbrecApp {
     /// A circuit file the program was started with for which no project was
     /// found; the Projects screen offers to make one for it.
     waiting_circuit: Option<PathBuf>,
+    /// The copies kept of unsaved work; off until [`start`](Self::start).
+    recovery: crate::recovery::Recovery,
+    /// When the copies are next to be brought up to date (egui's time).
+    copies_due: f64,
+    /// That a copy could not be kept has been said.
+    copy_failed: bool,
+    /// Work a crash left, waiting for the user's answer.
+    recover_ask: Option<Vec<crate::recovery::Left>>,
     assistant: crate::assistant::Assistant,
 
     // ---- live simulation and instruments ----
@@ -307,23 +318,38 @@ fn enlarge(style: &mut egui::Style, by: f32) {
     spacing.menu_width *= by;
 }
 
-/// Whether the circuit has a microcontroller, which sets the "Auto" speed.
-fn has_mcu(netlist: &Netlist) -> bool {
-    netlist
-        .elements
-        .iter()
-        .any(|e| matches!(e.kind, dunbrec_core::ComponentKind::Mcu { .. }))
+/// Whether the circuit has something a person watches or works by hand,
+/// which sets the "Auto" speed: at any speed but real time, a light that
+/// should blink looks stuck.
+pub(crate) fn worked_by_eye(netlist: &Netlist) -> bool {
+    use dunbrec_core::ComponentKind as K;
+    netlist.elements.iter().any(|e| {
+        matches!(
+            e.kind,
+            K::Mcu { .. }
+                | K::Led { .. }
+                | K::LogicLed
+                | K::LedBar { .. }
+                | K::SevenSegment { .. }
+                | K::FourDigit { .. }
+                | K::Relay { .. }
+                | K::Switch { .. }
+                | K::MultiSwitch { .. }
+                | K::LogicSwitch { .. }
+        )
+    })
 }
 
 /// The sketches the microcontrollers of `netlist` run that have to be built
 /// first: each one's name and text.
-fn unbuilt_sketches(netlist: &Netlist, files: &fence::Files) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = netlist
+fn unbuilt_sketches(netlist: &Netlist, files: &fence::Files) -> Vec<(String, String, Chip)> {
+    let mut out: Vec<(String, String, Chip)> = netlist
         .elements
         .iter()
         .filter_map(|e| match &e.kind {
-            dunbrec_core::ComponentKind::Mcu { firmware, .. } => {
-                dunbrec_sim::unbuilt_sketch(firmware, files, &netlist.sources)
+            dunbrec_core::ComponentKind::Mcu { firmware, chip, .. } => {
+                dunbrec_sim::unbuilt_sketch(*chip, firmware, files, &netlist.sources)
+                    .map(|(name, text)| (name, text, *chip))
             }
             _ => None,
         })
@@ -352,11 +378,26 @@ fn feed(bench: &mut Bench, signals: &Signals, s: &Sample) {
         s.time,
         [0, 1, 2, 3, 4, 5, 6, 7].map(|ch| v(signals.logic[ch])),
     );
+    // Only while open: its samples are only fine enough then. What it had
+    // is dropped, not joined across the time it was closed.
+    if bench.show_spectrum {
+        bench.spectrum.push(s.time, v(signals.spectrum));
+    } else {
+        bench.spectrum.clear();
+    }
 }
 
 impl DunbrecApp {
     /// The app as the command line asks for it.
     pub(crate) fn start(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
+        let mut app = Self::opened(cc, startup);
+        let copies = eframe::storage_dir("Dunbrec").map(|d| d.join("recovery"));
+        app.recovery = crate::recovery::Recovery::new(copies);
+        app.offer_recovery();
+        app
+    }
+
+    fn opened(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
         match startup {
             Startup::Nothing => Self::new(cc, None, None),
             Startup::Project(path) => Self::new(cc, None, Some(path)),
@@ -412,6 +453,10 @@ impl DunbrecApp {
         // reopened, so an open project is never a surprise.
         let project: Option<Project> = None;
         let mut app = Self {
+            recovery: Default::default(),
+            copies_due: 0.0,
+            copy_failed: false,
+            recover_ask: None,
             project,
             project_panel: ProjectPanel,
             was_focused: true,
@@ -945,6 +990,11 @@ impl eframe::App for DunbrecApp {
         eframe::set_value(storage, LAYOUT_KEY, &self.dock);
     }
 
+    /// Closing as it should: what was not saved was discarded by choice.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.recovery.end();
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Closing with unsaved changes asks first.
         if ctx.input(|i| i.viewport().close_requested())
@@ -988,6 +1038,7 @@ impl eframe::App for DunbrecApp {
             }
             self.dialogs(ctx);
             self.settings_dialog.show(ctx, &mut self.settings);
+            self.keep_copies(ctx);
             return;
         }
 
@@ -1069,6 +1120,7 @@ impl eframe::App for DunbrecApp {
         self.dialogs(ctx);
         self.settings_dialog.show(ctx, &mut self.settings);
         self.follow_model();
+        self.keep_copies(ctx);
         // Look again soon for a DC point still being calculated.
         if self.active().dc_pending() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));

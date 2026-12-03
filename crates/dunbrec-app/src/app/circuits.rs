@@ -429,6 +429,7 @@ impl DunbrecApp {
     /// Whether a message or question is waiting for the user.
     pub(super) fn asking(&self) -> bool {
         self.pending.is_some()
+            || self.recover_ask.is_some()
             || self.message.is_some()
             || self.confirm_delete.is_some()
             || self.name_prompt.is_some()
@@ -498,11 +499,12 @@ impl DunbrecApp {
     }
 
     /// The switches of the instrument windows.
-    pub(super) fn instrument_switches(&mut self) -> [&mut bool; 9] {
+    pub(super) fn instrument_switches(&mut self) -> [&mut bool; 10] {
         [
             &mut self.bench.show_scope,
             &mut self.bench.show_meter,
             &mut self.bench.show_logic,
+            &mut self.bench.show_spectrum,
             &mut self.analyses.show_fgen,
             &mut self.analyses.show_bode,
             &mut self.analyses.show_transfer,
@@ -513,15 +515,12 @@ impl DunbrecApp {
     }
 
     pub(super) fn shown_tools(&mut self) -> Shown {
-        let speed = self.bench.speed;
         Shown {
             instruments: self.instrument_switches().map(|on| *on),
-            speed,
         }
     }
 
     pub(super) fn show_tools(&mut self, shown: Shown) {
-        self.bench.speed = shown.speed;
         for (switch, on) in self
             .instrument_switches()
             .into_iter()

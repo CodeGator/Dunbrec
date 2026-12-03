@@ -451,9 +451,14 @@ impl Asm {
 
     /// Set up the stack pointer at the top of SRAM (uses r16).
     pub fn init_stack(&mut self) -> &mut Self {
-        self.ldi(16, (mem::RAMEND >> 8) as u8)
+        self.init_stack_at(mem::RAMEND)
+    }
+
+    /// As [`Asm::init_stack`], for a chip whose SRAM ends at `ramend`.
+    pub fn init_stack_at(&mut self, ramend: u16) -> &mut Self {
+        self.ldi(16, (ramend >> 8) as u8)
             .out(io::SPH, 16)
-            .ldi(16, mem::RAMEND as u8)
+            .ldi(16, ramend as u8)
             .out(io::SPL, 16)
     }
 

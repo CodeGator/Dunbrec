@@ -55,14 +55,20 @@ impl Default for Camera {
     fn default() -> Self {
         Self {
             offset: vec2(300.0, 250.0),
-            scale: 14.0,
+            scale: Self::ACTUAL,
         }
     }
 }
 
 impl Camera {
+    /// The furthest the user can zoom out by hand. Fitting a big circuit in
+    /// the view may go further.
     pub(crate) const MIN_SCALE: f32 = 3.0;
     pub(crate) const MAX_SCALE: f32 = 80.0;
+    /// The scale shown as 100 %.
+    pub(crate) const ACTUAL: f32 = 14.0;
+    /// How far one press of a zoom button or key goes.
+    const STEP: f32 = 1.25;
 
     pub(crate) fn to_screen(self, origin: Pos2, p: Pos2) -> Pos2 {
         origin + self.offset + p.to_vec2() * self.scale
@@ -75,7 +81,9 @@ impl Camera {
     /// Zoom by `factor`, keeping the grid point under `anchor` fixed.
     pub(crate) fn zoom_at(&mut self, origin: Pos2, anchor: Pos2, factor: f32) {
         let before = self.to_grid(origin, anchor);
-        self.scale = (self.scale * factor).clamp(Self::MIN_SCALE, Self::MAX_SCALE);
+        // Already further out than that, after a fit: no further, and no jump.
+        let least = Self::MIN_SCALE.min(self.scale);
+        self.scale = (self.scale * factor).clamp(least, Self::MAX_SCALE);
         let after = self.to_screen(origin, before);
         self.offset += anchor - after;
     }
@@ -295,6 +303,10 @@ pub(crate) struct Canvas {
     /// Set until the drawing has been put in the middle of a new view: the
     /// size of the view it was last centred in.
     centring: Option<Vec2>,
+    /// The size of the view of the drawing, as it was last shown.
+    view: Vec2,
+    /// Show the overview map while part of the drawing is out of view.
+    pub overview: bool,
 }
 
 impl Default for Canvas {
@@ -311,6 +323,8 @@ impl Default for Canvas {
             held_button: None,
             borrowed: None,
             centring: Some(Vec2::ZERO),
+            view: Vec2::ZERO,
+            overview: true,
             clipboard: None,
             paste_count: 0,
         }
@@ -381,6 +395,39 @@ pub(crate) fn segment_distance(p: Pos2, a: Pos2, b: Pos2) -> f32 {
 }
 
 /// Approximate extent of a net label (in grid units).
+/// The most room the overview map takes, in screen points.
+const OVERVIEW: Vec2 = vec2(240.0, 180.0);
+
+/// The overview map: where it is on the screen, and how the drawing is
+/// shrunk into it.
+#[derive(Debug, Clone, Copy)]
+struct Overview {
+    area: Rect,
+    /// The grid point shown in the middle of the map.
+    middle: Pos2,
+    /// Screen points per grid unit.
+    scale: f32,
+}
+
+impl Overview {
+    fn new(area: Rect, drawing: Rect) -> Self {
+        let wanted = drawing.expand(2.0).size();
+        Self {
+            area,
+            middle: drawing.center(),
+            scale: (area.width() / wanted.x).min(area.height() / wanted.y),
+        }
+    }
+
+    fn to_map(self, p: Pos2) -> Pos2 {
+        self.area.center() + (p - self.middle) * self.scale
+    }
+
+    fn to_grid(self, screen: Pos2) -> Pos2 {
+        self.middle + (screen - self.area.center()) / self.scale
+    }
+}
+
 /// Width of the schematic's scroll bars.
 const SCROLLBAR: f32 = 14.0;
 /// The shortest a scroll bar's thumb gets, so it can be taken hold of.
@@ -968,6 +1015,7 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
             format!("{} coil", format_value(*coil_voltage, "V"))
         }
         ComponentKind::Transformer { ratio, .. } => format_ratio(*ratio),
+        ComponentKind::OptoCoupler { ratio } => format!("{}%", (ratio * 100.0).round()),
         ComponentKind::Vcvs { gain } | ComponentKind::Cccs { gain } => format!("×{gain}"),
         ComponentKind::Vccs { transconductance } => format_value(*transconductance, "S"),
         ComponentKind::Ccvs { transresistance } => format_value(*transresistance, "Ω"),
@@ -1330,6 +1378,45 @@ impl Canvas {
         self.centring.is_some()
     }
 
+    /// Zoom about the middle of the view.
+    fn zoom_about_middle(&mut self, factor: f32) {
+        let middle = (self.view / 2.0).to_pos2();
+        self.camera.zoom_at(Pos2::ZERO, middle, factor);
+        self.centring = None;
+    }
+
+    pub(crate) fn zoom_in(&mut self) {
+        self.zoom_about_middle(Camera::STEP);
+    }
+
+    pub(crate) fn zoom_out(&mut self) {
+        self.zoom_about_middle(1.0 / Camera::STEP);
+    }
+
+    /// Back to 100 %.
+    pub(crate) fn actual_size(&mut self) {
+        self.zoom_about_middle(Camera::ACTUAL / self.camera.scale);
+    }
+
+    /// Put the whole drawing in the view, as large as it fits, up to twice
+    /// its actual size.
+    pub(crate) fn fit(&mut self, s: &Schematic) {
+        let Some(drawing) = drawing_bounds(s) else {
+            return;
+        };
+        if self.view.x <= 0.0 || self.view.y <= 0.0 {
+            return;
+        }
+        // Room for names and values, which stick out past the parts.
+        let wanted = drawing.expand(2.0).size();
+        let scale = (self.view.x / wanted.x)
+            .min(self.view.y / wanted.y)
+            .min(2.0 * Camera::ACTUAL);
+        self.camera.scale = scale;
+        self.camera.offset = (self.view / 2.0 - drawing.center().to_vec2() * scale).round();
+        self.centring = None;
+    }
+
     pub(crate) fn take_label_request(&mut self) -> Option<Point> {
         self.label_request.take()
     }
@@ -1454,11 +1541,14 @@ impl Canvas {
         let response = ui.interact(rect, ui.id().with("schematic"), Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         let origin = rect.min;
+        self.view = rect.size();
         if self.centre_drawing(rect.size(), doc.schematic()) {
             ui.ctx().request_repaint();
         }
-        // First, so that what is drawn is where the bars have taken it.
+        // First, so that what is drawn is where the bars and the map have
+        // taken it. The map lies over the drawing and takes its own clicks.
         self.scroll_bars(ui, area, rect, doc.schematic());
+        let map = self.overview_input(ui, rect, doc.schematic());
         let colors = Palette::for_ui(ui);
         let pointer = response.hover_pos().or(response.interact_pointer_pos());
         let grid_pointer = pointer.map(|p| self.camera.to_grid(origin, p));
@@ -1907,6 +1997,92 @@ impl Canvas {
                 StrokeKind::Inside,
             );
         }
+        if let Some(map) = map {
+            self.draw_overview(&painter, map, rect, doc.schematic(), &colors);
+        }
+    }
+
+    /// Where the overview map goes and what it covers, if it is wanted now:
+    /// only while part of the drawing is out of view. A click or drag on it
+    /// brings that place to the middle of the view.
+    fn overview_input(&mut self, ui: &Ui, rect: Rect, s: &Schematic) -> Option<Overview> {
+        let size = vec2(
+            OVERVIEW.x.min(rect.width() / 3.0),
+            OVERVIEW.y.min(rect.height() / 3.0),
+        );
+        if !self.overview || size.x < OVERVIEW.x / 3.0 || size.y < OVERVIEW.y / 3.0 {
+            return None;
+        }
+        let drawing = drawing_bounds(s)?;
+        let visible = Rect::from_min_max(
+            self.camera.to_grid(rect.min, rect.min),
+            self.camera.to_grid(rect.min, rect.max),
+        );
+        let map = Overview::new(
+            Rect::from_min_size(rect.max - size - Vec2::splat(10.0), size),
+            drawing,
+        );
+        // Dragging on the map keeps it until the button is let go.
+        let id = ui.id().with("schematic overview");
+        let held = ui.ctx().is_being_dragged(id);
+        if visible.contains_rect(drawing) && !held {
+            return None;
+        }
+        let response = ui.interact(map.area, id, Sense::click_and_drag());
+        if (response.clicked() || response.dragged_by(PointerButton::Primary))
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            let place = map.to_grid(at.clamp(map.area.min, map.area.max));
+            self.camera.offset = rect.size() / 2.0 - place.to_vec2() * self.camera.scale;
+            self.centring = None;
+        }
+        Some(map)
+    }
+
+    /// The overview map: the drawing in small, with a frame round what is in
+    /// view.
+    fn draw_overview(
+        &self,
+        painter: &egui::Painter,
+        map: Overview,
+        rect: Rect,
+        s: &Schematic,
+        colors: &Palette,
+    ) {
+        painter.rect_filled(map.area, 4.0, colors.background);
+        let inside = painter.with_clip_rect(map.area);
+        for w in &s.wires {
+            inside.line_segment(
+                [map.to_map(to_pos(w.a)), map.to_map(to_pos(w.b))],
+                Stroke::new(1.0_f32, colors.wire),
+            );
+        }
+        for c in &s.components {
+            let bounds = symbols::bounds(c);
+            let color = if self.selection.contains(&Item::Component(c.id)) {
+                colors.selected
+            } else {
+                colors.symbol.gamma_multiply(0.7)
+            };
+            let small = Rect::from_min_max(map.to_map(bounds.min), map.to_map(bounds.max));
+            inside.rect_filled(small.shrink(0.5), 1.0, color);
+        }
+        let seen = Rect::from_min_max(
+            map.to_map(self.camera.to_grid(rect.min, rect.min)),
+            map.to_map(self.camera.to_grid(rect.min, rect.max)),
+        );
+        inside.rect_stroke(
+            seen.intersect(map.area.shrink(1.0)),
+            1.0,
+            Stroke::new(2.0_f32, colors.selected),
+            StrokeKind::Inside,
+        );
+        painter.rect_stroke(
+            map.area,
+            4.0,
+            Stroke::new(1.0_f32, colors.text),
+            StrokeKind::Outside,
+        );
     }
 
     fn draw_grid(&self, painter: &egui::Painter, rect: Rect, colors: &Palette) {
@@ -2410,6 +2586,84 @@ mod tests {
                 c.to_grid(Pos2::ZERO, Pos2::ZERO + size),
             )
         }
+    }
+
+    /// A divider with a second copy of itself a long way off.
+    fn spread_out() -> Schematic {
+        let mut s = voltage_divider();
+        let mut far = s.components[0].clone();
+        far.id = ComponentId(999);
+        far.designator = "V9".into();
+        far.position = Point::new(far.position.x + 600, far.position.y + 300);
+        s.components.push(far);
+        s
+    }
+
+    fn visible(rig: &Rig) -> Rect {
+        let view = rig.canvas.view;
+        Rect::from_min_max(
+            rig.canvas.camera.to_grid(Pos2::ZERO, Pos2::ZERO),
+            rig.canvas.camera.to_grid(Pos2::ZERO, view.to_pos2()),
+        )
+    }
+
+    #[test]
+    fn fit_shows_everything_however_big() {
+        let mut rig = Rig::new(spread_out());
+        let drawing = drawing_bounds(rig.doc.schematic()).unwrap();
+        assert!(!visible(&rig).contains_rect(drawing));
+        rig.canvas.fit(rig.doc.schematic());
+        rig.settle();
+        assert!(visible(&rig).contains_rect(drawing));
+        let fitted = rig.canvas.camera.scale;
+        assert!(fitted < Camera::MIN_SCALE, "{fitted}");
+        // Further out than can be gone by hand: no jump back, only inwards.
+        rig.canvas.zoom_out();
+        assert_eq!(rig.canvas.camera.scale, fitted);
+        rig.canvas.zoom_in();
+        assert!((rig.canvas.camera.scale - fitted * Camera::STEP).abs() < 1e-4);
+        rig.canvas.actual_size();
+        assert!((rig.canvas.camera.scale - Camera::ACTUAL).abs() < 1e-4);
+        // A small circuit is not blown up without end.
+        let mut small = Rig::new(voltage_divider());
+        small.canvas.fit(small.doc.schematic());
+        assert!(small.canvas.camera.scale <= 2.0 * Camera::ACTUAL);
+    }
+
+    #[test]
+    fn zooming_by_button_keeps_the_middle_of_the_view() {
+        let mut rig = Rig::new(voltage_divider());
+        let middle = visible(&rig).center();
+        for _ in 0..3 {
+            rig.canvas.zoom_in();
+        }
+        assert!(visible(&rig).center().distance(middle) < 0.01);
+        rig.canvas.zoom_out();
+        assert!(visible(&rig).center().distance(middle) < 0.01);
+    }
+
+    #[test]
+    fn a_click_on_the_overview_map_goes_there() {
+        let mut rig = Rig::new(spread_out());
+        let drawing = drawing_bounds(rig.doc.schematic()).unwrap();
+        let size = rig.canvas.view;
+        // The map sits in the corner of the view of the drawing.
+        let area = Rect::from_min_size((size - OVERVIEW - Vec2::splat(10.0)).to_pos2(), OVERVIEW);
+        let map = Overview::new(area, drawing);
+        let far = pos2(drawing.max.x - 5.0, drawing.max.y - 5.0);
+        let at = map.to_map(far);
+        let items = rig.canvas.selection.len();
+        rig.click_holding(egui::Modifiers::NONE, at);
+        rig.settle();
+        let middle = visible(&rig).center();
+        assert!(middle.distance(far) < 5.0, "{middle:?} {far:?}");
+        // The click was the map's alone.
+        assert_eq!(rig.canvas.selection.len(), items);
+        // Turned off, the same click does nothing to the view.
+        rig.canvas.overview = false;
+        let camera = rig.canvas.camera;
+        rig.click_holding(egui::Modifiers::NONE, map.to_map(drawing.min));
+        assert_eq!(rig.canvas.camera, camera);
     }
 
     #[test]

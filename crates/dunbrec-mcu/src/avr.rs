@@ -1,16 +1,12 @@
-//! The AVR CPU core of the ATmega328P: registers, instruction decoding and
-//! execution, the stack, interrupts and sleep. Peripherals live in
-//! [`crate::periph`].
+//! The AVR CPU core of the ATmega328P and ATmega168: registers, instruction
+//! decoding and execution, the stack, interrupts and sleep. Peripherals live
+//! in [`crate::periph`]. The two chips differ only in how much memory they
+//! have.
 
 use std::sync::Arc;
 
 use crate::periph::{Adc, Timer, Usart, reg};
-
-pub const FLASH_BYTES: usize = 32 * 1024;
-const FLASH_WORDS: usize = FLASH_BYTES / 2;
-/// Registers, I/O space and 2 KB of SRAM.
-pub(crate) const DATA_SIZE: usize = 0x900;
-const RAMEND: u16 = 0x08FF;
+use dunbrec_core::Chip;
 
 /// Clock of an Arduino Uno (Hz).
 pub const DEFAULT_CLOCK: f64 = 16e6;
@@ -44,7 +40,7 @@ pub enum PinDrive {
     Floating,
 }
 
-/// Why [`Atmega328p::run`] returned.
+/// Why [`Avr::run`] returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stop {
     /// The requested cycle was reached.
@@ -52,13 +48,13 @@ pub enum Stop {
     /// At least one pin's [`PinDrive`] changed.
     Pins,
     /// The ADC started converting analog channel `n` (0–5) and samples its
-    /// voltage now: call [`Atmega328p::set_analog`] before running on.
+    /// voltage now: call [`Avr::set_analog`] before running on.
     AdcSample(usize),
     /// The next instruction is at a breakpoint (see
-    /// [`Atmega328p::set_breakpoints`]) and has **not** run. Calling `run`
+    /// [`Avr::set_breakpoints`]) and has **not** run. Calling `run`
     /// again runs it.
     Breakpoint,
-    /// The instruction budget of [`Atmega328p::step_instruction`] was used.
+    /// The instruction budget of [`Avr::step_instruction`] was used.
     Stepped,
 }
 
@@ -88,7 +84,8 @@ const T: u8 = 6;
 const I: u8 = 7;
 
 #[derive(Clone)]
-pub struct Atmega328p {
+pub struct Avr {
+    which: Chip,
     flash: Arc<[u16]>,
     /// Data space: registers (0x00–0x1F), I/O (0x20–0xFF), SRAM.
     pub(crate) data: Box<[u8]>,
@@ -124,15 +121,20 @@ pub struct Atmega328p {
 
 /// A program that does not fit in the chip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the firmware is {bytes} bytes, more than the ATmega328P's 32 KB of flash")]
+#[error(
+    "the firmware is {bytes} bytes, more than the {}'s {} KB of flash",
+    chip.name(),
+    chip.flash_bytes() / 1024
+)]
 pub struct TooLarge {
     /// The size of the program.
     pub bytes: usize,
+    pub chip: Chip,
 }
 
-impl std::fmt::Debug for Atmega328p {
+impl std::fmt::Debug for Avr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Atmega328p")
+        f.debug_struct("Avr")
             .field("pc", &self.pc)
             .field("cycle", &self.cycle)
             .field("fault", &self.fault)
@@ -144,24 +146,38 @@ fn two_word(op: u16) -> bool {
     matches!(op & 0xFE0F, 0x9000 | 0x9200) || matches!(op & 0xFE0E, 0x940C | 0x940E)
 }
 
-impl Atmega328p {
-    /// A chip programmed with `image` (flash contents from address 0),
-    /// just out of reset, with all pins floating inputs.
+impl Avr {
+    /// An ATmega328P programmed with `image`: see [`Avr::with_chip`].
     ///
     /// # Errors
     ///
     /// If `image` is larger than the chip's flash.
     pub fn new(image: &[u8]) -> Result<Self, TooLarge> {
-        if image.len() > FLASH_BYTES {
-            return Err(TooLarge { bytes: image.len() });
+        Self::with_chip(Chip::Atmega328p, image)
+    }
+
+    /// A `which` chip programmed with `image` (flash contents from address
+    /// 0), just out of reset, with all pins floating inputs.
+    ///
+    /// # Errors
+    ///
+    /// If `image` is larger than the chip's flash.
+    pub fn with_chip(which: Chip, image: &[u8]) -> Result<Self, TooLarge> {
+        if image.len() > which.flash_bytes() {
+            return Err(TooLarge {
+                bytes: image.len(),
+                chip: which,
+            });
         }
-        let mut flash = vec![0xFFFFu16; FLASH_WORDS];
+        let mut flash = vec![0xFFFFu16; which.flash_bytes() / 2];
         for (i, pair) in image.chunks(2).enumerate() {
             flash[i] = u16::from(pair[0]) | u16::from(*pair.get(1).unwrap_or(&0xFF)) << 8;
         }
         let mut chip = Self {
+            which,
             flash: flash.into(),
-            data: vec![0; DATA_SIZE].into_boxed_slice(),
+            // Registers, I/O space, then SRAM.
+            data: vec![0; usize::from(which.ramend()) + 1].into_boxed_slice(),
             pc: 0,
             cycle: 0,
             sleeping: false,
@@ -189,7 +205,7 @@ impl Atmega328p {
     /// circuit). Cycle count continues.
     pub fn reset(&mut self) {
         self.data.fill(0);
-        self.set_sp(RAMEND);
+        self.set_sp(self.which.ramend());
         self.data[reg::UCSR0C] = 0x06;
         self.pc = 0;
         self.sleeping = false;
@@ -420,13 +436,13 @@ impl Atmega328p {
             self.data[addr] = v;
         } else if addr < 0x100 {
             self.io_write(addr, v);
-        } else if addr < DATA_SIZE {
+        } else if addr < self.data.len() {
             self.data[addr] = v;
         }
     }
 
     fn flash_byte(&self, addr: usize) -> u8 {
-        let w = self.flash[(addr >> 1) % FLASH_WORDS];
+        let w = self.flash[(addr >> 1) % self.flash.len()];
         if addr & 1 == 0 {
             w as u8
         } else {
@@ -435,7 +451,7 @@ impl Atmega328p {
     }
 
     fn fetch(&self, pc: usize) -> u16 {
-        self.flash[pc % FLASH_WORDS]
+        self.flash[pc % self.flash.len()]
     }
 
     /// Stack pointer.
@@ -470,7 +486,7 @@ impl Atmega328p {
     fn pop_pc(&mut self) -> usize {
         let hi = self.pop() as usize;
         let lo = self.pop() as usize;
-        (hi << 8 | lo) % FLASH_WORDS
+        (hi << 8 | lo) % self.flash.len()
     }
 
     fn pair(&self, r: usize) -> u16 {
@@ -558,10 +574,10 @@ impl Atmega328p {
     /// Skip the next instruction; returns the extra cycles.
     fn skip(&mut self) -> u32 {
         if two_word(self.fetch(self.pc)) {
-            self.pc = (self.pc + 2) % FLASH_WORDS;
+            self.pc = (self.pc + 2) % self.flash.len();
             2
         } else {
-            self.pc = (self.pc + 1) % FLASH_WORDS;
+            self.pc = (self.pc + 1) % self.flash.len();
             1
         }
     }
@@ -586,7 +602,7 @@ impl Atmega328p {
     fn step(&mut self) -> u32 {
         let at = self.pc;
         let op = self.fetch(at);
-        self.pc = (at + 1) % FLASH_WORDS;
+        self.pc = (at + 1) % self.flash.len();
         let d = ((op >> 4) & 0x1F) as usize;
         let r = ((op & 0x0F) | ((op >> 5) & 0x10)) as usize;
         let dh = 16 + ((op >> 4) & 0x0F) as usize;
@@ -726,7 +742,8 @@ impl Atmega328p {
                 if op >> 12 == 0xD {
                     self.push_pc(self.pc);
                 }
-                self.pc = (self.pc as isize + k as isize).rem_euclid(FLASH_WORDS as isize) as usize;
+                self.pc =
+                    (self.pc as isize + k as isize).rem_euclid(self.flash.len() as isize) as usize;
                 if op >> 12 == 0xD { 3 } else { 2 }
             }
             0xE => {
@@ -744,7 +761,7 @@ impl Atmega328p {
                             let k = ((op >> 3) & 0x7F) as i8;
                             let k = (k << 1) >> 1;
                             self.pc = (self.pc as isize + k as isize)
-                                .rem_euclid(FLASH_WORDS as isize)
+                                .rem_euclid(self.flash.len() as isize)
                                 as usize;
                             2
                         } else {
@@ -783,7 +800,7 @@ impl Atmega328p {
                 let mode = op & 0xF;
                 if mode == 0 {
                     let addr = self.fetch(self.pc) as usize;
-                    self.pc = (self.pc + 1) % FLASH_WORDS;
+                    self.pc = (self.pc + 1) % self.flash.len();
                     if store {
                         self.write(addr, self.data[d]);
                     } else {
@@ -973,20 +990,20 @@ impl Atmega328p {
             }
             0x9 => match op {
                 0x9409 => {
-                    self.pc = self.pair(30) as usize % FLASH_WORDS;
+                    self.pc = self.pair(30) as usize % self.flash.len();
                     2
                 }
                 0x9509 => {
                     self.push_pc(self.pc);
-                    self.pc = self.pair(30) as usize % FLASH_WORDS;
+                    self.pc = self.pair(30) as usize % self.flash.len();
                     3
                 }
                 _ => self.invalid(op, at),
             },
             0xC..=0xF => {
                 let hi = (((op >> 3) & 0x3E) | (op & 1)) as usize;
-                let k = (hi << 16 | self.fetch(self.pc) as usize) % FLASH_WORDS;
-                let ret = (self.pc + 1) % FLASH_WORDS;
+                let k = (hi << 16 | self.fetch(self.pc) as usize) % self.flash.len();
+                let ret = (self.pc + 1) % self.flash.len();
                 if op & 2 != 0 {
                     self.push_pc(ret);
                     self.pc = k;

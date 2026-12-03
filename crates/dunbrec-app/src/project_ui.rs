@@ -1071,6 +1071,7 @@ mod tests {
                     dunbrec_core::ComponentKind::Mcu {
                         firmware: (*firmware).into(),
                         clock: 16e6,
+                        chip: Default::default(),
                     },
                     Default::default(),
                 );

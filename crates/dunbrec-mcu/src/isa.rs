@@ -296,7 +296,7 @@ pub fn io_name(io: u8) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Atmega328p;
+    use crate::Avr;
     use crate::asm::{io, mem};
 
     #[test]
@@ -308,7 +308,7 @@ mod tests {
             // The word at address 0, then a NOP; pointers and registers
             // start at zero so nothing here depends on state.
             let image = [word as u8, (word >> 8) as u8, 0, 0];
-            let mut chip = Atmega328p::new(&image).unwrap();
+            let mut chip = Avr::new(&image).unwrap();
             // A word the emulator accepts may still trip over the empty
             // machine around it (say, RET from an empty stack): that is
             // not a refusal to decode it.
@@ -343,7 +343,7 @@ mod tests {
                 continue;
             }
             let image = [word as u8, (word >> 8) as u8, 0, 0];
-            let mut chip = Atmega328p::new(&image).unwrap();
+            let mut chip = Avr::new(&image).unwrap();
             let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 chip.step_instruction(u64::MAX);
                 chip.pc()

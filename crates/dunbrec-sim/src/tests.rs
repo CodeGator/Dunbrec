@@ -476,6 +476,7 @@ fn frequencies_the_simulator_cannot_follow_are_refused() {
     let chip = |hz| K::Mcu {
         firmware: "builtin:blink".into(),
         clock: hz,
+        chip: Default::default(),
     };
     for hz in [1e30, f64::INFINITY, f64::NAN, 101e6] {
         let pins: Vec<&str> = chip(hz).pins().iter().map(|p| p.name).collect();

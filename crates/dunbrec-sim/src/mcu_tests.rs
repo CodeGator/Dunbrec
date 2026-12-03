@@ -30,6 +30,7 @@ fn mcu(firmware: &str) -> K {
     K::Mcu {
         firmware: firmware.into(),
         clock: 16e6,
+        chip: Default::default(),
     }
 }
 
@@ -588,8 +589,9 @@ fn an_arduino_sketch_built_by_the_real_toolchain_blinks_the_led_in_the_circuit()
     let err = transient(circuit, TransientOptions::new(1e-3)).unwrap_err();
     assert!(err.to_string().contains("press Build"), "{err}");
     // Build it, and the same circuit runs the compiled program.
-    let built = dunbrec_mcu::arduino::build(&cli, "blink", sketch).expect("builds");
-    dunbrec_mcu::arduino::remember(sketch, built.image);
+    let built = dunbrec_mcu::arduino::build(&cli, dunbrec_core::Chip::Atmega328p, "blink", sketch)
+        .expect("builds");
+    dunbrec_mcu::arduino::remember(dunbrec_core::Chip::Atmega328p, sketch, built.image);
     let circuit = circuit_with_source(sketch, dunbrec_core::SourceLanguage::Cpp).unwrap();
     let res = transient(circuit, TransientOptions::new(1.1)).unwrap();
     let ups = rising(&res, "D13", 2.5);
@@ -597,6 +599,46 @@ fn an_arduino_sketch_built_by_the_real_toolchain_blinks_the_led_in_the_circuit()
     assert!(ups.len() >= 2, "{ups:?}");
     let period = ups[1] - ups[0];
     assert!((period - 0.5).abs() < 0.02, "period {period}");
+}
+
+#[test]
+fn a_sketch_built_for_the_atmega168_runs_on_it() {
+    use dunbrec_core::Chip;
+    let Some(cli) = dunbrec_mcu::arduino::find_cli() else {
+        eprintln!("arduino-cli not installed: skipped");
+        return;
+    };
+    // millis, Serial and analogWrite, from the other chip's board.
+    let sketch = "void setup() { Serial.begin(9600); analogWrite(6, 64); }\n\
+                  void loop() { delay(20); Serial.println(RAMEND); }\n";
+    let built = dunbrec_mcu::arduino::build(&cli, Chip::Atmega168, "small", sketch)
+        .unwrap_or_else(|e| panic!("the sketch should build:\n{e:?}"));
+    dunbrec_mcu::arduino::remember(Chip::Atmega168, sketch, built.image);
+    // Built for one chip is not built for the other.
+    assert!(dunbrec_mcu::arduino::cached_image(Chip::Atmega328p, sketch).is_none());
+    let mut netlist = with_mcu(NetlistBuilder::new(), "source:main").build();
+    for e in &mut netlist.elements {
+        if let K::Mcu { chip, .. } = &mut e.kind {
+            *chip = Chip::Atmega168;
+        }
+    }
+    netlist.sources.insert(
+        "main".into(),
+        dunbrec_core::SourceFile {
+            language: dunbrec_core::SourceLanguage::Cpp,
+            text: sketch.into(),
+        },
+    );
+    let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+    let res = transient(circuit, TransientOptions::new(0.1)).unwrap();
+    // 0x4FF, the end of its RAM.
+    assert!(
+        serial_text(&res).starts_with("1279\r\n1279"),
+        "{:?}",
+        serial_text(&res)
+    );
+    let ups = rising(&res, "D6", 2.5);
+    assert!(ups.len() > 50, "{}", ups.len());
 }
 
 // ---- Real Arduino sketches, compiled by the real toolchain ---------------
@@ -612,9 +654,9 @@ fn build_real_sketch(sketch: &str) -> bool {
         eprintln!("arduino-cli not installed: skipped");
         return false;
     };
-    let built = dunbrec_mcu::arduino::build(&cli, "main", sketch)
+    let built = dunbrec_mcu::arduino::build(&cli, dunbrec_core::Chip::Atmega328p, "main", sketch)
         .unwrap_or_else(|e| panic!("the sketch should build:\n{e:?}"));
-    dunbrec_mcu::arduino::remember(sketch, built.image);
+    dunbrec_mcu::arduino::remember(dunbrec_core::Chip::Atmega328p, sketch, built.image);
     true
 }
 
@@ -825,7 +867,16 @@ fn sketch_timer1_compare_and_overflow_interrupts_run_at_the_right_rate() {
         void loop() { noInterrupts(); unsigned long c = n; interrupts();
           Serial.println(c); delay(100); }
 ";
-    for (sketch, per_count) in [(compare, 1e-3), (overflow, 65536.0 / 2e6)] {
+    // With ICR1 as TOP, reaching it raises the capture interrupt.
+    let top = "volatile unsigned long ms;
+        ISR(TIMER1_CAPT_vect) { ms++; }
+        void setup() { Serial.begin(9600); cli(); TCCR1A = 0;
+          TCCR1B = (1 << WGM13) | (1 << WGM12) | (1 << CS11); ICR1 = 1999; TCNT1 = 0;
+          TIFR1 = 0xFF; TIMSK1 = (1 << ICIE1); sei(); }
+        void loop() { noInterrupts(); unsigned long c = ms; interrupts();
+          Serial.println(c); delay(100); }
+";
+    for (sketch, per_count) in [(compare, 1e-3), (overflow, 65536.0 / 2e6), (top, 1e-3)] {
         if !build_real_sketch(sketch) {
             return;
         }
@@ -911,6 +962,105 @@ fn sketch_shift_out_sends_bits_in_the_requested_order() {
     assert_eq!(bits, [1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0]);
 }
 
+#[test]
+fn sketch_pin_change_interrupts_work_on_all_three_ports() {
+    // One pin of each group, each fed its own frequency.
+    let sketch = "volatile unsigned int b, c, d;
+        ISR(PCINT0_vect) { b++; }
+        ISR(PCINT1_vect) { c++; }
+        ISR(PCINT2_vect) { d++; }
+        void setup() { Serial.begin(9600);
+          PCMSK0 = (1 << PCINT0); PCMSK1 = (1 << PCINT8); PCMSK2 = (1 << PCINT20);
+          PCIFR = 7; PCICR = 7; }
+        void loop() { noInterrupts(); unsigned int x = b, y = c, z = d; interrupts();
+          Serial.print(x); Serial.print(' '); Serial.print(y); Serial.print(' ');
+          Serial.println(z); delay(100); }
+";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    let circuit = sketch_circuit(sketch, |n| {
+        n.element("V1", pulse(0.5e-3, 1e-3), &["D8", "0"])
+            .element("V2", pulse(1e-3, 2e-3), &["A0", "0"])
+            .element("V3", pulse(2e-3, 4e-3), &["D4", "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+    let rows = serial_rows(&res, 3);
+    assert!(rows.len() >= 5, "{:?}", serial_text(&res));
+    // Both edges of 1 kHz, 500 Hz and 250 Hz, in each 100 ms.
+    for pair in rows.windows(2) {
+        for (port, expect) in [200.0, 100.0, 50.0].into_iter().enumerate() {
+            let step = pair[1][port] - pair[0][port];
+            assert!((step - expect).abs() <= 3.0, "port {port}: {rows:?}");
+        }
+    }
+}
+
+#[test]
+fn sketch_analog_write_on_the_pins_of_timers_1_and_2() {
+    for pins in [["D9", "D10"], ["D11", "D3"]] {
+        let [first, second] = [&pins[0][1..], &pins[1][1..]];
+        let sketch = format!(
+            "void setup() {{ analogWrite({first}, 64); analogWrite({second}, 191); }}\n\
+             void loop() {{}}\n"
+        );
+        if !build_real_sketch(&sketch) {
+            return;
+        }
+        let circuit = sketch_circuit(&sketch, |b| {
+            b.element("R1", r(10e3), &[pins[0], "f"])
+                .element("C1", c(10e-6), &["f", "0"])
+                .element("R2", r(10e3), &[pins[1], "g"])
+                .element("C2", c(10e-6), &["g", "0"])
+        });
+        let res = transient(circuit, TransientOptions::new(0.8)).unwrap();
+        // These timers are phase correct, unlike timer 0: the duty is
+        // value / 255, and the period 510 counts of 16 MHz / 64.
+        for (node, pin, value) in [("f", pins[0], 64.0), ("g", pins[1], 191.0)] {
+            let v = *res.voltage(node).unwrap().last().unwrap();
+            let expect = 5.0 * value / 255.0;
+            assert!((v - expect).abs() < 0.05, "{pin}: {v} vs {expect}");
+            let edges = rising(&res, pin, 2.5);
+            let period = (edges[edges.len() - 1] - edges[0]) / (edges.len() as f64 - 1.0);
+            assert!(
+                (period - 510.0 * 64.0 / 16e6).abs() < 2e-5,
+                "{pin}: {period}"
+            );
+        }
+    }
+}
+
+#[test]
+fn sketch_timer1_input_capture_measures_pulse_widths() {
+    // Counting at 2 MHz, taking each edge of D8 in turn.
+    let sketch = "volatile unsigned int rose, high, low;
+        ISR(TIMER1_CAPT_vect) {
+          unsigned int t = ICR1;
+          if (TCCR1B & (1 << ICES1)) { low = t - rose; rose = t; }
+          else { high = t - rose; rose = t; }
+          TCCR1B ^= (1 << ICES1); TIFR1 = (1 << ICF1); }
+        void setup() { Serial.begin(9600); pinMode(8, INPUT); cli(); TCCR1A = 0;
+          TCCR1B = (1 << ICES1) | (1 << CS11); TIFR1 = 0xFF; TIMSK1 = (1 << ICIE1);
+          sei(); }
+        void loop() { delay(100); noInterrupts(); unsigned int h = high, l = low;
+          interrupts(); Serial.print(h / 2); Serial.print(' '); Serial.println(l / 2); }
+";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    // High for 1.5 ms of every 5 ms.
+    let circuit = sketch_circuit(sketch, |b| {
+        b.element("V1", pulse(1.5e-3, 5e-3), &["D8", "0"])
+    });
+    let res = transient(circuit, TransientOptions::new(0.65)).unwrap();
+    let rows = serial_rows(&res, 2);
+    assert!(rows.len() >= 4, "{:?}", serial_text(&res));
+    for row in &rows {
+        assert!((row[0] - 1500.0).abs() <= 5.0, "high: {row:?}");
+        assert!((row[1] - 3500.0).abs() <= 5.0, "low: {row:?}");
+    }
+}
+
 const BLINK_SOURCE: &str = "sbi DDRB, PB5\nloop: rjmp loop\n";
 
 #[test]
@@ -926,7 +1076,13 @@ fn a_source_file_is_named_by_its_path() {
             text: BLINK_SOURCE.into(),
         },
     );
-    let image = crate::load_firmware("fw/main.asm", &NoFiles, &sources).unwrap();
+    let image = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "fw/main.asm",
+        &NoFiles,
+        &sources,
+    )
+    .unwrap();
     assert_eq!(image, expected);
 
     // Not open: read from disk, relative to the schematic's folder.
@@ -934,25 +1090,49 @@ fn a_source_file_is_named_by_its_path() {
     std::fs::create_dir_all(dir.join("fw")).unwrap();
     std::fs::write(dir.join("fw").join("main.asm"), BLINK_SOURCE).unwrap();
     let none = std::collections::BTreeMap::new();
-    let image = crate::load_firmware(" fw/main.asm ", &Folder(dir.clone()), &none).unwrap();
+    let image = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        " fw/main.asm ",
+        &Folder(dir.clone()),
+        &none,
+    )
+    .unwrap();
     assert_eq!(image, expected);
 
     // The text open in the schematic wins over the file on disk.
     let mut edited = sources.clone();
     edited.get_mut("fw/main.asm").unwrap().text = "nop\nloop: rjmp loop\n".into();
-    let image = crate::load_firmware("fw/main.asm", &Folder(dir.clone()), &edited).unwrap();
+    let image = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "fw/main.asm",
+        &Folder(dir.clone()),
+        &edited,
+    )
+    .unwrap();
     assert_ne!(image, expected);
 
     // Errors name the file.
     std::fs::write(dir.join("bad.asm"), "bogus r1\n").unwrap();
-    let err = crate::load_firmware("bad.asm", &Folder(dir.clone()), &none).unwrap_err();
+    let err = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "bad.asm",
+        &Folder(dir.clone()),
+        &none,
+    )
+    .unwrap_err();
     assert!(
         matches!(&err, FirmwareError::Assembly { name, .. } if name == "bad.asm"),
         "{err}"
     );
     assert!(err.to_string().starts_with("bad.asm:1:1:"), "{err}");
     // A missing file is explained, and a hex path still works as before.
-    let err = crate::load_firmware("gone.asm", &Folder(dir.clone()), &none).unwrap_err();
+    let err = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "gone.asm",
+        &Folder(dir.clone()),
+        &none,
+    )
+    .unwrap_err();
     assert!(
         matches!(
             &err,
@@ -963,7 +1143,13 @@ fn a_source_file_is_named_by_its_path() {
         ),
         "{err}"
     );
-    let err = crate::load_firmware("gone.hex", &Folder(dir.clone()), &none).unwrap_err();
+    let err = crate::load_firmware(
+        dunbrec_core::Chip::Atmega328p,
+        "gone.hex",
+        &Folder(dir.clone()),
+        &none,
+    )
+    .unwrap_err();
     assert!(
         matches!(
             &err,
@@ -1002,7 +1188,14 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
         ("b.asm".to_string(), file(SourceLanguage::Asm, "nop")),
         ("kept".to_string(), file(SourceLanguage::Cpp, text)),
     ]);
-    let unbuilt = |reference: &str| crate::unbuilt_sketch(reference, &NoFiles, &sources);
+    let unbuilt = |reference: &str| {
+        crate::unbuilt_sketch(
+            dunbrec_core::Chip::Atmega328p,
+            reference,
+            &NoFiles,
+            &sources,
+        )
+    };
     assert_eq!(unbuilt(" a.ino "), Some(("a.ino".into(), text.into())));
     assert_eq!(unbuilt("source:kept"), Some(("kept".into(), text.into())));
     // Nothing to build: assembly, a built-in, a .hex file, a missing file.
@@ -1020,9 +1213,25 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
     let dir = std::env::temp_dir().join(format!("dunbrec-unbuilt-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("disk.ino"), text).unwrap();
-    assert!(crate::unbuilt_sketch("disk.ino", &Folder(dir.clone()), &sources).is_some());
-    dunbrec_mcu::arduino::remember(text, vec![0, 0]);
+    assert!(
+        crate::unbuilt_sketch(
+            dunbrec_core::Chip::Atmega328p,
+            "disk.ino",
+            &Folder(dir.clone()),
+            &sources
+        )
+        .is_some()
+    );
+    dunbrec_mcu::arduino::remember(dunbrec_core::Chip::Atmega328p, text, vec![0, 0]);
     assert_eq!(unbuilt("a.ino"), None, "built");
-    assert!(crate::unbuilt_sketch("disk.ino", &Folder(dir.clone()), &sources).is_none());
+    assert!(
+        crate::unbuilt_sketch(
+            dunbrec_core::Chip::Atmega328p,
+            "disk.ino",
+            &Folder(dir.clone()),
+            &sources
+        )
+        .is_none()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
