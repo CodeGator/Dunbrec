@@ -10,7 +10,7 @@ quotes; git has those.
 
 - **0.11.0** is released and published. **0.12.0** is on branch `0.12.0`.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
-  development notes). Not yet tried with a request from an outside fork.
+  development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
 - In 0.10.0 the user has also tried, and found working (2 December): the project panel after a
   change of program, breakpoints, a rename to a taken name, re-importing a SPICE export that
@@ -177,20 +177,12 @@ cargo fmt --all
    only files its circuit already has. A circuit waiting on the Projects screen is not opened by opening a project there.
 7. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
    same-named open files may share a cursor and undo (untested).
-8. **Unexplained:** once, saving after a Notepad change asked no question and kept Dunbrec's text;
-   it did not happen again. If it does, record the file's changes while repeating the steps.
-9. **Responsiveness:** the DC operating point is calculated on its own thread
-    (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
-    first solve and reading the project's files are still on the interface thread: move them
-    only if sluggishness shows, and agreed first.
-10. **Plain inductors with diodes (suspected, untested):** they may take many tiny steps or fail
-    as "singular", as transformers did before they were guarded (see the development notes).
-    A relay's coil with its diode is guarded and tested.
-11. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
-    holds them will not work. Supporting them is not planned or agreed.
-12. **A logic input on a voltage that jumps** (suspected, untested): a threshold close to
-    one end of the jump may end the run as "timestep too small" (see Relays in the
-    development notes).
+8. **Responsiveness:** the DC operating point is calculated on its own thread
+   (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
+   first solve and reading the project's files are still on the interface thread: move them
+   only if sluggishness shows, and agreed first.
+9. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
+   holds them will not work. Supporting them is not planned or agreed.
 
 ## Offered, not agreed (ask first)
 
