@@ -58,6 +58,9 @@ use crate::library::{
     SWITCH_R_OFF, SWITCH_R_ON,
 };
 
+mod rewire;
+pub(crate) use rewire::{Move, REWIRE_TAG, check_rewire, parse_rewire, rewire};
+
 /// Fence tag of a block that adds parts.
 pub(crate) const ADD_TAG: &str = "dunbrec-add";
 /// Fence tag of a block that removes parts.
@@ -2586,6 +2589,44 @@ fn fits(drawn: &Drawn, pin: Point, own: &[Point], taken: &Taken) -> Option<i32> 
     Some(cost)
 }
 
+/// What is there already, for a new wire to keep clear of.
+fn taken_by(s: &Schematic) -> Taken {
+    let mut taken = Taken {
+        boxes: s
+            .components
+            .iter()
+            .map(|c| {
+                let pins: Vec<Point> = c.pin_positions().map(|(_, at)| at).collect();
+                if matches!(c.kind, K::Ground) {
+                    ground_area(c.position, c.rotation)
+                } else {
+                    body_of(&pins, false)
+                }
+            })
+            .collect(),
+        sides: s
+            .components
+            .iter()
+            .filter(|c| c.kind.pins().len() > 2)
+            .flat_map(|c| {
+                let pins: Vec<Point> = c.pin_positions().map(|(_, at)| at).collect();
+                sides(&body_of(&pins, false))
+            })
+            .collect(),
+        wires: s
+            .wires
+            .iter()
+            .map(|w| Seg { a: w.a, b: w.b })
+            .filter(|w| w.horizontal() || w.vertical())
+            .collect(),
+        joints: points_of(s).collect(),
+    };
+    taken
+        .boxes
+        .extend(s.labels.iter().map(|l| label_area(l.position, &l.name)));
+    taken
+}
+
 /// Try to draw a part of three to [`MANY_PINS`] pins next to the nets it
 /// joins, with wires. Returns a note if it was drawn; `None` leaves the part
 /// for the labels.
@@ -2641,40 +2682,7 @@ fn try_wire_many(
         })
         .collect();
 
-    // What is there already.
-    let mut taken = Taken {
-        boxes: s
-            .components
-            .iter()
-            .map(|c| {
-                let pins: Vec<Point> = c.pin_positions().map(|(_, at)| at).collect();
-                if matches!(c.kind, K::Ground) {
-                    ground_area(c.position, c.rotation)
-                } else {
-                    body_of(&pins, false)
-                }
-            })
-            .collect(),
-        sides: s
-            .components
-            .iter()
-            .filter(|c| c.kind.pins().len() > 2)
-            .flat_map(|c| {
-                let pins: Vec<Point> = c.pin_positions().map(|(_, at)| at).collect();
-                sides(&body_of(&pins, false))
-            })
-            .collect(),
-        wires: s
-            .wires
-            .iter()
-            .map(|w| Seg { a: w.a, b: w.b })
-            .filter(|w| w.horizontal() || w.vertical())
-            .collect(),
-        joints: points_of(s).collect(),
-    };
-    taken
-        .boxes
-        .extend(s.labels.iter().map(|l| label_area(l.position, &l.name)));
+    let mut taken = taken_by(s);
 
     // The ways round it can go.
     let mut turns: Vec<Turn> = Vec::new();

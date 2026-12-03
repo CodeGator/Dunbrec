@@ -322,6 +322,9 @@ const GUIDE: &[Section] = &[
             "Parts it adds are drawn beside what they join, with wires, where there is room. \
              Chips and displays with more than eight pins, and parts it cannot place tidily, \
              go below the drawing and are joined by net labels.",
+            "It can also move a pin of a part to another net. No part moves: only the wire \
+             that serves that pin is replaced, or it is joined by name. If that would disturb \
+             any other connection, the card says why and nothing is changed.",
             "It can also suggest a new program for a microcontroller. Apply writes the file \
              beside the circuit and sets the chip to run it. No file is written over: if the \
              name is taken, the new one gets a number after it. Undo gives the chip its old \

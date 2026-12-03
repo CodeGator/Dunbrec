@@ -146,6 +146,8 @@ pub(crate) enum Edit {
     Add(Vec<NewPart>),
     /// Parts to take out, by designator.
     Remove(Vec<String>),
+    /// Pins of parts already there to move to other nets.
+    Rewire(Vec<part_edits::Move>),
 }
 
 /// `R2 = 1k`, or `RV1.wiper = 0.5`.
@@ -567,6 +569,13 @@ pub(crate) fn apply(doc: &mut Document, edit: &Edit) -> Result<String, String> {
             });
             Ok(format!("Removed {}.", names.join(", ")))
         }
+        Edit::Rewire(moves) => {
+            let notes = part_edits::check_rewire(doc.schematic(), moves)?;
+            doc.edit(|s| {
+                let _ = part_edits::rewire(s, moves);
+            });
+            Ok(notes.join(" "))
+        }
         // Writing a file is the app's work, not the document's.
         Edit::NewFile(_) => Err("A new file cannot be made from here.".into()),
         Edit::File { name, text } => {
@@ -798,6 +807,23 @@ mod tests {
         let bad = Edit::Remove(vec!["R99".into()]);
         assert!(apply(&mut d, &bad).is_err());
         assert_eq!(d.can_undo(), steps);
+    }
+
+    #[test]
+    fn rewiring_is_one_undo_step_and_a_refused_move_changes_nothing() {
+        let mut d = Document::new(crate::examples::voltage_divider(), None);
+        let start = d.schematic().clone();
+        let moves = part_edits::parse_rewire("R2.p = 0").unwrap();
+        let msg = apply(&mut d, &Edit::Rewire(moves)).unwrap();
+        assert!(msg.contains("ground"), "{msg}");
+        assert_ne!(*d.schematic(), start);
+        assert!(d.undo());
+        assert_eq!(*d.schematic(), start);
+        assert!(!d.undo());
+        let bad = part_edits::parse_rewire("R2.p = 0\nR9.p = 0").unwrap();
+        assert!(apply(&mut d, &Edit::Rewire(bad)).is_err());
+        assert_eq!(*d.schematic(), start);
+        assert!(!d.can_undo());
     }
 
     #[test]

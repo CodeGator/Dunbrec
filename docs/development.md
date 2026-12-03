@@ -201,6 +201,8 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   chains, then parts of 3 to 8 pins (`try_wire_many`); what is left gets a tidy drawing
   (`tidy.rs`) or labels. How a drawing looks is not tested: render a few to judge a change.
   `name_chips` accepts the ways models write a chip's pin.
+- `part_edits/rewire.rs` moves a pin: it takes out the branch serving only that pin, draws a new
+  one, and `holds` checks that the pins not being moved are connected as before.
 - **Claude Code** (`ai/claude_code.rs`) runs with no tools in an empty temporary folder. It reads
   files named after `@` even so: each `@` sent is followed by a zero-width space. It adds the
   account email, Windows version, folder and date to requests. A result with `is_error` is a
