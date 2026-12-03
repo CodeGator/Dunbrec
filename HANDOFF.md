@@ -28,8 +28,8 @@ quotes; git has those.
   choice. The report records the state of each item.
 - In 0.12.0 a circuit file given at start opens in the project that lists it, if that is
   in its folder or above (`project::listing`). The user saw it work (3 December).
-- 0.12.0's installer associates only project files. The user asks for it to be taken as tried
-  (3 December). Not tried: installing afresh and uninstalling.
+- 0.12.0's installer associates only project files. The user reports the installer tested
+  (3 December).
 - 0.12.0 adds the LM358, LM393 and TLC555, built from TI's data sheets and checked by tests.
   The user asks for them to be taken as tried (3 December) and will report any problem.
 - The assistant can make a new program file for a chip (`dunbrec-newfile`); the user tried it
@@ -39,7 +39,9 @@ quotes; git has those.
 - The assistant's card warns of new parts that join the circuit only at ground, and a run
   warns of a microcontroller pin that has carried over 20 mA for 10 µs (3 December); the
   user tried them and they looked good.
-- 852 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+- Fixed (3 December): in two circuits with same-named programs, Ctrl+Z in one could put in
+  the other's text. Project folders may still have subfolders.
+- 853 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -178,13 +180,11 @@ cargo fmt --all
    Dunbrec has, and KiCad transformers with a split primary or two secondaries.
 6. **Projects:** no multi-file C++ builds, build cache or search; a chip's program list shows
    only files its circuit already has.
-7. **Small fault, not fixed:** source text boxes take their id from the file name alone, so
-   same-named open files may share a cursor and undo (untested).
-8. **Responsiveness:** the DC operating point is calculated on its own thread
+7. **Responsiveness:** the DC operating point is calculated on its own thread
    (`open_circuit.rs`, one at a time per circuit). The netlist, the voltage-tag places, Run's
    first solve and reading the project's files are still on the interface thread: move them
    only if sluggishness shows, and agreed first.
-9. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
+8. **SPICE import skips `POLY` sources** with a warning, so another maker's op-amp model that
    holds them will not work. Supporting them is not planned or agreed.
 
 ## Offered, not agreed (ask first)

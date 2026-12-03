@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dunbrec_core::{SourceFile, SourceLanguage};
 use dunbrec_mcu::arduino::{self, BuildError, BuildOutput, hash_of};
@@ -396,10 +397,23 @@ struct CppBuild {
     result: Result<usize, BuildError>,
 }
 
+/// Tells one editor's text boxes from another's, never reused in a session.
+/// egui keeps a box's cursor and undo history by its id, and two circuits can
+/// each have a file of the same name.
+struct Own(u64);
+
+impl Default for Own {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// What the editor remembers about a circuit's files. Several can be in view
 /// at once, so everything is kept by file name.
 #[derive(Default)]
 pub(crate) struct CodeEditor {
+    own: Own,
     /// The file whose typing session has already recorded its undo step.
     typing: Option<String>,
     /// The last assembly of each file.
@@ -704,7 +718,7 @@ impl CodeEditor {
         let rows = ((ui.available_height() / row_height).ceil() as usize).max(8);
         // Each file has its own text box and scroll position, so switching
         // tabs keeps your place in every file.
-        let id = Id::new(("code_text", name));
+        let id = Id::new(("code_text", self.own.0, name));
         let plain = ui.visuals().text_color();
         let palette = Palette::new(ui.visuals().dark_mode, plain);
         let weak = ui.visuals().weak_text_color();
@@ -735,7 +749,7 @@ impl CodeEditor {
         let mut changed = false;
         let mut has_focus = false;
         egui::ScrollArea::both()
-            .id_salt(("code_scroll", name))
+            .id_salt(("code_scroll", self.own.0, name))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
@@ -1081,6 +1095,79 @@ mod tests {
                 editor.show_file(ui, &mut doc, &mut debugger, None, "good.asm");
             });
         });
+    }
+
+    /// Two circuits can each have a program of the same name, in folders of
+    /// their own. Neither's cursor or undo history may reach the other.
+    #[test]
+    fn files_of_one_name_in_two_circuits_share_nothing() {
+        let first = "; the first program\nnop\n";
+        let second = "; the second program\nnop\n";
+        let mut a = with_file("blink.asm", SourceLanguage::Asm, first);
+        let mut b = with_file("blink.asm", SourceLanguage::Asm, second);
+        // As the app has it: an editor for each circuit.
+        let mut editors = [CodeEditor::default(), CodeEditor::default()];
+        let mut debugger = Debugger::default();
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut frame = |which: usize, doc: &mut Document, events: Vec<egui::Event>| {
+            time += 2.0;
+            let input = egui::RawInput {
+                time: Some(time),
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    editors[which].show_file(ui, doc, &mut debugger, None, "blink.asm");
+                });
+            });
+        };
+        let click = |pressed| egui::Event::PointerButton {
+            pos: egui::pos2(300.0, 300.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let focus = || {
+            vec![
+                egui::Event::PointerMoved(egui::pos2(300.0, 300.0)),
+                click(true),
+                click(false),
+            ]
+        };
+        let undo = || {
+            vec![egui::Event::Key {
+                key: egui::Key::Z,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            }]
+        };
+        let text = |doc: &Document| doc.schematic().sources["blink.asm"].text.clone();
+
+        // Type in the first, leaving time for each state to be remembered.
+        frame(0, &mut a, vec![]);
+        frame(0, &mut a, focus());
+        frame(0, &mut a, vec![]);
+        frame(0, &mut a, vec![egui::Event::Text("typed".into())]);
+        frame(0, &mut a, vec![]);
+        frame(0, &mut a, vec![]);
+        assert!(text(&a).contains("typed"));
+        // Go to the second and undo there, where nothing has been typed.
+        frame(1, &mut b, vec![]);
+        frame(1, &mut b, focus());
+        frame(1, &mut b, vec![]);
+        for _ in 0..3 {
+            frame(1, &mut b, undo());
+            frame(1, &mut b, vec![]);
+        }
+        assert_eq!(text(&b), second);
     }
 
     #[test]
