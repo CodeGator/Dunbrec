@@ -197,8 +197,10 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   program is written by the app (`make_program`), as one made from the chip's properties is.
 - Every added part is verified against the netlist: each pin on the asked net, no net joined, split
   or newly grounded. The `KINDS` table covers every palette part (tested).
-- `part_edits` tries wires beside existing nets, then chains, then a tidy drawing (`tidy.rs`), then
-  labels. `name_chips` accepts the ways models write a chip's pin.
+- `part_edits` draws in turns while one gets somewhere: two-pin parts between existing nets, then
+  chains, then parts of 3 to 8 pins (`try_wire_many`); what is left gets a tidy drawing
+  (`tidy.rs`) or labels. How a drawing looks is not tested: render a few to judge a change.
+  `name_chips` accepts the ways models write a chip's pin.
 - **Claude Code** (`ai/claude_code.rs`) runs with no tools in an empty temporary folder. It reads
   files named after `@` even so: each `@` sent is followed by a zero-width space. It adds the
   account email, Windows version, folder and date to requests. A result with `is_error` is a

@@ -99,9 +99,9 @@ Q1 npn 2N3904 COL BASE EMIT
 ```
 Kinds, what the value means, and the order of the pins (list the nets in that order):
 {PARTS}
-Choose designators that are not already in use. A two-pin part between nets that already \
-exist is drawn beside them with real wires; any other part goes below the drawing, joined \
-by net labels.
+Choose designators that are not already in use. Parts of up to eight pins that join nets \
+already there are drawn beside them with real wires where there is room; any other part \
+goes below the drawing, joined by net labels.
 
 To join a pin of a part already in the circuit, whether or not its net has a name, write \
 DESIGNATOR.PIN as the net: U1.D5 is pin D5 of U1. When the user names a pin, use exactly \

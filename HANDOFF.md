@@ -36,7 +36,7 @@ quotes; git has those.
   not yet tried in a window.
 - The assistant can make a new program file for a chip (`dunbrec-newfile`); the user tried it
   and it looked good (3 December).
-- 836 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+- 839 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -161,8 +161,8 @@ cargo fmt --all
    `analogWrite` and `analogRead`, `Serial`, `attachInterrupt` (both pins, all modes), Timer1
    interrupts, `tone`, `pulseIn` and `shiftOut`. Not covered: pin-change interrupts, Timer1 input
    capture, PWM on pins 9 and 10, `Wire` and `SPI` (unsupported).
-3. **Assistant:** agreed 3 December, not built: (a) draw wires, not labels, for added parts of up
-   to 8 pins, falling back to labels; (b) rewiring: move one pin of a part already there to
+3. **Assistant:** agreed 3 December: (a) wires, not labels, for added parts of up to 8 pins
+   (built; the user tried it and it looked good); (b) not built, rewiring: move one pin of a part already there to
    another net, replacing only that pin's own wire, and refusing if other connections would be
    disturbed. Each tried by the user before it is committed. Also open: no logic analyser data
    in its context; local models are weak at explaining circuits (untried idea: give them each

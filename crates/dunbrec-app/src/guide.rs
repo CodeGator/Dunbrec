@@ -319,6 +319,9 @@ const GUIDE: &[Section] = &[
              sent to the one you choose.",
             "Press Enter to send, or Shift+Enter for a new line. A suggested change is made \
              only when you press Apply, and you can reverse it with Undo.",
+            "Parts it adds are drawn beside what they join, with wires, where there is room. \
+             Chips and displays with more than eight pins, and parts it cannot place tidily, \
+             go below the drawing and are joined by net labels.",
             "It can also suggest a new program for a microcontroller. Apply writes the file \
              beside the circuit and sets the chip to run it. No file is written over: if the \
              name is taken, the new one gets a number after it. Undo gives the chip its old \
