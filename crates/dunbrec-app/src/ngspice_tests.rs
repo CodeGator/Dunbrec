@@ -884,3 +884,115 @@ fn ac_responses_match_ngspice() {
     assert!(responding > 10, "only {responding} comparisons");
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
+
+// ---------------------------------------------------------------------------
+// Netlists from elsewhere
+
+/// A MOSFET amplifier as someone else might write it: `size` after the
+/// model's name on the MOSFET, `model` among the model's parameters, and the
+/// line `options`. The capacitances are per metre of width, as SPICE has them.
+fn foreign_amplifier(size: &str, model: &str, options: &str) -> String {
+    format!(
+        "foreign amplifier\n\
+         V1 vdd 0 DC 5\n\
+         V2 in 0 DC 2\n\
+         RG in g 10k\n\
+         RD vdd d 1k\n\
+         M1 d g 0 0 MN {size}\n\
+         .model MN NMOS(VTO=1 KP=2m CGSO=2e-7 CGDO=1e-7 CBD=5p {model})\n\
+         {options}\n"
+    )
+}
+
+/// However such a netlist states a MOSFET's size, or leaves it out, what
+/// Dunbrec imports behaves as ngspice has the netlist itself.
+#[test]
+fn imported_mosfet_sizes_match_ngspice() {
+    use dunbrec_sim::{ac_analysis, log_frequencies};
+    let Some(program) = find_ngspice() else {
+        eprintln!("ngspice not found (set NGSPICE): skipping");
+        return;
+    };
+    let frequencies = log_frequencies(AC_FROM, AC_TO, AC_PER_DECADE);
+    for (tag, size, model, options) in [
+        ("both", "W=100u L=10u", "", ""),
+        ("neither", "", "", ""),
+        ("width", "W=100u", "", ""),
+        ("length", "L=10u", "", ""),
+        ("model", "", "W=100u L=10u", ""),
+        ("options", "", "", ".options defw=100u defl=10u"),
+    ] {
+        let text = foreign_amplifier(size, model, options);
+
+        // ngspice, on the netlist as written.
+        let out = format!("dunbrec-ngspice-{}-{tag}.out", std::process::id());
+        let cir = format!("dunbrec-ngspice-{}-{tag}.cir", std::process::id());
+        let dir = std::env::temp_dir();
+        let deck = format!(
+            "{}.control\n\
+             set numdgt=12\n\
+             {SETTLE}\n\
+             op\n\
+             print v(d)\n\
+             ac dec {AC_PER_DECADE} {AC_FROM:e} {AC_TO:e}\n\
+             wrdata {out} v(d)\n\
+             .endc\n\
+             .end\n",
+            text.replace("V2 in 0 DC 2", "V2 in 0 DC 2 AC 1")
+        );
+        std::fs::write(dir.join(&cir), deck).unwrap();
+        let run = Command::new(&program)
+            .current_dir(&dir)
+            .args(["-b", &cir])
+            .output()
+            .unwrap();
+        let data = std::fs::read_to_string(dir.join(&out)).unwrap();
+        let _ = std::fs::remove_file(dir.join(&cir));
+        let _ = std::fs::remove_file(dir.join(&out));
+        let their_dc: f64 = String::from_utf8_lossy(&run.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix("v(d) = ")?.trim().parse().ok())
+            .expect("v(d)");
+        let their_ac: Vec<(f64, f64)> = data
+            .lines()
+            .filter_map(|l| {
+                let n: Vec<f64> = l
+                    .split_whitespace()
+                    .filter_map(|w| w.parse().ok())
+                    .collect();
+                (n.len() == 3).then(|| (n[1], n[2]))
+            })
+            .collect();
+        assert_eq!(their_ac.len(), frequencies.len());
+
+        // Dunbrec, on what it imports.
+        let s = dunbrec_io::spice::import(&text).unwrap().to_schematic();
+        let nl = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&nl, &s.models).unwrap();
+        let drain = nl
+            .nodes
+            .iter()
+            .position(|n| n.name.eq_ignore_ascii_case("d"))
+            .expect("net d");
+        let name = &nl.nodes[drain].name;
+        let our_dc = operating_point(&circuit)
+            .unwrap()
+            .voltage_by_name(name)
+            .unwrap();
+        let ac = ac_analysis(&nl, &s.models, "V2", &frequencies).unwrap();
+        let ours = ac.response(ac.node(name).unwrap());
+
+        assert!(
+            agree(our_dc, their_dc, STANDARD),
+            "{tag}: v(d) Dunbrec {our_dc}, ngspice {their_dc}"
+        );
+        for ((a, &(re, im)), f) in ours.iter().zip(&their_ac).zip(&frequencies) {
+            let apart = (a.re - re).hypot(a.im - im);
+            let size = a.norm().max(re.hypot(im));
+            assert!(
+                apart <= AC_ABSOLUTE + AC_RELATIVE * size,
+                "{tag} at {f:.4e} Hz: Dunbrec {a}, ngspice {re}{im:+}i"
+            );
+        }
+    }
+}

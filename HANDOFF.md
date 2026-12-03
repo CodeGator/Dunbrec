@@ -32,7 +32,7 @@ quotes; git has those.
 - With 0.11.0 installed, the user found (3 December) that both file types show Dunbrec's icon,
   that double-clicking a project file opens the project, and that a circuit file starts
   Dunbrec. Not tried: installing afresh and uninstalling.
-- 821 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
+- 823 tests pass (4 ignored), with ngspice and without; clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -149,7 +149,8 @@ cargo fmt --all
 1. **ngspice cross-check** (`ngspice_tests.rs`: every exportable example and a powered 7805):
    DC voltages and currents agree to 0.1 %, AC to 0.2 %, transients to 0.5 % RMS (`#[ignore]`d,
    about 40 s; also three examples with a changing source). Currents of chips
-   (subcircuits) and AC from an antenna are not compared. The diode reads `NBV` as ngspice does;
+   (subcircuits) and AC from an antenna are not compared. A MOSFET imported from a netlist gets
+   the size SPICE would give it, except in a Dunbrec export, where one left out means 1. The diode reads `NBV` as ngspice does;
    neither program uses `IBVL` and `NBVL`, and Dunbrec ignores the recombination current `ISR`
    and `NR` (nanoamps).
 2. **Real Arduino firmware tests** (need `arduino-cli`; about a minute) now cover `millis`,

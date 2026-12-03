@@ -1192,12 +1192,11 @@ mod tests {
     #[test]
     fn a_mosfet_is_always_written_with_its_size() {
         let first = import(
-            "size
-             V1 d 0 5
-             M1 d g 0 0 MN
-             R1 g 0 1k
-             .model MN NMOS(KP=0.1 CGDO=10p)
-",
+            "size\n\
+             V1 d 0 5\n\
+             M1 d g 0 0 MN W=1 L=1\n\
+             R1 g 0 1k\n\
+             .model MN NMOS(KP=0.1 CGDO=10p)\n",
         )
         .unwrap();
         let text = export(&first.to_schematic(), "size", &[]).unwrap();
