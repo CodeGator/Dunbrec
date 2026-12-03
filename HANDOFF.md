@@ -16,8 +16,8 @@ quotes; git has those.
   change of program, breakpoints, a rename to a taken name, re-importing a SPICE export that
   holds a chip, and running a program file from the project.
 - In 0.11.0 the user ran the app after the changes (2 December): simulation states and the
-  last build looked good, and a breakpoint now scrolls into view. A DC calculation slow enough
-  to say "Calculating" has not been tried.
+  last build looked good, and a breakpoint now scrolls into view. The "Calculating" message
+  looked good with an artificially slowed DC calculation (3 December, on 0.12.0).
 - The relays' 12 and 24 V coil resistances, inductances and switching times were not checked
   against a maker's data sheet.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
