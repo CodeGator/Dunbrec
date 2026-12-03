@@ -18,8 +18,10 @@ quotes; git has those.
 - In 0.11.0 the user ran the app after the changes (2 December): simulation states and the
   last build looked good, and a breakpoint now scrolls into view. The "Calculating" message
   looked good with an artificially slowed DC calculation (3 December, on 0.12.0).
-- The relays' 12 and 24 V coil resistances, inductances and switching times were not checked
-  against a maker's data sheet.
+- Relay figures checked against data sheets (3 December): coil resistances and thresholds match
+  Songle's SRD (0.36 W), and the switching times are within its 10 ms limits. It gives no
+  inductance; Dunbrec's are a quarter to a half below those of Omron's G5V-2-H, a different
+  relay with the same resistances. Left as they are.
 - **The 30 November audit** is a private report in `docs/` (not in Git; keep its details out of
   this file and commit messages). The user asked for the fixes to be made for them: most are
   done and released in 0.9.0 to 0.11.0; a few reorganisations are only partly done, by the user's
