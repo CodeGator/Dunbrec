@@ -6,12 +6,13 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-03)
+## Status (2026-12-05)
 
 - **0.13.0** is released and published. **0.14.0** is on branch `0.14.0`.
-- In 0.14.0, not yet tried in the app: buses (a tap is a net label standing on a bus; a circuit
-  with one is file version 2), and Open example on the project's right-click menu. Left for
-  later: probing or showing a whole bus, dragging a bus end, buses from KiCad.
+- In 0.14.0, found working by the user in the app (5 December): buses (a tap is a net label standing
+  on a bus; a circuit with one is file version 2), and Open example on the project's
+  right-click menu. Left for later: probing or showing a whole bus, dragging a bus end, buses
+  from KiCad.
 - New in 0.13.0 and found working by the user (3 December): crash recovery, even rows for
   matching chains, the ATmega168, the spectrum analyser and the opto-coupler. The user ran the
   app after the zoom and "Auto" speed changes too, and had them committed.
