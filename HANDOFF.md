@@ -46,7 +46,7 @@ quotes; git has those.
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
 - 932 tests pass (4 ignored); clippy and fmt clean.
-  Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
+  Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 

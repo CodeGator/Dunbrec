@@ -33,7 +33,7 @@ jobs:
       # deliberately, here and in check.yml.
       - name: Install Rust
         env:
-          RUST_VERSION: "1.99.1"
+          RUST_VERSION: "1.100.1"
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
           rustup default "$RUST_VERSION"
