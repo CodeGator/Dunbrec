@@ -64,6 +64,8 @@ pub enum Logic {
     High,
     /// Unknown (e.g. an output before its inputs are known).
     X,
+    /// An output that is not driving its net (high impedance).
+    Z,
 }
 
 /// What a digital input reads: the voltage `V(p) - V(n)`. Rising through
@@ -134,15 +136,18 @@ impl Logic {
         match self {
             Logic::Low => Logic::High,
             Logic::High => Logic::Low,
-            Logic::X => Logic::X,
+            Logic::X | Logic::Z => Logic::X,
         }
     }
 
+    /// The voltage a driver of this level gives; not a number for one that
+    /// drives nothing.
     pub fn voltage(self, f: &LogicFamily) -> f64 {
         match self {
             Logic::Low => f.vol,
             Logic::High => f.voh,
             Logic::X => 0.5 * (f.vol + f.voh),
+            Logic::Z => f64::NAN,
         }
     }
 
@@ -177,7 +182,7 @@ fn or(a: Logic, b: Logic) -> Logic {
 
 fn xor(a: Logic, b: Logic) -> Logic {
     match (a, b) {
-        (Logic::X, _) | (_, Logic::X) => Logic::X,
+        (Logic::X | Logic::Z, _) | (_, Logic::X | Logic::Z) => Logic::X,
         _ => Logic::from_bool(a != b),
     }
 }
@@ -224,7 +229,13 @@ pub struct DigitalDriver {
     pub node: NodeId,
     family: LogicFamily,
     ramp: Cell<Ramp>,
+    /// Not driving at all (high impedance).
+    off: Cell<bool>,
 }
+
+/// What is left of an output that drives nothing (S): it only keeps a net
+/// with nothing else on it from floating.
+const OFF_CONDUCTANCE: f64 = 1e-9;
 
 impl DigitalDriver {
     pub fn new(name: String, node: NodeId, family: LogicFamily) -> Self {
@@ -239,15 +250,23 @@ impl DigitalDriver {
                 to: mid,
                 edge: family.edge,
             }),
+            off: Cell::new(false),
         }
     }
 
     fn conductance(&self) -> f64 {
-        1.0 / self.family.r_out
+        if self.off.get() {
+            OFF_CONDUCTANCE
+        } else {
+            1.0 / self.family.r_out
+        }
     }
 }
 
 impl Device for DigitalDriver {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -281,9 +300,14 @@ impl Device for DigitalDriver {
             .find(|&t| t > after && r.from != r.to)
     }
     fn drive(&self, time: f64, level: f64) {
+        let was_off = self.off.replace(level.is_nan());
+        if level.is_nan() {
+            return;
+        }
         let ramp = self.ramp.get();
-        if time.is_infinite() {
-            // Operating point: jump straight to the level.
+        if time.is_infinite() || was_off {
+            // At the operating point, and on starting to drive again, jump
+            // straight to the level.
             self.ramp.set(Ramp {
                 t0: 0.0,
                 from: level,
@@ -358,6 +382,9 @@ impl SwitchDriver {
 }
 
 impl Device for SwitchDriver {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -403,6 +430,82 @@ impl Device for SwitchDriver {
     }
 }
 
+/// The voltage a [`SegmentDriver`] sources from, and how near it comes
+/// before its current falls away (V).
+const SEGMENT_SUPPLY: f64 = 5.0;
+const SEGMENT_HEADROOM: f64 = 0.5;
+/// What holds an unlit segment low (Ω).
+const SEGMENT_OFF: f64 = 1e3;
+
+/// A segment output of an LED driver: while high it gives a steady current
+/// to its net, as long as the net stays a little below the supply; while low
+/// it pulls the net to ground.
+#[derive(Debug)]
+pub struct SegmentDriver {
+    pub name: String,
+    pub node: NodeId,
+    current: f64,
+    on: Cell<bool>,
+}
+
+impl SegmentDriver {
+    pub fn new(name: String, node: NodeId, current: f64) -> Self {
+        Self {
+            name,
+            node,
+            current,
+            on: Cell::new(false),
+        }
+    }
+
+    /// The current into the net at `v` volts, and how it falls with `v`.
+    fn source(&self, v: f64) -> (f64, f64) {
+        if !self.on.get() {
+            let g = 1.0 / SEGMENT_OFF;
+            return (-g * v, g);
+        }
+        if v < SEGMENT_SUPPLY - SEGMENT_HEADROOM {
+            // The small conductance keeps an open output from running away.
+            (self.current, 1e-6)
+        } else {
+            let g = self.current / SEGMENT_HEADROOM;
+            (g * (SEGMENT_SUPPLY - v), g)
+        }
+    }
+}
+
+impl Device for SegmentDriver {
+    fn stores_energy(&self) -> bool {
+        false
+    }
+    fn designator(&self) -> &str {
+        &self.name
+    }
+    fn is_nonlinear(&self) -> bool {
+        true
+    }
+    fn stamp(&self, s: &mut Stamper, _ctx: &StampContext) {
+        let v = s.iterate_voltage(self.node);
+        let (i, g) = self.source(v);
+        s.conductance(self.node, NodeId::GROUND, g);
+        s.current(NodeId::GROUND, self.node, i + g * v);
+    }
+    fn stamp_ac(&self, s: &mut AcStamper, ctx: &AcContext) {
+        let (_, g) = self.source(ctx.op.voltage(self.node));
+        s.conductance(self.node, NodeId::GROUND, g);
+    }
+    fn dc_paths(&self) -> Vec<(NodeId, NodeId)> {
+        vec![(self.node, NodeId::GROUND)]
+    }
+    /// Current flowing from the net into the output.
+    fn current(&self, sol: &SolutionView) -> f64 {
+        -self.source(sol.voltage(self.node)).0
+    }
+    fn drive(&self, _time: f64, level: f64) {
+        self.on.set(level > 0.5 * SEGMENT_SUPPLY);
+    }
+}
+
 /// Placeholder for a digital part in the analog device list, keeping device
 /// indices equal to netlist element indices. Its pins are handled by
 /// [`DigitalDriver`]s and input watches.
@@ -412,6 +515,9 @@ pub struct NullDevice {
 }
 
 impl Device for NullDevice {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -458,6 +564,10 @@ struct Part {
     clock_high: bool,
     /// Invalidates clock toggles scheduled before a frequency change.
     clock_generation: u32,
+    /// What a 74HC595's outputs show (its `state` is the shift register).
+    latch: u32,
+    /// A MAX7219's registers and display.
+    display: Option<Box<Max7219>>,
 }
 
 impl Part {
@@ -501,6 +611,8 @@ impl Part {
             ComponentKind::Timer555 | ComponentKind::Tlc555 => TIMER555_DELAY,
             ComponentKind::Lm393 => LM393_DELAY,
             ComponentKind::Cd4066 { .. } => CD4066_DELAY,
+            ComponentKind::Hc4051 { .. } => CD4066_DELAY,
+            ComponentKind::Hc595 | ComponentKind::Max7219 { .. } => HC595_DELAY,
             _ => 0.0,
         }
     }
@@ -524,6 +636,27 @@ impl Part {
             ComponentKind::Lm393 => vec![Logic::from_bool(
                 self.inputs[1] == Logic::High && self.inputs[0] == Logic::Low,
             )],
+            // QA to QH, which /OE high lets go, and the next chip's feed.
+            ComponentKind::Hc595 => {
+                let off = self.inputs[4] == Logic::High;
+                let bit = |word: u32, k: u32| Logic::from_bool(word >> k & 1 == 1);
+                (0..8)
+                    .map(|k| if off { Logic::Z } else { bit(self.latch, k) })
+                    .chain([bit(self.state, 7)])
+                    .collect()
+            }
+            ComponentKind::Max7219 { .. } => {
+                self.display.as_ref().map_or_else(Vec::new, |d| d.outputs())
+            }
+            // Channel S2 S1 S0 is closed while /E is low.
+            ComponentKind::Hc4051 { .. } => {
+                let bit = |k: usize| usize::from(self.inputs[k] == Logic::High);
+                let address = bit(0) | bit(1) << 1 | bit(2) << 2;
+                let enabled = self.inputs[3] != Logic::High;
+                (0..8)
+                    .map(|k| Logic::from_bool(enabled && k == address))
+                    .collect()
+            }
             // Each switch follows its control input.
             ComponentKind::Cd4066 { .. } => self.inputs.clone(),
             // One output for each contact, high when it is closed.
@@ -549,16 +682,44 @@ impl Part {
             ComponentKind::Counter4 { .. } if k == 0 && rising => {
                 self.state = (self.state + 1) % 16
             }
+            // [SER, RCLK, SRCLK, /SRCLR, /OE]
+            ComponentKind::Hc595 if k == 1 && rising => self.latch = self.state,
+            ComponentKind::Hc595 if k == 2 && rising => {
+                let bit = u32::from(self.inputs[0] == Logic::High);
+                self.state = (self.state << 1 | bit) & 0xff;
+            }
+            // [DIN, LOAD, CLK]
+            ComponentKind::Max7219 { .. } => {
+                let din = self.inputs[0] == Logic::High;
+                if let Some(d) = &mut self.display {
+                    if k == 1 && rising {
+                        d.load();
+                    } else if k == 2 && rising {
+                        d.shift = d.shift << 1 | u32::from(din);
+                    } else if k == 2 && value == Logic::Low {
+                        d.dout = d.shift >> 15 & 1 == 1;
+                    }
+                }
+            }
             _ => {}
         }
         self.update_latch();
         true
     }
 
-    /// Level-sensitive state: the 555's set/reset latch. Its inputs are
+    /// A MAX7219 that is lighting its digits.
+    fn scanning(&self) -> bool {
+        self.display.as_ref().is_some_and(|d| d.active())
+    }
+
+    /// Level-sensitive state: a 74HC595's /SRCLR holds its shift register
+    /// clear. And the 555's set/reset latch. Its inputs are
     /// [trigger, threshold, reset]: trigger active (high) sets it and wins
     /// over threshold, which resets it; the RESET pin low clears it.
     fn update_latch(&mut self) {
+        if matches!(self.spec.kind, ComponentKind::Hc595) && self.inputs[3] == Logic::Low {
+            self.state = 0;
+        }
         if matches!(
             self.spec.kind,
             ComponentKind::Timer555 | ComponentKind::Tlc555
@@ -571,6 +732,116 @@ impl Part {
             } else if threshold == Logic::High {
                 self.flop = Logic::Low;
             }
+        }
+    }
+}
+
+/// Delay from a clock edge to the outputs of a 74HC595 or MAX7219 (s).
+pub const HC595_DELAY: f64 = 20e-9;
+
+/// How long a MAX7219 gives each digit (s): it goes round eight of them 800
+/// times a second.
+const MAX7219_SLOT: f64 = 1.0 / (800.0 * 8.0);
+
+/// The segments the MAX7219's own decoder shows for 0 to 9, -, E, H, L, P
+/// and blank: bit 6 is segment A, bit 0 segment G.
+const CODE_B: [u8; 16] = [
+    0x7e, 0x30, 0x6d, 0x79, 0x33, 0x5b, 0x5f, 0x70, 0x7f, 0x7b, 0x01, 0x4f, 0x37, 0x0e, 0x67, 0x00,
+];
+
+/// What a MAX7219 holds. At power-up it is shut down, with one digit
+/// scanned, no decoding and the least brightness.
+#[derive(Debug, Clone, Default)]
+struct Max7219 {
+    /// Its 16-bit shift register, and a bit past it on the way to DOUT.
+    shift: u32,
+    dout: bool,
+    registers: [u8; 16],
+    /// The digit whose turn it is, and whether it is lit just now.
+    digit: u8,
+    lit: bool,
+}
+
+impl Max7219 {
+    /// Registers: 1 to 8 the digits, then decode mode, brightness, scan
+    /// limit and shutdown; 15 is display test.
+    fn load(&mut self) {
+        let address = (self.shift >> 8 & 0x0f) as usize;
+        self.registers[address] = (self.shift & 0xff) as u8;
+    }
+
+    fn test(&self) -> bool {
+        self.registers[15] & 1 == 1
+    }
+
+    fn active(&self) -> bool {
+        self.test() || self.registers[12] & 1 == 1
+    }
+
+    fn digits(&self) -> u8 {
+        if self.test() {
+            8
+        } else {
+            (self.registers[11] & 7) + 1
+        }
+    }
+
+    /// The share of its turn that a digit is lit.
+    fn duty(&self) -> f64 {
+        if self.test() {
+            31.0 / 32.0
+        } else {
+            f64::from(2 * (self.registers[10] & 15) + 1) / 32.0
+        }
+    }
+
+    /// The segments of `digit`: bit 7 the decimal point, then A to G.
+    fn pattern(&self, digit: u8) -> u8 {
+        if self.test() {
+            return 0xff;
+        }
+        let raw = self.registers[1 + usize::from(digit)];
+        if self.registers[9] >> digit & 1 == 1 {
+            CODE_B[usize::from(raw & 0x0f)] | raw & 0x80
+        } else {
+            raw
+        }
+    }
+
+    /// DOUT, DIG0 to DIG7 (low while it is their turn), A to G and DP.
+    fn outputs(&self) -> Vec<Logic> {
+        let lit = self.active() && self.lit;
+        let pattern = if lit { self.pattern(self.digit) } else { 0 };
+        [Logic::from_bool(self.dout)]
+            .into_iter()
+            .chain((0..8).map(|d| Logic::from_bool(!(lit && d == self.digit))))
+            .chain(
+                (0..7)
+                    .rev()
+                    .chain([7])
+                    .map(|bit| Logic::from_bool(pattern >> bit & 1 == 1)),
+            )
+            .collect()
+    }
+
+    /// The first turn, as scanning starts; returns how long until the next
+    /// step.
+    fn restart(&mut self) -> f64 {
+        self.digit = 0;
+        self.lit = true;
+        MAX7219_SLOT * self.duty()
+    }
+
+    /// Blank the digit, or go on to the next; returns how long until the
+    /// step after.
+    fn step(&mut self) -> f64 {
+        if self.lit {
+            self.lit = false;
+            MAX7219_SLOT * (1.0 - self.duty())
+        } else {
+            self.digit = (self.digit + 1) % self.digits();
+            self.lit = true;
+            MAX7219_SLOT * self.duty()
         }
     }
 }
@@ -594,6 +865,11 @@ enum EventKind {
         value: Logic,
     },
     ClockToggle {
+        part: usize,
+        generation: u32,
+    },
+    /// A MAX7219 moving on in its round of digits.
+    Scan {
         part: usize,
         generation: u32,
     },
@@ -645,6 +921,8 @@ impl DigitalSystem {
                     flop: Logic::Low,
                     clock_high: false,
                     clock_generation: 0,
+                    latch: 0,
+                    display: matches!(spec.kind, ComponentKind::Max7219 { .. }).then(Box::default),
                 };
                 p.outputs = p.evaluate();
                 p.scheduled = p.outputs.clone();
@@ -761,8 +1039,34 @@ impl DigitalSystem {
 
     /// An input changed at `time`.
     pub fn input_event(&mut self, time: f64, part: usize, input: usize, value: Logic) {
+        let scanned = self.parts[part].scanning();
         if self.parts[part].set_input(input, value) {
+            if self.parts[part].scanning() != scanned {
+                self.start_or_stop_scan(part, time);
+            }
             self.schedule_outputs(part, time);
+        }
+    }
+
+    /// A MAX7219 woke, or was shut down.
+    fn start_or_stop_scan(&mut self, p: usize, time: f64) {
+        let part = &mut self.parts[p];
+        part.clock_generation += 1;
+        let generation = part.clock_generation;
+        let active = part.scanning();
+        if let Some(display) = &mut part.display {
+            if active {
+                let wait = display.restart();
+                self.push(
+                    time + wait,
+                    EventKind::Scan {
+                        part: p,
+                        generation,
+                    },
+                );
+            } else {
+                display.lit = false;
+            }
         }
     }
 
@@ -800,6 +1104,21 @@ impl DigitalSystem {
                         self.schedule_clock(part, e.time);
                     }
                 }
+                EventKind::Scan { part, generation } => {
+                    let pt = &mut self.parts[part];
+                    if pt.clock_generation != generation {
+                        continue;
+                    }
+                    let Some(display) = &mut pt.display else {
+                        continue;
+                    };
+                    let wait = display.step();
+                    self.schedule_outputs(part, e.time);
+                    self.push(
+                        (e.time + wait).max(e.time.next_up()),
+                        EventKind::Scan { part, generation },
+                    );
+                }
             }
         }
         changes
@@ -829,7 +1148,7 @@ impl DigitalSystem {
                                 .output_nodes
                                 .iter()
                                 .position(|&n| n == Some(sense.p))?;
-                            Some(q.outputs[i]).filter(|l| *l != Logic::X)
+                            Some(q.outputs[i]).filter(|l| !matches!(l, Logic::X | Logic::Z))
                         })
                     })
                     .flatten();

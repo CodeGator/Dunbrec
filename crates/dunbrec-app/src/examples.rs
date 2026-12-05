@@ -1,4 +1,4 @@
-//! Example schematics, opened from the File menu.
+//! Example schematics, added from the File menu.
 
 use dunbrec_core::{
     ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColour, Point, Polarity,
@@ -214,6 +214,12 @@ pub(crate) fn examples() -> &'static [Example] {
             category: Category::Power,
             about: "A centre-tapped transformer, a bridge, a 7815 and a 7915",
             build: split_supply,
+        },
+        Example {
+            name: "Arduino counter on a 4-digit display",
+            category: Category::Microcontrollers,
+            about: "A MAX7219 drives the digits from three wires: run it to watch it count",
+            build: arduino_counter,
         },
     ]
 }
@@ -780,6 +786,42 @@ pub(crate) fn arduino_fade() -> Schematic {
     let mut s = Schematic::new();
     place(&mut s, mcu("fade"), 0, 0, Rotation::R0);
     pwm_filter(&mut s);
+    s
+}
+
+/// An ATmega328P counting on a 4-digit display through a MAX7219: D11 to
+/// DIN, D13 to CLK and D10 to LOAD. DIG0 is the rightmost digit.
+pub(crate) fn arduino_counter() -> Schematic {
+    let mut s = Schematic::new();
+    // D10 (-18,-19), D11 (-18,-17), D13 (-18,-13).
+    place(&mut s, mcu("max7219-counter"), -24, -10, Rotation::R0);
+    // DIN (-6,-17), CLK (-6,-15), LOAD (-6,-13); A to DP at x = 6 from
+    // y = -17 down, DIG0 to DIG3 from y = 1.
+    let driver = K::Max7219 {
+        segment_current: dunbrec_core::MAX7219_DEFAULT_CURRENT,
+    };
+    place(&mut s, driver, 0, 0, Rotation::R0);
+    wire(&mut s, &[(-18, -17), (-6, -17)]);
+    wire(&mut s, &[(-18, -13), (-12, -13), (-12, -15), (-6, -15)]);
+    wire(&mut s, &[(-18, -19), (-9, -19), (-9, -13), (-6, -13)]);
+    // a to dp at x = 10, level with A to DP; D1 to D4 along y = 0.
+    let display = K::FourDigit {
+        colour: LedColour::Red,
+        common: dunbrec_core::CommonPin::Cathode,
+    };
+    place(&mut s, display, 27, -10, Rotation::R0);
+    for k in 0..8 {
+        wire(&mut s, &[(6, -17 + 2 * k), (10, -17 + 2 * k)]);
+    }
+    for (k, x) in [37, 30, 23, 16].into_iter().enumerate() {
+        let y = 1 + 2 * k as i32;
+        wire(&mut s, &[(6, y), (x, y), (x, 0)]);
+    }
+    s.add_label("DIN", Point::new(-14, -17));
+    s.add_label("CLK", Point::new(-8, -15));
+    s.add_label("LOAD", Point::new(-14, -19));
+    // Nothing here has a ground pin, and a circuit needs the reference.
+    place(&mut s, K::Ground, -24, 6, Rotation::R0);
     s
 }
 
@@ -1858,6 +1900,50 @@ mod tests {
         assert!(led_current(false).abs() < 1e-6, "{}", led_current(false));
         let on = led_current(true);
         assert!((8e-3..11e-3).contains(&on), "{on}");
+    }
+
+    #[test]
+    fn the_counter_example_shows_its_count() {
+        use dunbrec_sim::{TransientOptions, transient};
+        let s = arduino_counter();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        // Into the second count: it shows 1, with the leading digits blank.
+        let started = std::time::Instant::now();
+        let res = transient(circuit, TransientOptions::new(0.15).with_max_step(1e-3)).unwrap();
+        println!(
+            "0.15 s in {:?}, {} steps",
+            started.elapsed(),
+            res.times.len()
+        );
+        let driver = netlist
+            .elements
+            .iter()
+            .find(|e| matches!(e.kind, K::Max7219 { .. }))
+            .unwrap();
+        let volts = |pin: &str| {
+            let at = driver.kind.pins().iter().position(|p| p.name == pin);
+            let node = driver.nodes[at.unwrap()];
+            res.voltage(&netlist.nodes[node.0].name).unwrap()
+        };
+        let segments = ["A", "B", "C", "D", "E", "F", "G"];
+        let shown = |digit: &str| -> String {
+            let low = volts(digit);
+            // The last time its turn is well under way.
+            let i = (1..res.times.len())
+                .rev()
+                .find(|&i| low[i] < 1.0 && res.times[i] - res.times[i - 1] > 1e-6)
+                .expect("its turn comes");
+            segments
+                .iter()
+                .filter(|s| volts(s)[i] > 1.5)
+                .copied()
+                .collect()
+        };
+        assert_eq!(shown("DIG0"), "BC");
+        for digit in ["DIG1", "DIG2", "DIG3"] {
+            assert_eq!(shown(digit), "", "{digit}");
+        }
     }
 
     #[test]

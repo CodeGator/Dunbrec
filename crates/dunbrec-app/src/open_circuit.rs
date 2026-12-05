@@ -173,6 +173,9 @@ pub(crate) struct OpenCircuit {
     /// While there is no file: the source files the circuit had when the user
     /// was asked to save it. `None` until asked.
     asked: Option<BTreeSet<String>>,
+    /// Brought back from the copy kept of unsaved work, so closing it would
+    /// lose something that cannot be made again.
+    pub restored: bool,
     /// The files the chips ran when last looked at, and the document
     /// generation then: a file that is new among them is checked.
     pub checked: (u64, BTreeSet<PathBuf>),
@@ -216,6 +219,7 @@ impl OpenCircuit {
             hidden: BTreeSet::new(),
             unwritten: BTreeSet::new(),
             asked: None,
+            restored: false,
             checked: Default::default(),
             tools: Tools::default(),
             dc: None,
@@ -283,6 +287,7 @@ impl OpenCircuit {
         circuit.program.clone_from(&snapshot.program);
         circuit.unwritten.clone_from(&snapshot.unwritten);
         circuit.seen = snapshot.seen.iter().cloned().collect();
+        circuit.restored = true;
         Ok(circuit)
     }
 

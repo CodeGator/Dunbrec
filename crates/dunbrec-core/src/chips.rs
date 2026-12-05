@@ -794,6 +794,72 @@ fn regulator(f: &RegulatorFigures) -> ChipCircuit {
     c
 }
 
+/// The ULN2003: seven channels, each a Darlington pair behind 2.7 kΩ, with
+/// the resistors that hold it off, a diode from its output to COM and one
+/// from ground to its output. About 0.9 V is left across it at 100 mA and
+/// 1.2 V at 350 mA. Ports: its pins in package order, IN1 to IN7, ground,
+/// COM and OUT7 to OUT1.
+pub fn uln2003_circuit() -> ChipCircuit {
+    // Per channel: its elements, its input, two bases and output, then the
+    // resistance in its output and the collectors behind it.
+    #[rustfmt::skip]
+    const CHANNELS: [[&str; 13]; 7] = [
+    ["RB1", "R1_1", "R2_1", "Q1_1", "Q2_1", "DC_1", "DS_1", "in1", "b1", "m1", "out1", "RS1", "c1"],
+    ["RB2", "R1_2", "R2_2", "Q1_2", "Q2_2", "DC_2", "DS_2", "in2", "b2", "m2", "out2", "RS2", "c2"],
+    ["RB3", "R1_3", "R2_3", "Q1_3", "Q2_3", "DC_3", "DS_3", "in3", "b3", "m3", "out3", "RS3", "c3"],
+    ["RB4", "R1_4", "R2_4", "Q1_4", "Q2_4", "DC_4", "DS_4", "in4", "b4", "m4", "out4", "RS4", "c4"],
+    ["RB5", "R1_5", "R2_5", "Q1_5", "Q2_5", "DC_5", "DS_5", "in5", "b5", "m5", "out5", "RS5", "c5"],
+    ["RB6", "R1_6", "R2_6", "Q1_6", "Q2_6", "DC_6", "DS_6", "in6", "b6", "m6", "out6", "RS6", "c6"],
+    ["RB7", "R1_7", "R2_7", "Q1_7", "Q2_7", "DC_7", "DS_7", "in7", "b7", "m7", "out7", "RS7", "c7"],
+    ];
+    let mut c = ChipCircuit {
+        name: "ULN2003",
+        title: "ULN2003 Darlington array (Dunbrec's model)",
+        ports: &[
+            "in1", "in2", "in3", "in4", "in5", "in6", "in7", "e", "vc", "out7", "out6", "out5",
+            "out4", "out3", "out2", "out1",
+        ],
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new("DULN", ModelKind::Diode)
+                .with("IS", 1e-14)
+                .with("RS", 0.5),
+            DeviceModel::new("QULN1", ModelKind::Npn)
+                .with("IS", 1e-14)
+                .with("BF", 100.0),
+            DeviceModel::new("QULN2", ModelKind::Npn)
+                .with("IS", 2e-15)
+                .with("BF", 100.0),
+        ],
+    };
+    for [
+        rb,
+        r1,
+        r2,
+        q1,
+        q2,
+        clamp,
+        substrate,
+        input,
+        base,
+        middle,
+        out,
+        rs,
+        inner,
+    ] in CHANNELS
+    {
+        c.r(rb, input, base, 2.7e3);
+        c.r(rs, out, inner, 1.0);
+        c.bjt(q1, Polarity::N, [inner, base, middle], "QULN1");
+        c.bjt(q2, Polarity::N, [inner, middle, "e"], "QULN2");
+        c.r(r1, base, middle, 7.2e3);
+        c.r(r2, middle, "e", 3e3);
+        c.diode(clamp, out, "vc", "DULN");
+        c.diode(substrate, "e", out, "DULN");
+    }
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

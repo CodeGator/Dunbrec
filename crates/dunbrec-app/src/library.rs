@@ -222,6 +222,13 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "74HC4051 multiplexer",
+            group: "Switches and relays",
+            make: || ComponentKind::Hc4051 {
+                r_on: dunbrec_core::HC4051_DEFAULT_R_ON,
+            },
+        },
+        PaletteEntry {
             name: "Diode",
             group: "Diodes",
             make: || ComponentKind::Diode {
@@ -365,6 +372,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "ULN2003 Darlington array",
+            group: "Transistors",
+            make: || ComponentKind::Uln2003,
+        },
+        PaletteEntry {
             name: "Opto-coupler",
             group: "Transistors",
             make: || ComponentKind::OptoCoupler { ratio: 1.0 },
@@ -413,6 +425,13 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::FourDigit {
                 colour: dunbrec_core::LedColour::Red,
                 common: dunbrec_core::CommonPin::Anode,
+            },
+        },
+        PaletteEntry {
+            name: "MAX7219 display driver",
+            group: "LEDs and displays",
+            make: || ComponentKind::Max7219 {
+                segment_current: dunbrec_core::MAX7219_DEFAULT_CURRENT,
             },
         },
         PaletteEntry {
@@ -613,6 +632,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "74HC595 shift register",
+            group: "Digital",
+            make: || ComponentKind::Hc595,
+        },
+        PaletteEntry {
             name: "Logic switch",
             group: "Digital",
             make: || ComponentKind::LogicSwitch { high: false },
@@ -757,6 +781,10 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Earphone { .. } => "radio audio headphone",
         K::OpAmp { .. } => "opamp chip ic",
         K::Lm386 | K::Cd4066 { .. } => "chip ic",
+        K::Hc4051 { .. } => "4051 multiplexer demultiplexer mux analog switch chip ic",
+        K::Uln2003 => "darlington driver motor stepper coil chip ic",
+        K::Max7219 { .. } => "led display driver digit matrix multiplex spi chip ic",
+        K::Hc595 => "595 shift register output expander shiftout chip ic",
         K::Lm7805 | K::Lm317 | K::Regulator { .. } => "power supply chip ic",
         K::Electrolytic { .. } => "polarised polarized",
         K::Connector { form, .. } => crate::connectors::search_words(*form),
@@ -1025,7 +1053,8 @@ mod tests {
                 "7-segment, common cathode",
                 "7-segment, common anode",
                 "4-digit, common cathode",
-                "4-digit, common anode"
+                "4-digit, common anode",
+                "MAX7219 display driver"
             ]
         );
     }
@@ -1050,7 +1079,8 @@ mod tests {
                 "Push button (normally closed)",
                 "SPDT relay",
                 "DPDT relay",
-                "CD4066 analog switch"
+                "CD4066 analog switch",
+                "74HC4051 multiplexer"
             ]
         );
         // Searching by part type finds them.

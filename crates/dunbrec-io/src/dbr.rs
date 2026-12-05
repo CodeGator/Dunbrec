@@ -76,6 +76,10 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                 ComponentKind::Regulator { .. }
                     | ComponentKind::Electrolytic { .. }
                     | ComponentKind::Connector { .. }
+                    | ComponentKind::Hc595
+                    | ComponentKind::Max7219 { .. }
+                    | ComponentKind::Uln2003
+                    | ComponentKind::Hc4051 { .. }
             )
         })
 }

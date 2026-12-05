@@ -10,7 +10,9 @@ Built in 0.14.0: the electrolytic capacitor (no series resistance or leakage), t
 7905, 7912, 7915 and LM337, the 1N4001, 1N4007, 1N5819, BC547B, BC557B, 2N7000 and IRF540N, and
 the connectors listed below as built. The model figures are Dunbrec's own fits to typical values.
 
-Suggested next: 74HC595, MAX7219, ULN2003, 74HC4051.
+Also built in 0.14.0: the 74HC595, MAX7219 (its segment current is a setting, not an ISET
+resistor), ULN2003 and 74HC4051 (the signal range set by VEE is not simulated). The 74HC595 and
+MAX7219 have no supply pins, like the other logic parts.
 
 | Group | Parts | Notes |
 |---|---|---|

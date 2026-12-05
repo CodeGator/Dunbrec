@@ -193,7 +193,7 @@ static CHIPS: LazyLock<Vec<Chip>> = LazyLock::new(|| {
         (model, K::OpAmp { part: part.into() })
     });
     let regulators = dunbrec_core::RegulatorPart::ALL.map(|part| K::Regulator { part });
-    let others = [K::Lm386, K::Lm7805, K::Lm317]
+    let others = [K::Lm386, K::Lm7805, K::Lm317, K::Uln2003]
         .into_iter()
         .chain(regulators)
         .map(|kind| {

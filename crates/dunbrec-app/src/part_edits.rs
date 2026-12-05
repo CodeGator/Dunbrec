@@ -43,10 +43,10 @@ use std::collections::{HashMap, HashSet};
 use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
     CD4066_DEFAULT_R_ON, Chip, CommonPin, ComponentId, ComponentKind as K, ConnectorForm,
-    DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, LedColour,
-    MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind, ModelLibrary, Netlist, NodeId, OPAMP_PARTS,
-    Plug, Point, Polarity, RegulatorPart, RelayForm, Rotation, Schematic, SwitchForm, Waveform,
-    build_netlist,
+    DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, HC4051_DEFAULT_R_ON,
+    LedColour, MAX7219_DEFAULT_CURRENT, MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind,
+    ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Plug, Point, Polarity, RegulatorPart, RelayForm,
+    Rotation, Schematic, SwitchForm, Waveform, build_netlist,
 };
 use dunbrec_io::layout::{
     self, MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, pin_direction,
@@ -310,6 +310,14 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("logicswitch", "low", "low or high"),
     ("logicled", "default", "the word default"),
     ("cd4066", "default", "the word default"),
+    ("74hc595", "default", "the word default"),
+    (
+        "max7219",
+        "default",
+        "default, or the peak segment current in amps such as 20m",
+    ),
+    ("uln2003", "default", "the word default"),
+    ("74hc4051", "default", "the word default"),
     ("led", "red", COLOURS),
     ("ledbar", "red", COLOURS),
     ("7seg-cathode", "red", COLOURS),
@@ -470,6 +478,25 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         }
         "spdt" | "dpst" | "dpdt" => multi_switch(word, value)?,
         "button" => push_button(value)?,
+        "74hc595" => (K::Hc595, "74HC595 shift register".to_string()),
+        "max7219" => {
+            let segment_current = if value.eq_ignore_ascii_case("default") {
+                MAX7219_DEFAULT_CURRENT
+            } else {
+                positive(value)?
+            };
+            (
+                K::Max7219 { segment_current },
+                "MAX7219 display driver".to_string(),
+            )
+        }
+        "uln2003" => (K::Uln2003, "ULN2003 Darlington array".to_string()),
+        "74hc4051" => (
+            K::Hc4051 {
+                r_on: HC4051_DEFAULT_R_ON,
+            },
+            "74HC4051 multiplexer".to_string(),
+        ),
         "cd4066" => (
             K::Cd4066 {
                 r_on: CD4066_DEFAULT_R_ON,
@@ -532,6 +559,8 @@ fn usual_word(word: &str) -> &str {
         "mic" | "electret" => "microphone",
         "7805" => "lm7805",
         "317" => "lm317",
+        "595" | "hc595" => "74hc595",
+        "4051" | "cd4051" | "hc4051" => "74hc4051",
         "7812" => "lm7812",
         "7815" => "lm7815",
         "7905" => "lm7905",

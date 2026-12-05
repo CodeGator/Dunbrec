@@ -171,6 +171,15 @@ pub(crate) trait Device: Send + std::fmt::Debug {
         Vec::new()
     }
 
+    /// Whether what it does now depends on what has gone before in a way
+    /// that takes time steps to follow: a charge, a current in a winding, a
+    /// filter. In a circuit where nothing does, the steps after an abrupt
+    /// change need not be worked up from small ones. True unless a device
+    /// says otherwise, which only costs time.
+    fn stores_energy(&self) -> bool {
+        true
+    }
+
     /// Initialise transient state from the initial operating point.
     fn begin_transient(&mut self, _sol: &SolutionView, _time: f64) {}
 
@@ -335,6 +344,9 @@ pub(crate) struct Resistor {
 }
 
 impl Device for Resistor {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -362,6 +374,9 @@ pub(crate) struct SwitchContacts {
 }
 
 impl Device for SwitchContacts {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -412,6 +427,9 @@ impl Potentiometer {
 }
 
 impl Device for Potentiometer {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -979,6 +997,9 @@ pub(crate) struct VoltageSource {
 }
 
 impl Device for VoltageSource {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -1030,6 +1051,9 @@ pub(crate) struct CurrentSource {
 }
 
 impl Device for CurrentSource {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -1084,6 +1108,9 @@ pub(crate) struct Vcvs {
 }
 
 impl Device for Vcvs {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -1127,6 +1154,9 @@ pub(crate) struct Vccs {
 }
 
 impl Device for Vccs {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -1161,6 +1191,9 @@ pub(crate) struct Ccvs {
 }
 
 impl Device for Ccvs {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -1213,6 +1246,9 @@ pub(crate) struct Cccs {
 }
 
 impl Device for Cccs {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }

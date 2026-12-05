@@ -174,6 +174,10 @@ impl Netlist {
             }
             let segments = e.kind.led_segments().map_or(&[][..], |s| s.1);
             let optional = e.kind.optional_pins();
+            if segments.is_empty() {
+                let spare = optional.iter().map(|&p| e.nodes[p]);
+                unused.extend(spare.filter(|&n| alone(n)));
+            }
             let spare = |&(a, k): &(usize, usize)| {
                 let open = |p: usize| alone(e.nodes[p]);
                 (open(a) && open(k)) || [a, k].iter().any(|&p| optional.contains(&p) && open(p))

@@ -459,6 +459,10 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::Lm386 => lm386(&mut p, kind),
         ComponentKind::Timer555 | ComponentKind::Tlc555 => timer_555(&mut p, kind),
         ComponentKind::Cd4066 { .. } => cd4066(&mut p, kind),
+        ComponentKind::Hc4051 { .. } => chip_box(&mut p, kind, "4051"),
+        ComponentKind::Uln2003 => chip_box(&mut p, kind, "ULN"),
+        ComponentKind::Max7219 { .. } => chip_box(&mut p, kind, "MAX"),
+        ComponentKind::Hc595 => chip_box(&mut p, kind, "595"),
         ComponentKind::Vcvs { .. }
         | ComponentKind::Vccs { .. }
         | ComponentKind::Ccvs { .. }
@@ -1095,6 +1099,25 @@ fn cd4066(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
     }
     p.push(text(0.0, 0.0, "4066", 0.9));
     pos2(0.0, -8.0)
+}
+
+/// A chip as a box with its pins named inside, down the left and right.
+fn chip_box(p: &mut Vec<Prim>, kind: &ComponentKind, mark: &'static str) -> Pos2 {
+    let pins = kind.pins();
+    let ys = pins.iter().map(|pin| pin.offset.y as f32);
+    let top = ys.clone().fold(0.0_f32, f32::min) - 1.0;
+    let bottom = ys.fold(0.0_f32, f32::max) + 1.0;
+    let reach = pins.iter().map(|pin| pin.offset.x.abs()).max().unwrap_or(5) as f32;
+    let half = reach - 2.0;
+    p.push(rect(-half, top, half, bottom));
+    for pin in pins {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        let side = x.signum();
+        p.push(line(&[(x, y), (side * half, y)]));
+        p.push(text(side * (half - 0.9), y, pin.name, 0.5));
+    }
+    p.push(text(0.0, 0.0, mark, 0.8));
+    pos2(0.0, top - 0.8)
 }
 
 /// A controlled source, marked with its SPICE letter.

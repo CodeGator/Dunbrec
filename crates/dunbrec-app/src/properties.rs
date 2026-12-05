@@ -289,6 +289,18 @@ impl Properties {
             }
             ComponentKind::OpAmp { part } => opamp(ui, id, part),
             ComponentKind::Cd4066 { r_on } => self.cd4066(ui, id, r_on),
+            ComponentKind::Hc4051 { r_on } => {
+                let changed = self.value(ui, id, "On resistance", "Ω", r_on);
+                help_row(ui, ABOUT_HC4051);
+                changed
+            }
+            ComponentKind::Uln2003 => description(ui, ABOUT_ULN2003),
+            ComponentKind::Max7219 { segment_current } => {
+                let changed = self.value(ui, id, "Segment current", "A", segment_current);
+                help_row(ui, ABOUT_MAX7219);
+                changed
+            }
+            ComponentKind::Hc595 => description(ui, ABOUT_HC595),
             ComponentKind::Microphone {
                 amplitude,
                 frequency,
@@ -1252,6 +1264,25 @@ const ABOUT_ELECTROLYTIC: &str = "The + pin must stay more positive than the oth
     circuit runs, Dunbrec warns if it is connected backwards or has more than its rating \
     across it. Its series resistance and leakage are not simulated.";
 
+const ABOUT_HC595: &str = "Each rise of SRCLK takes SER in and moves the bits along from QA \
+    towards QH; a rise of RCLK puts them on the outputs. Tie /SRCLR to 5 V and /OE to ground \
+    to use it: left unconnected, /SRCLR reads low and keeps it cleared. QH' feeds SER of the \
+    next chip in a chain. It is powered already, from 5 V.";
+
+const ABOUT_MAX7219: &str = "Drives up to eight common-cathode digits: A to G and DP to the \
+    segments, DIG0 onwards to the digits (DIG0 is usually the rightmost). Send it 16 bits on \
+    DIN, each taken on a rise of CLK, then raise LOAD. It starts shut down, so a program has \
+    to wake it. The segment current is what the resistor on ISET sets on the real chip, about \
+    40 mA with 10 kΩ. It is powered already, from 5 V.";
+
+const ABOUT_ULN2003: &str = "Seven switches to ground. 5 V on IN1 lets OUT1 pull a relay, a \
+    lamp or a display digit down, up to 500 mA, leaving about 1 V across the switch. Join \
+    COM to the supply of a relay or motor, for the diodes that take what a coil gives back.";
+
+const ABOUT_HC4051: &str = "While /E is low, joins Z to one of Y0 to Y7: S0, S1 and S2 give \
+    its number in binary. Signals pass either way. Connect VCC and GND; VEE usually goes to \
+    ground. That the real chip passes only signals between VEE and VCC is not simulated.";
+
 /// A 7-segment display of one digit or four.
 fn digit_display(ui: &mut Ui, id: ComponentId, kind: &mut ComponentKind) -> bool {
     let digits = kind.digit_count();
@@ -1579,6 +1610,10 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Speaker { .. } => "Loudspeaker",
         ComponentKind::Microphone { .. } => "Electret microphone",
         ComponentKind::Cd4066 { .. } => "CD4066 analog switch",
+        ComponentKind::Hc4051 { .. } => "Analog multiplexer",
+        ComponentKind::Uln2003 => "Darlington array",
+        ComponentKind::Max7219 { .. } => "LED display driver",
+        ComponentKind::Hc595 => "Shift register",
     }
 }
 

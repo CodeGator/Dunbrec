@@ -84,13 +84,14 @@ const GUIDE: &[Section] = &[
         text: &[
             "The Project panel lists the project's circuit files and program files. To create a \
              circuit or add existing files, use + Add or right-click in the panel. Right-clicking \
-             there also offers Open example. To create a \
+             there also offers Add example. To create a \
              program file, use the properties of the chip that will run it.",
             "Right-click a file to rename it, remove it from the project, delete it (it goes to \
              the Recycle Bin) or show it in its folder. You can also assign a program file to a \
              chip this way.",
-            "When you create a circuit or program file, Dunbrec asks you to save it in the \
-             project. Choose Save, or Not now to decide later. Press Ctrl+S to save. Files are \
+            "An example you add, or a file you import, is saved in the project: Dunbrec asks \
+             for its name. Choose Save, or Cancel to close it again with nothing added. Press \
+             Ctrl+S to save your changes. Files are \
              also saved before a build or a run.",
             "While there is unsaved work, Dunbrec keeps a copy of it, a few seconds behind, in \
              its own data folder. If the computer or Dunbrec stops before you save, opening the \
@@ -159,8 +160,8 @@ const GUIDE: &[Section] = &[
             "• Passive: Resistors, potentiometers, fixed, electrolytic and variable capacitors, \
              inductors and transformers. An electrolytic has a + pin: Dunbrec warns while \
              running if it is backwards or over its voltage rating.",
-            "• Switches and relays: Switches, push buttons, relays and the CD4066 analog \
-             switch. Double-click a switch to change it, even while the circuit is running. A \
+            "• Switches and relays: Switches, push buttons, relays, the CD4066 analog \
+             switch and the 74HC4051 multiplexer. Double-click a switch to change it, even while the circuit is running. A \
              push button stays pressed while you hold the mouse button on it.",
             "• Diodes: General-purpose and zener diodes, and specific part numbers such as the \
              1N4148, 1N4001, 1N4007 and 1N5819.",
@@ -184,8 +185,18 @@ const GUIDE: &[Section] = &[
              negative ones are not in the order of the positive ones.",
             "• Timers and clocks: The NE555 timer, its CMOS version the TLC555, and a clock \
              source.",
-            "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
-             switches and logic LEDs.",
+            "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, the 74HC595 \
+             shift register, logic switches and logic LEDs. The 74HC595 turns three pins of a \
+             microcontroller into eight or more outputs, with shiftOut: tie /SRCLR to 5 V and \
+             /OE to ground.",
+            "• Display driver: The MAX7219 (under LEDs and displays) runs up to eight \
+             common-cathode digits from three wires, such as a 4-digit display with DIG0 on D4. \
+             Its segments need no resistors. A program wakes it, sets how many digits to scan \
+             and writes each one: see the example Arduino counter on a 4-digit display. A circuit with \
+             it, or with the 74HC595, cannot be exported to \
+             SPICE.",
+            "• ULN2003: Under Transistors. Seven switches to ground for relays, motors or the \
+             digits of a display, driven by 5 V logic.",
             "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano, and the \
              ATmega168 of older boards.",
             "• Connectors: A battery, DC barrel jack, USB power socket, screw terminals and a \

@@ -2,7 +2,7 @@
 //!
 //! Usage: `dunbrec [FILE]` (`.dbr`, a SPICE netlist, or `.kicad_sch`) or
 //! `dunbrec --example <N>` (1-based index into
-//! File → Open example).
+//! File → Add example).
 
 // No console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

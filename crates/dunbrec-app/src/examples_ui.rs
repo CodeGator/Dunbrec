@@ -41,7 +41,7 @@ impl ExamplesWindow {
     }
 
     /// Draw the window. `None` while it is open; `Some(None)` when the user
-    /// cancelled; `Some(Some(i))` to open example `i`.
+    /// cancelled; `Some(Some(i))` to add example `i`.
     pub(crate) fn show(&mut self, ctx: &egui::Context) -> Option<Option<usize>> {
         let screen = ctx.content_rect().size();
         let width = WIDTH.min(screen.x - 80.0).max(dialog::WIDTH);
@@ -50,8 +50,8 @@ impl ExamplesWindow {
         let answer = Dialog {
             id: "examples",
             kind: dialog::Kind::Info,
-            title: "Open an example",
-            buttons: &["Open", "Cancel"],
+            title: "Add an example",
+            buttons: &["Add", "Cancel"],
             default: 0,
             cancel: Some(1),
         }

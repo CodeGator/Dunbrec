@@ -65,6 +65,8 @@ mod audio_ic_tests;
 #[cfg(test)]
 mod digital_tests;
 #[cfg(test)]
+mod driver_chip_tests;
+#[cfg(test)]
 mod ic_tests;
 #[cfg(test)]
 mod mcu_tests;

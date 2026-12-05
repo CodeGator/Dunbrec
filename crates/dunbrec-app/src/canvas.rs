@@ -1180,6 +1180,10 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
             format_value(*amplitude, "A")
         ),
         ComponentKind::Cd4066 { .. } => "CD4066B".into(),
+        ComponentKind::Hc4051 { .. } => "74HC4051".into(),
+        ComponentKind::Uln2003 => "ULN2003".into(),
+        ComponentKind::Max7219 { .. } => "MAX7219".into(),
+        ComponentKind::Hc595 => "74HC595".into(),
     }
 }
 
@@ -3152,7 +3156,9 @@ mod tests {
             .filter(|e| {
                 !matches!(
                     (e.make)(),
-                    ComponentKind::Relay { .. } | ComponentKind::Cd4066 { .. }
+                    ComponentKind::Relay { .. }
+                        | ComponentKind::Cd4066 { .. }
+                        | ComponentKind::Hc4051 { .. }
                 )
             })
             .map(|e| s.add_component((e.make)(), Point::new(0, 0)))

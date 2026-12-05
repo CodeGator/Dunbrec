@@ -84,7 +84,7 @@ impl DunbrecApp {
                             });
                         });
                         if ui
-                            .add_enabled(in_project, egui::Button::new("Open example…"))
+                            .add_enabled(in_project, egui::Button::new("Add example…"))
                             .clicked()
                         {
                             self.choose_example();
@@ -698,7 +698,13 @@ impl DunbrecApp {
                     self.name_prompt = None;
                     self.run_project_command(command);
                 }
-                Some(None) => self.name_prompt = None,
+                Some(None) => {
+                    let unsaved = prompt.saving_new();
+                    self.name_prompt = None;
+                    if let Some((circuit, again)) = unsaved {
+                        self.cancel_new(circuit, again);
+                    }
+                }
                 None => {}
             }
         } else {

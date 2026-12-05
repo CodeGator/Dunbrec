@@ -234,7 +234,7 @@ impl DunbrecApp {
                 }
             }
             C::AddExisting => self.add_existing_files(),
-            C::OpenExample => self.choose_example(),
+            C::AddExample => self.choose_example(),
             C::ShowInFolder(path) => {
                 if let Err(e) = crate::projects_screen::show_in_folder(&path) {
                     self.message = Some(Message::error("Could not show the folder", e));
@@ -288,6 +288,21 @@ impl DunbrecApp {
             &circuit.name(),
             new,
         ));
+    }
+
+    /// The user would not save a circuit that has no file, so it is closed
+    /// and nothing joins the project. Work that was here before the question,
+    /// restored or left over from a save that failed, is not thrown away
+    /// without asking.
+    pub(super) fn cancel_new(&mut self, circuit: u32, again: bool) {
+        let Some(index) = self.index_of(circuit) else {
+            return;
+        };
+        if again || self.circuits[index].restored {
+            self.request(Pending::CloseCircuit(circuit));
+        } else {
+            self.close_circuit_at(index);
+        }
     }
 
     /// Pick files that exist and list them in the project.

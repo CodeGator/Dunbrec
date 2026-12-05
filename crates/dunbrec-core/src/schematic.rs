@@ -229,6 +229,99 @@ const COUNTER4: &[PinDef] = &[
 ];
 const LOGIC_SOURCE: &[PinDef] = &[dout("Y", 3, 0)];
 
+/// 74HC595 pins by what they do. The latch clock comes before the shift
+/// clock, so that when one wire drives both, the latch takes what was there
+/// before the shift, as in the real chip.
+const HC595: &[PinDef] = &[
+    din("SER", -5, -7),
+    din("RCLK", -5, -1),
+    din("SRCLK", -5, -3),
+    din("/SRCLR", -5, 3),
+    din("/OE", -5, 5),
+    dout("QA", 5, -9),
+    dout("QB", 5, -7),
+    dout("QC", 5, -5),
+    dout("QD", 5, -3),
+    dout("QE", 5, -1),
+    dout("QF", 5, 1),
+    dout("QG", 5, 3),
+    dout("QH", 5, 5),
+    dout("QH'", 5, 9),
+];
+
+/// MAX7219 pins by what they do: LOAD before CLK, for the same reason as the
+/// 74HC595's clocks.
+const MAX7219: &[PinDef] = &[
+    din("DIN", -6, -17),
+    din("LOAD", -6, -13),
+    din("CLK", -6, -15),
+    dout("DOUT", -6, 15),
+    dout("DIG0", 6, 1),
+    dout("DIG1", 6, 3),
+    dout("DIG2", 6, 5),
+    dout("DIG3", 6, 7),
+    dout("DIG4", 6, 9),
+    dout("DIG5", 6, 11),
+    dout("DIG6", 6, 13),
+    dout("DIG7", 6, 15),
+    dout("A", 6, -17),
+    dout("B", 6, -15),
+    dout("C", 6, -13),
+    dout("D", 6, -11),
+    dout("E", 6, -9),
+    dout("F", 6, -7),
+    dout("G", 6, -5),
+    dout("DP", 6, -3),
+];
+
+/// ULN2003 pins in package order.
+const ULN2003: &[PinDef] = &[
+    pin("IN1", -5, -7),
+    pin("IN2", -5, -5),
+    pin("IN3", -5, -3),
+    pin("IN4", -5, -1),
+    pin("IN5", -5, 1),
+    pin("IN6", -5, 3),
+    pin("IN7", -5, 5),
+    pin("GND", -5, 7),
+    pin("COM", 5, 7),
+    pin("OUT7", 5, 5),
+    pin("OUT6", 5, 3),
+    pin("OUT5", 5, 1),
+    pin("OUT4", 5, -1),
+    pin("OUT3", 5, -3),
+    pin("OUT2", 5, -5),
+    pin("OUT1", 5, -7),
+];
+
+/// 74HC4051 pins: the common pin, the address, enable and supplies on the
+/// left, the eight channels on the right.
+pub const HC4051_PINS: &[PinDef] = &[
+    pin("Z", -5, -7),
+    pin("S0", -5, -3),
+    pin("S1", -5, -1),
+    pin("S2", -5, 1),
+    pin("/E", -5, 3),
+    pin("VCC", -5, 7),
+    pin("GND", -5, 9),
+    pin("VEE", -5, 11),
+    pin("Y0", 5, -7),
+    pin("Y1", 5, -5),
+    pin("Y2", 5, -3),
+    pin("Y3", 5, -1),
+    pin("Y4", 5, 1),
+    pin("Y5", 5, 3),
+    pin("Y6", 5, 5),
+    pin("Y7", 5, 7),
+];
+
+/// Typical on-resistance of a 74HC4051 on a 5 V supply (Ω).
+pub const HC4051_DEFAULT_R_ON: f64 = 80.0;
+
+/// The segment current of a MAX7219 with the 10 kΩ resistor that most
+/// modules have (A).
+pub const MAX7219_DEFAULT_CURRENT: f64 = 0.040;
+
 const fn dio(name: &'static str, x: i32, y: i32) -> PinDef {
     PinDef {
         name,
@@ -1032,7 +1125,24 @@ pub enum ComponentKind {
         r_on: f64,
     },
 
+    /// 74HC4051 analog multiplexer: while /E is low, joins Z to the one of
+    /// Y0 to Y7 that S0 to S2 name, with `r_on` ohms.
+    Hc4051 {
+        r_on: f64,
+    },
+    /// ULN2003: seven Darlington switches to ground, each with a diode to
+    /// COM for what a coil gives back.
+    Uln2003,
+    /// MAX7219 driver of up to eight common-cathode digits, told what to show
+    /// over three wires. `segment_current` is the peak current of a lit
+    /// segment, which a resistor sets on the real chip.
+    Max7219 {
+        segment_current: f64,
+    },
+
     // ---- Digital parts (5 V CMOS-style logic) ----
+    /// 74HC595 8-bit shift register with an output latch.
+    Hc595,
     /// Two-input gate; output Y changes `delay` seconds after an input.
     Gate {
         op: GateOp,
@@ -1320,6 +1430,11 @@ pub fn chip_subckt(kind: &ComponentKind) -> Option<(&'static str, &'static str)>
         ComponentKind::Lm386 => Some(("LM386", LM386_SUBCKT.as_str())),
         ComponentKind::Lm7805 => Some(("LM7805", LM7805_SUBCKT.as_str())),
         ComponentKind::Lm317 => Some(("LM317", LM317_SUBCKT.as_str())),
+        ComponentKind::Uln2003 => {
+            static ULN2003: LazyLock<String> =
+                LazyLock::new(|| crate::chips::uln2003_circuit().spice());
+            Some(("ULN2003", ULN2003.as_str()))
+        }
         _ => None,
     }
 }
@@ -1580,6 +1695,10 @@ impl ComponentKind {
             ComponentKind::Inverter { .. } => INVERTER,
             ComponentKind::DFlipFlop { .. } => DFF,
             ComponentKind::Counter4 { .. } => COUNTER4,
+            ComponentKind::Hc595 => HC595,
+            ComponentKind::Max7219 { .. } => MAX7219,
+            ComponentKind::Uln2003 => ULN2003,
+            ComponentKind::Hc4051 { .. } => HC4051_PINS,
             ComponentKind::Clock { .. } | ComponentKind::LogicSwitch { .. } => LOGIC_SOURCE,
             ComponentKind::LogicLed => LOGIC_LED,
             ComponentKind::LedBar { .. } => LED_BAR,
@@ -1654,7 +1773,11 @@ impl ComponentKind {
             | ComponentKind::Lm7805
             | ComponentKind::Lm317
             | ComponentKind::Regulator { .. }
-            | ComponentKind::Cd4066 { .. } => "U",
+            | ComponentKind::Cd4066 { .. }
+            | ComponentKind::Hc595
+            | ComponentKind::Max7219 { .. }
+            | ComponentKind::Uln2003
+            | ComponentKind::Hc4051 { .. } => "U",
             ComponentKind::Clock { .. } => "CLK",
             ComponentKind::LogicSwitch { .. } => "SW",
             ComponentKind::LogicLed | ComponentKind::Led { .. } => "LED",
@@ -1721,6 +1844,11 @@ impl ComponentKind {
                 ..
             } => &[2],
             ComponentKind::SevenSegment { .. } | ComponentKind::FourDigit { .. } => &[7],
+            // The feed to a next chip, a diodes' common that only coils
+            // need, and the digits a 4-digit display leaves over.
+            ComponentKind::Hc595 => &[13],
+            ComponentKind::Max7219 { .. } => &[3, 8, 9, 10, 11],
+            ComponentKind::Uln2003 => &[8],
             ComponentKind::Transformer {
                 centre_tapped: true,
                 ..
@@ -1795,6 +1923,8 @@ impl ComponentKind {
                 | ComponentKind::LogicSwitch { .. }
                 | ComponentKind::LogicLed
                 | ComponentKind::Mcu { .. }
+                | ComponentKind::Hc595
+                | ComponentKind::Max7219 { .. }
         )
     }
 

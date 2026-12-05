@@ -44,6 +44,9 @@ const REJECT_RATIO: f64 = 0.9;
 const MAX_GROWTH: f64 = 2.0;
 /// Step size after a breakpoint, as a fraction of the step before it.
 const BREAKPOINT_SHRINK: f64 = 0.1;
+/// Where nothing stores energy, the step after a breakpoint is this long at
+/// most (s), to keep the change sharp, and the one after it as long as any.
+const MEMORYLESS_FIRST_STEP: f64 = 1e-9;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransientOptions {
@@ -373,7 +376,10 @@ impl Transient {
         // those of a relay with its contacts and what moves them.
         if matches!(
             element.kind,
-            dunbrec_core::ComponentKind::Cd4066 { .. } | dunbrec_core::ComponentKind::Relay { .. }
+            dunbrec_core::ComponentKind::Cd4066 { .. }
+                | dunbrec_core::ComponentKind::Hc4051 { .. }
+                | dunbrec_core::ComponentKind::Max7219 { .. }
+                | dunbrec_core::ComponentKind::Relay { .. }
         ) && self
             .digital
             .as_ref()
@@ -614,6 +620,9 @@ impl Transient {
         if self.restart {
             let devices = self.circuit.devices.iter();
             h = devices.filter_map(|d| d.first_step()).fold(h, f64::min);
+            if self.memoryless() {
+                h = h.min(MEMORYLESS_FIRST_STEP.max(self.h_min * 10.0));
+            }
         }
         // Land exactly on the target; stretch slightly rather than leave a
         // sliver of a step before it.
@@ -687,6 +696,11 @@ impl Transient {
         Err(SimError::TimestepTooSmall { time: self.time })
     }
 
+    /// Whether no device stores energy.
+    fn memoryless(&self) -> bool {
+        !self.circuit.devices.iter().any(|d| d.stores_energy())
+    }
+
     /// (watch index, fraction of the step at which it crossed).
     fn find_crossings(&self) -> Vec<(usize, f64, Edge)> {
         let (old, new) = (self.view(&self.x), self.view(&self.trial));
@@ -737,6 +751,10 @@ impl Transient {
             && (start + h - target).abs() <= self.h_min.max(target.abs() * 1e-12);
         self.time = if hit_target { target } else { start + h };
         self.h_next = (h * MAX_GROWTH).min(h_error).min(self.h_max);
+        if self.restart && self.memoryless() {
+            // Nothing has to settle: no need to work back up.
+            self.h_next = self.h_max;
+        }
         self.restart = false;
         self.damp = self.circuit.devices.iter().any(|d| d.ringing());
         if hit_target {

@@ -181,7 +181,7 @@ pub fn export(
             e.kind.is_digital()
                 || matches!(
                     e.kind,
-                    K::Timer555 | K::Tlc555 | K::Lm393 | K::Cd4066 { .. }
+                    K::Timer555 | K::Tlc555 | K::Lm393 | K::Cd4066 { .. } | K::Hc4051 { .. }
                 )
         })
         .map(|e| e.designator.clone())
@@ -234,7 +234,10 @@ fn write_netlist(
             | K::Timer555
             | K::Tlc555
             | K::Lm393
-            | K::Cd4066 { .. } => continue,
+            | K::Cd4066 { .. }
+            | K::Hc4051 { .. }
+            | K::Hc595
+            | K::Max7219 { .. } => continue,
             K::OpAmp { part } => match dunbrec_core::schematic::opamp_subckt(part) {
                 Some((name, text)) => {
                     if !subckts.contains(&text) {
@@ -259,7 +262,7 @@ fn write_netlist(
                 )
             }
             &K::Connector { form, plug } => connector(d, &n, form, plug),
-            K::Lm386 | K::Lm7805 | K::Lm317 | K::Regulator { .. } => {
+            K::Lm386 | K::Lm7805 | K::Lm317 | K::Regulator { .. } | K::Uln2003 => {
                 let (name, text) =
                     dunbrec_core::schematic::chip_subckt(&e.kind).expect("a chip with a model");
                 if !subckts.contains(&text) {

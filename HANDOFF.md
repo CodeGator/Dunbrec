@@ -10,7 +10,7 @@ quotes; git has those.
 
 - **0.13.0** is released and published. **0.14.0** is on branch `0.14.0`.
 - In 0.14.0, found working by the user in the app (5 December): buses (a tap is a net label standing
-  on a bus; a circuit with one is file version 2), and Open example on the project's
+  on a bus; a circuit with one is file version 2), and Add example on the project's
   right-click menu. Left for later: probing or showing a whole bus, dragging a bus end, buses
   from KiCad.
 - New in 0.13.0 and found working by the user (3 December): crash recovery, even rows for
@@ -41,13 +41,20 @@ quotes; git has those.
   over time): the first batch of new parts
   (electrolytic capacitor, 7812/7815/7905/7912/7915/LM337, named diodes and transistors, six
   connectors with "Plugged in") and a ±15 V supply example. See the wish list for the limits.
-- 920 tests pass (4 ignored); clippy and fmt clean.
+- Also in 0.14.0, built but not yet confirmed working by the user: 74HC595, MAX7219, ULN2003 and
+  74HC4051, and an example counting on a 4-digit display through the MAX7219 (it runs at about
+  35 % of real speed). A real sketch drives the 595 and MAX7219 correctly in a test.
+- Also built, not yet confirmed by the user: "Open example" is now "Add example", and the box that saves
+  an added example or import offers Save or Cancel (Cancel closes it).
+- Also not yet confirmed: in circuits with no capacitor, coil or other stored energy, the
+  simulator no longer works back up from tiny steps after each change.
+- 932 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–26
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–27
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -115,7 +122,8 @@ cargo fmt --all
 - Build and Run save first.
 - A new project gets a folder of its own unless the user unticks it.
 - A circuit or source file new to a project asks to be saved into it at once ("Save" or
-  "Not now"), instead of waiting for a manual save.
+  "Cancel", which closes it and adds nothing), instead of waiting for a manual save. "Not now" was
+  removed (5 December).
 - Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept, and
   keeping it was turned down (3 December): don't propose it.
 

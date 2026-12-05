@@ -127,6 +127,9 @@ fn item(kind: &K) -> Option<Item> {
         | K::LogicSwitch { .. } => (kind_name(kind), String::new()),
         K::Mcu { chip, .. } => ("Microcontroller", chip.name().to_string()),
         K::Cd4066 { .. } => ("Quad analog switch", value_text(kind)),
+        K::Hc4051 { .. } | K::Uln2003 | K::Max7219 { .. } | K::Hc595 => {
+            (kind_name(kind), value_text(kind))
+        }
         K::Led { .. }
         | K::LedBar { .. }
         | K::SevenSegment { .. }
