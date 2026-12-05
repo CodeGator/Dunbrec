@@ -10,7 +10,7 @@ quotes; git has those.
 
 - **0.13.0** is released and published. **0.14.0** is on branch `0.14.0`.
 - In 0.14.0, found working by the user in the app (5 December): buses (a tap is a net label standing
-  on a bus; a circuit with one is file version 2), and Add example on the project's
+  on a bus; a circuit with one is file version 2), and the examples on the project's
   right-click menu. Left for later: probing or showing a whole bus, dragging a bus end, buses
   from KiCad.
 - New in 0.13.0 and found working by the user (3 December): crash recovery, even rows for
@@ -41,13 +41,10 @@ quotes; git has those.
   over time): the first batch of new parts
   (electrolytic capacitor, 7812/7815/7905/7912/7915/LM337, named diodes and transistors, six
   connectors with "Plugged in") and a ±15 V supply example. See the wish list for the limits.
-- Also in 0.14.0, built but not yet confirmed working by the user: 74HC595, MAX7219, ULN2003 and
-  74HC4051, and an example counting on a 4-digit display through the MAX7219 (it runs at about
-  35 % of real speed). A real sketch drives the 595 and MAX7219 correctly in a test.
-- Also built, not yet confirmed by the user: "Open example" is now "Add example", and the box that saves
-  an added example or import offers Save or Cancel (Cancel closes it).
-- Also not yet confirmed: in circuits with no capacitor, coil or other stored energy, the
-  simulator no longer works back up from tiny steps after each change.
+- Also in 0.14.0, committed, not yet confirmed working by the user: the 74HC595, MAX7219,
+  ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
+  example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
+  when saving an added example or import; and fewer time steps in circuits that store no energy.
 - 932 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
@@ -164,6 +161,8 @@ cargo fmt --all
 
 - LEDs are electrically real. No 14 or 16 segment display (don't propose it).
 - Simulation speed with displays is acceptable; don't work on it unasked.
+- The MAX7219 counter example runs at about 35 % of real speed (looked into 5 December, and left
+  there): no one part of the work dominates, and skipping the matrix's empty entries was slower.
 
 ## Open items
 
