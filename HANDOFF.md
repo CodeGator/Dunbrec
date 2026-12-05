@@ -8,7 +8,7 @@ quotes; git has those.
 
 ## Status (2026-12-05)
 
-- **0.13.0** is released and published. **0.14.0** is on branch `0.14.0`.
+- **0.14.0** is released and published. **0.15.0** is on branch `0.15.0`.
 - In 0.14.0, found working by the user in the app (5 December): buses (a tap is a net label standing
   on a bus; a circuit with one is file version 2), and the examples on the project's
   right-click menu. Left for later: probing or showing a whole bus, dragging a bus end, buses
@@ -37,11 +37,11 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- In 0.14.0, committed, said by the user to look good but the parts not yet tested (they will
+- In 0.14.0, released, said by the user to look good but the parts not yet tested (they will
   over time): the first batch of new parts
   (electrolytic capacitor, 7812/7815/7905/7912/7915/LM337, named diodes and transistors, six
   connectors with "Plugged in") and a ±15 V supply example. See the wish list for the limits.
-- Also in 0.14.0, committed, not yet confirmed working by the user: the 74HC595, MAX7219,
+- Also in 0.14.0, released, not yet confirmed working by the user: the 74HC595, MAX7219,
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
