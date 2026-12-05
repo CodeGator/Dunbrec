@@ -24,12 +24,12 @@ use serde_json::Value;
 
 use super::{ChatMessage, Delta, Event, Request, Role, SILENCE, TICK};
 
-/// The model names offered in Settings.
+/// The model names offered in Preferences.
 pub(crate) const MODELS: [&str; 3] = ["sonnet", "opus", "haiku"];
 pub(crate) const DEFAULT_MODEL: &str = MODELS[0];
 
 const NOT_FOUND: &str = "Claude Code was not found on this computer. Install it, sign in, \
-                         then press Test connection in Settings.";
+                         then press Test connection in Preferences.";
 const NOT_SIGNED_IN: &str = "Claude Code is not signed in. Run “claude” in a terminal and \
                              type /login.";
 
@@ -369,7 +369,7 @@ pub(super) fn run(
     outcome
 }
 
-/// What `claude auth status` says, in a sentence for Settings.
+/// What `claude auth status` says, in a sentence for Preferences.
 fn describe_sign_in(text: &str) -> Result<String, String> {
     // The answer comes first; anything it complains of may follow it.
     let v: Value = serde_json::Deserializer::from_str(text)

@@ -112,7 +112,7 @@ cargo fmt --all
   are search words.
 - The parts list prints through the web browser, has one line per value, and lists sources and
   other simulation-only items apart. No CSV file unless asked.
-- The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and
+- The menu bar shows on the Projects screen too, with only the project items, Preferences, Quit and
   Help live and the other headings greyed; add no buttons to that screen for what a menu does.
 - Instruments never dock. Popped-out window positions are not remembered, on purpose.
 - No close-all buttons on tab bars. No "New folder" or File > New submenu; program files are made

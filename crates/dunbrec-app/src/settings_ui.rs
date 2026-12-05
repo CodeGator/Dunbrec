@@ -1,4 +1,4 @@
-//! The Settings dialog: appearance, and which language model the Assistant
+//! The Preferences dialog: appearance, and which language model the Assistant
 //! talks to (Ollama, Claude or Claude Code).
 //!
 //! Choices apply as they are made and are saved with the other settings. The
@@ -89,7 +89,7 @@ impl SettingsDialog {
             }
         }
         let mut open = true;
-        egui::Window::new("Settings")
+        egui::Window::new("Preferences")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)

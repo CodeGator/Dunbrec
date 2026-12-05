@@ -12,7 +12,7 @@ impl DunbrecApp {
     }
 
     /// The menus. With no project open only what makes sense then can be
-    /// chosen: making or opening a project, Settings, Quit and Help.
+    /// chosen: making or opening a project, Preferences, Quit and Help.
     pub(super) fn menu_bar(&mut self, ctx: &egui::Context) {
         let in_project = self.project.is_some();
         // A circuit given at start waits, unseen, for a project.
@@ -167,7 +167,7 @@ impl DunbrecApp {
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Settings…").clicked() {
+                        if ui.button("Preferences…").clicked() {
                             self.settings_dialog.open();
                             ui.close();
                         }

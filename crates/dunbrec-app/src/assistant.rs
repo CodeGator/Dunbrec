@@ -1,4 +1,4 @@
-//! The Assistant panel: chat with the language model chosen in Settings
+//! The Assistant panel: chat with the language model chosen in Preferences
 //! about the circuit and firmware that are open.
 //!
 //! Every message goes out with a fresh description of the document (the
@@ -549,7 +549,7 @@ impl Assistant {
         ui.horizontal(|ui| {
             ui.label(RichText::new(chosen(view.settings)).weak());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("⚙ Settings").clicked() {
+                if ui.small_button("⚙ Preferences").clicked() {
                     command = Some(Command::OpenSettings);
                 }
                 if ui

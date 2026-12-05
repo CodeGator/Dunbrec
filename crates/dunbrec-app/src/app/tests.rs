@@ -2210,7 +2210,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
         assert!(shows(&f, heading), "{heading}: {:?}", f.rig.seen);
     }
     // The screen has no buttons of its own for what the menu does.
-    assert!(!shows(&f, "Settings…") && !shows(&f, "Quit"));
+    assert!(!shows(&f, "Preferences…") && !shows(&f, "Quit"));
     // The greyed headings do not open.
     for (heading, item) in [
         ("Edit", "Undo   Ctrl+Z"),
@@ -2232,7 +2232,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
     }
     choose_in_file_menu(&mut f, "Add example…");
     assert!(!shows(&f, examples()[0].name), "{:?}", f.rig.seen);
-    choose_in_file_menu(&mut f, "Settings…");
+    choose_in_file_menu(&mut f, "Preferences…");
     assert!(f.rig.app.settings_dialog.open);
     f.rig.app.settings_dialog.open = false;
     f.rig.settle();

@@ -74,7 +74,7 @@ const GUIDE: &[Section] = &[
             "• Bottom: The Checks and Values panels.",
             "You can drag panels to new positions or close them. View > Panels brings a closed \
              panel back, and View > Reset layout restores the original arrangement.",
-            "In File > Settings… you can choose a light or dark theme, change the text size to \
+            "In File > Preferences… you can choose a light or dark theme, change the text size to \
              make everything larger, or change the size of just the menus and toolbar.",
         ],
         pictures: &[],
@@ -404,7 +404,7 @@ const GUIDE: &[Section] = &[
         text: &[
             "The assistant is optional. It answers questions about your circuit and programs, \
              and can suggest changes. To show it, use View > Panels.",
-            "In Settings, choose one of these: Ollama (a model running on your computer), \
+            "In Preferences, choose one of these: Ollama (a model running on your computer), \
              Claude (using your API key, which is kept in the Windows Credential Manager) or \
              Claude Code (your own installation and sign-in). Your question and circuit are \
              sent to the one you choose.",

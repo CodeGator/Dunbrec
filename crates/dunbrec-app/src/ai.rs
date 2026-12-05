@@ -48,7 +48,7 @@ impl Provider {
     }
 }
 
-/// What the user chose in Settings (the Claude API key is not here: it is
+/// What the user chose in Preferences (the Claude API key is not here: it is
 /// kept in the Windows Credential Manager, see [`key`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -88,17 +88,17 @@ impl AiSettings {
     pub(crate) fn problem(&self) -> Option<&'static str> {
         match self.provider {
             Provider::Ollama if self.ollama_url.trim().is_empty() => {
-                Some("Enter the address of your Ollama server in Settings.")
+                Some("Enter the address of your Ollama server in Preferences.")
             }
             Provider::Ollama if self.ollama_model.trim().is_empty() => {
-                Some("Choose an Ollama model in Settings.")
+                Some("Choose an Ollama model in Preferences.")
             }
             Provider::Claude if self.claude_model.trim().is_empty() => {
-                Some("Choose a Claude model in Settings.")
+                Some("Choose a Claude model in Preferences.")
             }
-            Provider::Claude if !key::exists() => Some("Enter your Claude API key in Settings."),
+            Provider::Claude if !key::exists() => Some("Enter your Claude API key in Preferences."),
             Provider::ClaudeCode if self.claude_code_model.trim().is_empty() => {
-                Some("Choose a Claude Code model in Settings.")
+                Some("Choose a Claude Code model in Preferences.")
             }
             _ => None,
         }
@@ -509,7 +509,7 @@ enum Delta {
 /// What to say when a model stops because its context is full.
 const OUT_OF_ROOM: &str = "The model ran out of room before finishing its answer \
                            (its reasoning takes room too). Ask again, or raise the \
-                           context size in Settings.";
+                           context size in Preferences.";
 
 /// One line of Ollama's reply: a JSON object per line.
 fn parse_ollama_line(line: &str) -> Delta {
@@ -564,8 +564,8 @@ fn http_error(status: u16, body: &str) -> String {
             .map(str::to_string)
     });
     let hint = match status {
-        401 | 403 => " Check the API key in Settings.",
-        404 => " Check the model name in Settings.",
+        401 | 403 => " Check the API key in Preferences.",
+        404 => " Check the model name in Preferences.",
         429 => " Too many requests; wait a moment and try again.",
         _ => "",
     };
@@ -575,7 +575,7 @@ fn http_error(status: u16, body: &str) -> String {
     }
 }
 
-// ---- model lists (also used by Settings → Test) ----
+// ---- model lists (also used by Preferences → Test) ----
 
 /// Names of the models an Ollama server has.
 pub(crate) fn ollama_models(url: &str) -> Result<Vec<String>, String> {
