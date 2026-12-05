@@ -2728,6 +2728,16 @@ fn an_example_is_chosen_by_category_from_the_file_menu() {
 }
 
 #[test]
+fn the_projects_menu_leads_to_the_examples() {
+    let mut f = fixture("examples-menu");
+    let name = f.rig.seen.iter().find(|(text, _)| text.starts_with("📁 "));
+    let at = name.expect("the project's name").1.center();
+    f.rig.click_at(at, egui::PointerButton::Secondary);
+    f.rig.click("Open example…");
+    assert!(f.rig.app.examples_window.is_some() && f.rig.app.asking());
+}
+
+#[test]
 fn the_file_menu_shows_the_parts_list_of_the_circuit_in_front() {
     let mut f = fixture("parts-list");
     f.open_both();

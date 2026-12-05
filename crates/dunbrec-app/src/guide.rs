@@ -83,7 +83,8 @@ const GUIDE: &[Section] = &[
         title: "Projects and files",
         text: &[
             "The Project panel lists the project's circuit files and program files. To create a \
-             circuit or add existing files, use + Add or right-click in the panel. To create a \
+             circuit or add existing files, use + Add or right-click in the panel. Right-clicking \
+             there also offers Open example. To create a \
              program file, use the properties of the chip that will run it.",
             "Right-click a file to rename it, remove it from the project, delete it (it goes to \
              the Recycle Bin) or show it in its folder. You can also assign a program file to a \
@@ -115,6 +116,14 @@ const GUIDE: &[Section] = &[
              it. You can also hold Ctrl to wire for as long as the key is down.",
             "• Junction: Wires that simply cross are not connected. To connect them, add a \
              junction (press J, or choose Junction under Tools).",
+            "• Bus: Press B to draw many signals as one thick line. Click to start it, click \
+             to turn a corner and double-click to end it. With the Bus tool still chosen, drag a \
+             box over a row of pins to join them all to the bus; press R while dragging to \
+             reverse the names. Do the same at the other chip, which takes the same names in the \
+             same order. A single wire drawn to a bus is named too.",
+            "• Bus taps: Where a wire meets a bus it has a name, such as D0. Taps of one name \
+             on one bus are connected. Select a tap to rename it, and point at one to see where \
+             it goes. Dunbrec 0.13.0 and earlier cannot open a circuit that has a bus.",
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",
             "• Values: Change them in the Properties panel. You can type values such as 4k7, \

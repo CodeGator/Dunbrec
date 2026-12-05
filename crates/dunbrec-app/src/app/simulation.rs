@@ -79,6 +79,9 @@ impl DunbrecApp {
         if plain(Key::W) {
             self.active_mut().canvas.tool = Tool::Wire;
         }
+        if plain(Key::B) {
+            self.active_mut().canvas.tool = Tool::Bus;
+        }
         if plain(Key::L) {
             self.active_mut().canvas.tool = Tool::Label;
         }

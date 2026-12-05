@@ -96,6 +96,9 @@ pub struct WireId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LabelId(pub u32);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct BusId(pub u32);
+
 /// Which simulation domain a pin belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PinDomain {
@@ -1700,7 +1703,31 @@ impl Wire {
     }
 }
 
-/// A named net label. All labels with the same name are connected.
+/// A straight stretch of a bus: a line many signals are drawn as one along.
+/// It joins nothing by itself. A net label standing on it is a *tap*, whose
+/// name counts only on that bus. Segments that touch end to end, or end to
+/// side, are one bus; segments that merely cross are not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bus {
+    pub id: BusId,
+    pub a: Point,
+    pub b: Point,
+}
+
+impl Bus {
+    /// True if `p` is anywhere on this segment, its ends included.
+    pub fn contains(&self, p: Point) -> bool {
+        let ends = Wire {
+            id: WireId(0),
+            a: self.a,
+            b: self.b,
+        };
+        p == self.a || p == self.b || ends.contains_interior(p)
+    }
+}
+
+/// A named net label. All labels with the same name are connected, except
+/// taps (see [`Bus`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetLabel {
     pub id: LabelId,
@@ -1752,6 +1779,8 @@ pub struct Schematic {
     pub wires: Vec<Wire>,
     #[serde(default)]
     pub labels: Vec<NetLabel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buses: Vec<Bus>,
     #[serde(default)]
     pub models: ModelLibrary,
     /// Firmware source files by name. Files saved before this field existed
@@ -1794,7 +1823,8 @@ impl Schematic {
             .iter()
             .map(|c| c.id.0)
             .chain(self.wires.iter().map(|w| w.id.0))
-            .chain(self.labels.iter().map(|l| l.id.0));
+            .chain(self.labels.iter().map(|l| l.id.0))
+            .chain(self.buses.iter().map(|b| b.id.0));
         for id in ids {
             if id >= ID_LIMIT || !seen.insert(id) {
                 return Err("an item's number is repeated or out of range");
@@ -1808,7 +1838,8 @@ impl Schematic {
             .iter()
             .map(|c| c.position)
             .chain(self.wires.iter().flat_map(|w| [w.a, w.b]))
-            .chain(self.labels.iter().map(|l| l.position));
+            .chain(self.labels.iter().map(|l| l.position))
+            .chain(self.buses.iter().flat_map(|b| [b.a, b.b]));
         if points.any(|p| p.x.unsigned_abs().max(p.y.unsigned_abs()) > COORDINATE_LIMIT) {
             return Err("an item is too far from the rest of the drawing");
         }
@@ -1826,6 +1857,7 @@ impl Schematic {
             .map(|c| c.id.0)
             .chain(self.wires.iter().map(|w| w.id.0))
             .chain(self.labels.iter().map(|l| l.id.0))
+            .chain(self.buses.iter().map(|b| b.id.0))
             .max()
             .map_or(0, |m| m + 1);
         let id = self.next_id.max(floor);
@@ -1872,6 +1904,40 @@ impl Schematic {
             position,
         });
         id
+    }
+
+    pub fn add_bus(&mut self, a: Point, b: Point) -> BusId {
+        let id = BusId(self.alloc_id());
+        self.buses.push(Bus { id, a, b });
+        id
+    }
+
+    /// Which bus each segment belongs to, as a number shared by the segments
+    /// that touch.
+    pub fn bus_groups(&self) -> Vec<usize> {
+        let mut group: Vec<usize> = (0..self.buses.len()).collect();
+        for i in 0..self.buses.len() {
+            for j in 0..i {
+                let (a, b) = (&self.buses[i], &self.buses[j]);
+                let touching =
+                    a.contains(b.a) || a.contains(b.b) || b.contains(a.a) || b.contains(a.b);
+                let (from, to) = (group[i], group[j]);
+                if touching && from != to {
+                    group
+                        .iter_mut()
+                        .filter(|g| **g == from)
+                        .for_each(|g| *g = to);
+                }
+            }
+        }
+        group
+    }
+
+    /// The bus (see [`bus_groups`](Self::bus_groups)) running through `p`,
+    /// which makes a label there a tap of it.
+    pub fn bus_at(&self, p: Point) -> Option<usize> {
+        let i = self.buses.iter().position(|b| b.contains(p))?;
+        Some(self.bus_groups()[i])
     }
 
     pub fn component(&self, id: ComponentId) -> Option<&Component> {

@@ -12,6 +12,7 @@ mod ai;
 mod analyses_ui;
 mod app;
 mod assistant;
+mod bus;
 mod canvas;
 mod code_ui;
 mod cpp_tokens;

@@ -234,6 +234,7 @@ impl DunbrecApp {
                 }
             }
             C::AddExisting => self.add_existing_files(),
+            C::OpenExample => self.choose_example(),
             C::ShowInFolder(path) => {
                 if let Err(e) = crate::projects_screen::show_in_folder(&path) {
                     self.message = Some(Message::error("Could not show the folder", e));
@@ -332,8 +333,8 @@ impl DunbrecApp {
     /// not in it.
     pub(super) fn all_code(&self) -> Vec<CircuitCode> {
         let mut code = self.project_code();
-        for index in 0..self.open_ids().len() {
-            if let Some(open) = self.circuits[index].code()
+        for circuit in self.circuits.iter().take(self.open_ids().len()) {
+            if let Some(open) = circuit.code()
                 && !code
                     .iter()
                     .any(|c| project::path_eq(&c.circuit, &open.circuit))

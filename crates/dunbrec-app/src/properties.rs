@@ -65,7 +65,12 @@ impl Properties {
             }
             [Item::Label(id)] => {
                 if let Some(l) = doc.schematic().labels.iter().find(|l| l.id == *id).cloned() {
-                    ui.heading("Net label");
+                    if doc.schematic().bus_at(l.position).is_some() {
+                        ui.heading("Bus tap");
+                        ui.label("Joined to the taps of the same name on this bus.");
+                    } else {
+                        ui.heading("Net label");
+                    }
                     let key = format!("label{}", id.0);
                     if let Some(name) = self.text_field(ui, &key, "Name", &l.name)
                         && !name.trim().is_empty()
@@ -81,6 +86,10 @@ impl Properties {
             }
             [Item::Wire(_)] => {
                 ui.heading("Wire");
+            }
+            [Item::Bus(_)] => {
+                ui.heading("Bus");
+                ui.label("Deleting it deletes its taps.");
             }
             many => {
                 ui.label(format!("{} items selected", many.len()));

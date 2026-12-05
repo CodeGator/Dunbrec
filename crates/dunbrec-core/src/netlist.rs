@@ -10,6 +10,8 @@
 //! * a junction part joins the wires that pass through its point, which is
 //!   how two crossing wires are connected;
 //! * labels with the same name are connected;
+//! * a label standing on a bus is a tap: its name is connected only to the
+//!   taps of that name on the same bus. A bus joins nothing else;
 //! * every ground symbol pin is node 0.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -38,6 +40,10 @@ pub struct Node {
     pub name: String,
     /// True if the name came from a net label.
     pub labelled: bool,
+    /// The name is a bus tap's: a new plain label of this name would not
+    /// join the net.
+    #[serde(default)]
+    pub tap: bool,
 }
 
 /// One simulated element. Ground symbols and junctions do not produce
@@ -63,6 +69,8 @@ pub enum Diagnostic {
     NoGround,
     /// A pin connects to nothing else.
     UnconnectedPin { component: ComponentId, pin: String },
+    /// A bus has a tap with no other tap of its name to join it to.
+    LoneBusTap { name: String },
     /// One net carries several different label names; the first is used.
     ConflictingLabels { names: Vec<String> },
     /// A component refers to a model that is not in the library.
@@ -101,6 +109,7 @@ impl Diagnostic {
             | Diagnostic::FirmwareRefused { .. } => Severity::Error,
             Diagnostic::UnconnectedPin { .. }
             | Diagnostic::ConflictingLabels { .. }
+            | Diagnostic::LoneBusTap { .. }
             | Diagnostic::DuplicateDesignator { .. } => Severity::Warning,
         }
     }
@@ -211,6 +220,7 @@ impl NetlistBuilder {
                 nodes: vec![Node {
                     name: "0".into(),
                     labelled: false,
+                    tap: false,
                 }],
                 ..Netlist::default()
             },
@@ -229,6 +239,7 @@ impl NetlistBuilder {
         self.netlist.nodes.push(Node {
             name: name.to_string(),
             labelled: true,
+            tap: false,
         });
         NodeId(self.netlist.nodes.len() - 1)
     }
@@ -365,13 +376,25 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
         }
     }
 
-    // Same-named labels.
-    let mut first_label: HashMap<&str, usize> = HashMap::new();
-    for (label, &entry) in schematic.labels.iter().zip(&label_entries) {
-        match first_label.get(label.name.as_str()) {
+    // Same-named labels, and same-named taps of one bus.
+    let groups = schematic.bus_groups();
+    let bus_of: Vec<Option<usize>> = schematic
+        .labels
+        .iter()
+        .map(|l| {
+            let i = schematic
+                .buses
+                .iter()
+                .position(|b| b.contains(l.position))?;
+            Some(groups[i])
+        })
+        .collect();
+    let mut first_label: HashMap<(Option<usize>, &str), usize> = HashMap::new();
+    for ((label, &entry), &bus) in schematic.labels.iter().zip(&label_entries).zip(&bus_of) {
+        match first_label.get(&(bus, label.name.as_str())) {
             Some(&other) => dsu.union(other, entry),
             None => {
-                first_label.insert(&label.name, entry);
+                first_label.insert((bus, &label.name), entry);
             }
         }
     }
@@ -404,17 +427,78 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
         diagnostics.push(Diagnostic::NoGround);
     }
 
-    // Labels per net root, sorted for determinism.
-    let mut labels_by_root: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-    for (label, &entry) in schematic.labels.iter().zip(&label_entries) {
-        let names = labels_by_root.entry(dsu.find(entry)).or_default();
+    // A tap needs another place on its bus with the same name.
+    let mut places: BTreeMap<(usize, &str), HashSet<Point>> = BTreeMap::new();
+    for (label, bus) in schematic.labels.iter().zip(&bus_of) {
+        if let Some(bus) = *bus {
+            let at = places.entry((bus, &label.name)).or_default();
+            at.insert(label.position);
+        }
+    }
+    for (&(_, name), at) in &places {
+        if at.len() < 2 {
+            diagnostics.push(Diagnostic::LoneBusTap {
+                name: name.to_string(),
+            });
+        }
+    }
+
+    // Labels per net root, sorted for determinism. A plain label names its
+    // net before any tap on it does.
+    let mut plain_by_root: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    let mut taps_by_root: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    for ((label, &entry), bus) in schematic.labels.iter().zip(&label_entries).zip(&bus_of) {
+        let by_root = if bus.is_some() {
+            &mut taps_by_root
+        } else {
+            &mut plain_by_root
+        };
+        let names = by_root.entry(dsu.find(entry)).or_default();
         if !names.contains(&label.name) {
             names.push(label.name.clone());
         }
     }
-    for names in labels_by_root.values_mut() {
+    // Each net's name, and whether it is a tap's. Taps of the same name on
+    // different buses, or one that a plain label elsewhere has, are numbered
+    // apart ("D0_2"): a net's name is its own.
+    let mut used: HashSet<String> = schematic.labels.iter().map(|l| l.name.clone()).collect();
+    let mut taken: HashSet<String> = plain_by_root.values().flatten().cloned().collect();
+    let mut labels_by_root: BTreeMap<usize, (String, bool)> = BTreeMap::new();
+    for (&root, names) in &mut plain_by_root {
         names.sort();
-        if names.len() > 1 {
+        labels_by_root.insert(root, (names[0].clone(), false));
+    }
+    // In the order the taps were made, so that the first keeps the plain name.
+    for (&entry, bus) in label_entries.iter().zip(&bus_of) {
+        let root = dsu.find(entry);
+        if bus.is_none() || labels_by_root.contains_key(&root) {
+            continue;
+        }
+        let Some(names) = taps_by_root.get_mut(&root) else {
+            continue;
+        };
+        names.sort();
+        let mut name = names[0].clone();
+        if !taken.insert(name.clone()) {
+            name = (2..)
+                .map(|n| format!("{}_{n}", names[0]))
+                .find(|n| !used.contains(n))
+                .unwrap_or_default();
+            used.insert(name.clone());
+            taken.insert(name.clone());
+        }
+        labels_by_root.insert(root, (name, true));
+    }
+    let roots: std::collections::BTreeSet<usize> = plain_by_root
+        .keys()
+        .chain(taps_by_root.keys())
+        .copied()
+        .collect();
+    for root in roots {
+        let names = plain_by_root.get(&root).or_else(|| taps_by_root.get(&root));
+        if let Some(names) = names
+            && names.len() > 1
+        {
             diagnostics.push(Diagnostic::ConflictingLabels {
                 names: names.clone(),
             });
@@ -425,6 +509,7 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
     let mut nodes = vec![Node {
         name: "0".into(),
         labelled: false,
+        tap: false,
     }];
     let mut node_of_root: HashMap<usize, NodeId> = HashMap::new();
     if let Some(g) = ground_root {
@@ -444,14 +529,18 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
             let root = dsu.find(entry);
             let node = *node_of_root.entry(root).or_insert_with(|| {
                 let id = NodeId(nodes.len());
-                let (name, labelled) = match labels_by_root.get(&root) {
-                    Some(names) => (names[0].clone(), true),
+                let (name, labelled, tap) = match labels_by_root.get(&root) {
+                    Some((name, tap)) => (name.clone(), true, *tap),
                     None => {
                         auto_index += 1;
-                        (format!("N{auto_index:03}"), false)
+                        (format!("N{auto_index:03}"), false, false)
                     }
                 };
-                nodes.push(Node { name, labelled });
+                nodes.push(Node {
+                    name,
+                    labelled,
+                    tap,
+                });
                 id
             });
             *pin_count_by_node.entry(node).or_default() += 1;
@@ -559,6 +648,87 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two resistors a side, tapped onto the two sides of a bus.
+    fn bussed(names: [&str; 4]) -> Schematic {
+        let mut s = Schematic::new();
+        s.add_bus(Point::new(10, 0), Point::new(10, 20));
+        for (i, name) in names.into_iter().enumerate() {
+            let (side, y) = (if i < 2 { -1 } else { 1 }, 4 + 4 * i as i32);
+            let r = ComponentKind::Resistor { resistance: 1e3 };
+            let pin = Point::new(10 + 4 * side, y);
+            s.add_component(r, Point::new(10 + 6 * side, y));
+            s.add_wire(pin, Point::new(10, y));
+            s.add_label(name, Point::new(10, y));
+        }
+        s
+    }
+
+    /// The node each resistor's pin facing the bus is on.
+    fn facing(n: &Netlist) -> [NodeId; 4] {
+        [0, 1, 2, 3].map(|i| n.elements[i].nodes[usize::from(i < 2)])
+    }
+
+    #[test]
+    fn taps_of_a_name_on_one_bus_are_joined() {
+        let s = bussed(["D0", "D1", "D1", "D0"]);
+        let n = build_netlist(&s);
+        let [a, b, c, d] = facing(&n);
+        assert_eq!((a, b), (d, c));
+        assert_ne!(a, b);
+        assert_eq!(n.nodes[a.0].name, "D0");
+        assert!(n.nodes[a.0].tap);
+    }
+
+    #[test]
+    fn a_tap_is_not_joined_to_another_bus_or_a_plain_label() {
+        let mut s = Schematic::new();
+        for x in [0, 20] {
+            s.add_bus(Point::new(x, 0), Point::new(x, 10));
+            for y in [2, 6] {
+                let r = ComponentKind::Resistor { resistance: 1e3 };
+                s.add_component(r, Point::new(x + 6, y));
+                s.add_wire(Point::new(x + 4, y), Point::new(x, y));
+                s.add_label("D0", Point::new(x, y));
+            }
+        }
+        let r = ComponentKind::Resistor { resistance: 1e3 };
+        s.add_component(r, Point::new(42, 0));
+        s.add_label("D0", Point::new(40, 0));
+        let n = build_netlist(&s);
+        let node = |i: usize| n.elements[i].nodes[0];
+        assert_eq!(node(0), node(1));
+        assert_eq!(node(2), node(3));
+        assert!(node(0) != node(2) && node(4) != node(0) && node(4) != node(2));
+        let names: Vec<&str> = [0, 2, 4].map(|i| n.nodes[node(i).0].name.as_str()).to_vec();
+        assert_eq!(names, ["D0_2", "D0_3", "D0"]);
+        assert!(
+            !n.diagnostics
+                .iter()
+                .any(|d| matches!(d, Diagnostic::LoneBusTap { .. }))
+        );
+    }
+
+    #[test]
+    fn a_tap_without_a_partner_is_pointed_out() {
+        let mut s = Schematic::new();
+        s.add_bus(Point::new(0, 0), Point::new(0, 10));
+        s.add_label("D0", Point::new(0, 2));
+        let n = build_netlist(&s);
+        assert!(
+            n.diagnostics
+                .contains(&Diagnostic::LoneBusTap { name: "D0".into() })
+        );
+        // Touching segments are one bus.
+        s.add_bus(Point::new(0, 10), Point::new(8, 10));
+        s.add_label("D0", Point::new(5, 10));
+        assert!(
+            !build_netlist(&s)
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d, Diagnostic::LoneBusTap { .. }))
+        );
+    }
     use crate::models::DeviceModel;
     use crate::schematic::{Rotation, Waveform};
 

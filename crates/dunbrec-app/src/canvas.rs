@@ -3,8 +3,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use dunbrec_core::{
-    ComponentId, ComponentKind, Diagnostic, LabelId, Netlist, NodeId, Point, Rotation, Schematic,
-    Waveform, WireId,
+    BusId, ComponentId, ComponentKind, Diagnostic, LabelId, NetLabel, Netlist, NodeId, Point,
+    Rotation, Schematic, Waveform, WireId,
     units::{format_ratio, format_value},
 };
 use egui::{
@@ -12,6 +12,7 @@ use egui::{
     Vec2, pos2, vec2,
 };
 
+use crate::bus;
 use crate::document::Document;
 use crate::earphones;
 use crate::leds::{self, Lights};
@@ -25,6 +26,7 @@ pub(crate) enum Item {
     Component(ComponentId),
     Wire(WireId),
     Label(LabelId),
+    Bus(BusId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +38,8 @@ pub(crate) enum Tool {
         mirrored: bool,
     },
     Wire,
+    /// Click to draw a bus; drag across pins to tap them onto it.
+    Bus,
     Label,
     /// Click a wire or pin (voltage) or a part (current) to attach the
     /// instrument input chosen in the instrument windows.
@@ -105,6 +109,8 @@ struct Joined {
     ends: Vec<(WireId, bool)>,
     /// Net labels.
     labels: Vec<LabelId>,
+    /// Ends of other bus segments, as for wires.
+    bus_ends: Vec<(BusId, bool)>,
 }
 
 enum Drag {
@@ -172,7 +178,7 @@ impl NodeMap {
         on_wire.or_else(|| {
             s.labels
                 .iter()
-                .find(|l| l.position == p)
+                .find(|l| l.position == p && s.bus_at(p).is_none())
                 .and_then(|l| netlist.node_by_name(&l.name))
         })
     }
@@ -285,6 +291,11 @@ pub(crate) struct Canvas {
     pub tool: Tool,
     pub selection: BTreeSet<Item>,
     wire_start: Option<Point>,
+    bus_start: Option<Point>,
+    /// With the bus tool: where a drag across pins began (grid units), and
+    /// whether the names are to run backwards.
+    row: Option<Pos2>,
+    reversed: bool,
     drag: Option<Drag>,
     /// Point where the user clicked with the label tool; the app asks for a
     /// name and then calls [`Canvas::take_label_request`].
@@ -317,6 +328,9 @@ impl Default for Canvas {
             tool: Tool::Select,
             selection: BTreeSet::new(),
             wire_start: None,
+            bus_start: None,
+            row: None,
+            reversed: false,
             drag: None,
             label_request: None,
             probe_request: None,
@@ -440,8 +454,16 @@ pub(crate) fn drawing_bounds(s: &Schematic) -> Option<Rect> {
         .wires
         .iter()
         .map(|w| Rect::from_two_pos(to_pos(w.a), to_pos(w.b)));
-    let labels = s.labels.iter().map(|l| label_rect(l.position, &l.name));
-    parts.chain(wires).chain(labels).reduce(Rect::union)
+    let labels = s.labels.iter().map(|l| text_area(s, l));
+    let buses = s
+        .buses
+        .iter()
+        .map(|b| Rect::from_two_pos(to_pos(b.a), to_pos(b.b)));
+    parts
+        .chain(wires)
+        .chain(labels)
+        .chain(buses)
+        .reduce(Rect::union)
 }
 
 /// What the scroll bars cover, in grid units: the drawing with half a screen
@@ -460,34 +482,61 @@ fn label_rect(position: Point, name: &str) -> Rect {
     )
 }
 
-/// Net-label names whose connections should be shown: the label under the
-/// pointer (`hovered`) and any selected labels.
-fn focused_label_names<'a>(
-    s: &'a Schematic,
+/// Where a label's name is written.
+fn text_area(s: &Schematic, l: &NetLabel) -> Rect {
+    if s.bus_at(l.position).is_some() {
+        bus::name_area(s, l)
+    } else {
+        label_rect(l.position, &l.name)
+    }
+}
+
+/// The labels whose connections should be shown: the one under the pointer
+/// (`hovered`), any selected ones, and all that are joined to those by name.
+fn focused_labels(
+    s: &Schematic,
     hovered: Option<Item>,
     selection: &BTreeSet<Item>,
-) -> HashSet<&'a str> {
-    s.labels
+) -> HashSet<LabelId> {
+    // A name counts only on its bus, if it is a tap.
+    let key = |l: &NetLabel| (s.bus_at(l.position), l.name.clone());
+    let wanted: HashSet<_> = s
+        .labels
         .iter()
         .filter(|l| hovered == Some(Item::Label(l.id)) || selection.contains(&Item::Label(l.id)))
-        .map(|l| l.name.as_str())
+        .map(key)
+        .collect();
+    if wanted.is_empty() {
+        return HashSet::new();
+    }
+    s.labels
+        .iter()
+        .filter(|l| wanted.contains(&key(l)))
+        .map(|l| l.id)
         .collect()
 }
 
-/// Indices of the wires on the nets those labels name.
+/// Indices of the wires on the nets of those labels.
 fn wires_of_labelled_nets(
     s: &Schematic,
     netlist: &Netlist,
-    names: &HashSet<&str>,
+    labels: &HashSet<LabelId>,
 ) -> HashSet<usize> {
-    if names.is_empty() {
+    if labels.is_empty() {
         return HashSet::new();
     }
-    let nodes: HashSet<NodeId> = names
+    let (points, wire_node) = spread_nodes(s, netlist);
+    let nodes: HashSet<NodeId> = s
+        .labels
         .iter()
-        .filter_map(|n| netlist.node_by_name(n))
+        .filter(|l| labels.contains(&l.id))
+        .filter_map(|l| {
+            points
+                .get(&l.position)
+                .copied()
+                .or_else(|| netlist.node_by_name(&l.name))
+        })
         .collect();
-    let (_, wire_node) = spread_nodes(s, netlist);
     wire_node
         .iter()
         .enumerate()
@@ -500,7 +549,7 @@ fn wires_of_labelled_nets(
 pub(crate) fn hit_test(s: &Schematic, p: Pos2) -> Option<Item> {
     // Labels and wires are thin, so test them before component boxes.
     for l in s.labels.iter().rev() {
-        if label_rect(l.position, &l.name).contains(p) {
+        if text_area(s, l).contains(p) {
             return Some(Item::Label(l.id));
         }
     }
@@ -513,6 +562,11 @@ pub(crate) fn hit_test(s: &Schematic, p: Pos2) -> Option<Item> {
     for w in s.wires.iter().rev() {
         if segment_distance(p, to_pos(w.a), to_pos(w.b)) < 0.35 {
             return Some(Item::Wire(w.id));
+        }
+    }
+    for b in s.buses.iter().rev() {
+        if segment_distance(p, to_pos(b.a), to_pos(b.b)) < 0.45 {
+            return Some(Item::Bus(b.id));
         }
     }
     for c in s.components.iter().rev() {
@@ -539,6 +593,11 @@ pub(crate) fn items_in_rect(s: &Schematic, rect: Rect) -> Vec<Item> {
     for l in &s.labels {
         if rect.contains(to_pos(l.position)) {
             items.push(Item::Label(l.id));
+        }
+    }
+    for b in &s.buses {
+        if rect.contains(to_pos(b.a)) && rect.contains(to_pos(b.b)) {
+            items.push(Item::Bus(b.id));
         }
     }
     items
@@ -604,6 +663,7 @@ fn is_connection_point(s: &Schematic, p: Point) -> bool {
     s.wires
         .iter()
         .any(|w| w.a == p || w.b == p || w.contains_interior(p))
+        || s.buses.iter().any(|b| b.contains(p))
         || s.components
             .iter()
             .any(|c| c.pin_positions().any(|(_, q)| q == p))
@@ -623,6 +683,22 @@ pub(crate) fn route(a: Point, b: Point) -> Vec<(Point, Point)> {
 /// kept. To be asked once, before the move begins.
 fn joined_to(s: &Schematic, items: &BTreeSet<Item>) -> Joined {
     let mut moving: Vec<Point> = Vec::new();
+    // A bus takes its taps with it, and the wires on them.
+    let mut labels = Vec::new();
+    let mut bus_ends = Vec::new();
+    for b in s.buses.iter().filter(|b| items.contains(&Item::Bus(b.id))) {
+        for l in s.labels.iter().filter(|l| b.contains(l.position)) {
+            labels.push(l.id);
+            moving.push(l.position);
+        }
+        for other in s.buses.iter().filter(|o| !items.contains(&Item::Bus(o.id))) {
+            for (is_a, p) in [(true, other.a), (false, other.b)] {
+                if p == b.a || p == b.b {
+                    bus_ends.push((other.id, is_a));
+                }
+            }
+        }
+    }
     for item in items {
         match *item {
             Item::Component(id) => {
@@ -640,6 +716,7 @@ fn joined_to(s: &Schematic, items: &BTreeSet<Item>) -> Joined {
                     moving.push(l.position);
                 }
             }
+            Item::Bus(_) => {}
         }
     }
     let mut ends = Vec::new();
@@ -655,7 +732,8 @@ fn joined_to(s: &Schematic, items: &BTreeSet<Item>) -> Joined {
     }
     Joined {
         ends,
-        labels: Vec::new(),
+        labels,
+        bus_ends,
     }
 }
 
@@ -667,8 +745,17 @@ fn move_items(s: &mut Schematic, items: &BTreeSet<Item>, joined: &Joined, d: Poi
         }
     }
     for l in &mut s.labels {
-        if items.contains(&Item::Label(l.id)) {
+        if items.contains(&Item::Label(l.id)) || joined.labels.contains(&l.id) {
             l.position = l.position + d;
+        }
+    }
+    for b in &mut s.buses {
+        let whole = items.contains(&Item::Bus(b.id));
+        if whole || joined.bus_ends.contains(&(b.id, true)) {
+            b.a = b.a + d;
+        }
+        if whole || joined.bus_ends.contains(&(b.id, false)) {
+            b.b = b.b + d;
         }
     }
     for w in &mut s.wires {
@@ -686,12 +773,13 @@ fn move_items(s: &mut Schematic, items: &BTreeSet<Item>, joined: &Joined, d: Poi
     }
 }
 
-/// Copied parts, wires and labels, with the models the parts use.
+/// Copied parts, wires, buses and labels, with the models the parts use.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Clipboard {
     components: Vec<dunbrec_core::Component>,
     wires: Vec<dunbrec_core::Wire>,
     labels: Vec<dunbrec_core::NetLabel>,
+    buses: Vec<dunbrec_core::Bus>,
     models: Vec<dunbrec_core::DeviceModel>,
 }
 
@@ -715,7 +803,13 @@ pub(crate) fn copy_items(s: &Schematic, items: &BTreeSet<Item>) -> Option<Clipbo
         .filter(|l| items.contains(&Item::Label(l.id)))
         .cloned()
         .collect();
-    if components.is_empty() && wires.is_empty() && labels.is_empty() {
+    let buses: Vec<_> = s
+        .buses
+        .iter()
+        .filter(|b| items.contains(&Item::Bus(b.id)))
+        .cloned()
+        .collect();
+    if components.is_empty() && wires.is_empty() && labels.is_empty() && buses.is_empty() {
         return None;
     }
     let models = components
@@ -727,6 +821,7 @@ pub(crate) fn copy_items(s: &Schematic, items: &BTreeSet<Item>) -> Option<Clipbo
         components,
         wires,
         labels,
+        buses,
         models,
     })
 }
@@ -765,6 +860,9 @@ pub(crate) fn paste(s: &mut Schematic, clip: &Clipboard, offset: Point) -> BTree
             s.add_label(l.name.clone(), l.position + offset),
         ));
     }
+    for b in &clip.buses {
+        pasted.insert(Item::Bus(s.add_bus(b.a + offset, b.b + offset)));
+    }
     pasted
 }
 
@@ -785,7 +883,20 @@ pub(crate) fn delete_items(s: &mut Schematic, items: &BTreeSet<Item>) {
     s.components
         .retain(|c| !items.contains(&Item::Component(c.id)));
     s.wires.retain(|w| !items.contains(&Item::Wire(w.id)));
-    s.labels.retain(|l| !items.contains(&Item::Label(l.id)));
+    // A deleted bus takes its taps: left behind, they would be plain labels,
+    // joining their names right across the circuit.
+    let taps: Vec<LabelId> = s
+        .labels
+        .iter()
+        .filter(|l| s.buses.iter().any(|b| b.contains(l.position)))
+        .map(|l| l.id)
+        .collect();
+    s.buses.retain(|b| !items.contains(&Item::Bus(b.id)));
+    let buses = &s.buses;
+    s.labels.retain(|l| {
+        !items.contains(&Item::Label(l.id))
+            && (!taps.contains(&l.id) || buses.iter().any(|b| b.contains(l.position)))
+    });
 }
 
 /// Drag-and-drop payload: a part dragged from the palette onto the canvas.
@@ -902,7 +1013,11 @@ fn joined_at(s: &Schematic, at: Point) -> Joined {
         .filter(|l| l.position == at)
         .map(|l| l.id)
         .collect();
-    Joined { ends, labels }
+    Joined {
+        ends,
+        labels,
+        bus_ends: Vec::new(),
+    }
 }
 
 /// Put the wire ends and labels of `joined` at `to`.
@@ -915,8 +1030,13 @@ fn move_vertex(s: &mut Schematic, joined: &Joined, to: Point) {
             w.b = to;
         }
     }
+    // A tap dragged off its bus stays on it: it would become a plain label.
+    let on_bus = s.buses.iter().any(|b| b.contains(to));
+    let buses = &s.buses;
     for l in &mut s.labels {
-        if joined.labels.contains(&l.id) {
+        if joined.labels.contains(&l.id)
+            && (on_bus || !buses.iter().any(|b| b.contains(l.position)))
+        {
             l.position = to;
         }
     }
@@ -1307,6 +1427,8 @@ fn too_much_current(painter: &egui::Painter, at: Pos2, which: &str, current: f64
 impl Canvas {
     pub(crate) fn cancel(&mut self) {
         self.wire_start = None;
+        self.bus_start = None;
+        self.row = None;
         self.drag = None;
         self.borrowed = None;
         self.tool = Tool::Select;
@@ -1627,6 +1749,7 @@ impl Canvas {
                     _ => self.wire_tool(&response, doc, snapped),
                 }
             }
+            Tool::Bus => self.bus_tool(&response, doc, origin, grid_pointer, snapped),
             Tool::Label => {
                 if response.clicked() {
                     self.label_request = snapped;
@@ -1676,7 +1799,7 @@ impl Canvas {
             .filter(|_| response.hovered())
             .and_then(|g| hit_test(s, g))
             .filter(|item| matches!(item, Item::Label(_)));
-        let focus = focused_label_names(s, hovered, &self.selection);
+        let focus = focused_labels(s, hovered, &self.selection);
         let glow = colors.label.gamma_multiply(0.25);
         for i in wires_of_labelled_nets(s, netlist, &focus) {
             let w = &s.wires[i];
@@ -1684,6 +1807,20 @@ impl Canvas {
                 [p.screen(to_pos(w.a)), p.screen(to_pos(w.b))],
                 Stroke::new(width * 5.0, glow),
             );
+        }
+
+        for b in &s.buses {
+            let color = if self.selection.contains(&Item::Bus(b.id)) {
+                colors.selected
+            } else {
+                colors.label
+            };
+            let ends = [p.screen(to_pos(b.a)), p.screen(to_pos(b.b))];
+            painter.line_segment(ends, Stroke::new(width * 3.5, color));
+            // Rounded, so that segments meeting at a corner join up.
+            for end in ends {
+                painter.circle_filled(end, width * 1.75, color);
+            }
         }
 
         let hops = hops(s);
@@ -1800,8 +1937,10 @@ impl Canvas {
                 colors.label
             };
             let at = p.screen(to_pos(l.position));
-            if focus.contains(l.name.as_str()) {
-                let r = label_rect(l.position, &l.name);
+            let tap = s.bus_at(l.position).is_some();
+            let area = text_area(s, l);
+            if focus.contains(&l.id) {
+                let r = area;
                 let r = Rect::from_min_max(p.screen(r.min), p.screen(r.max));
                 painter.rect_filled(r, 3.0, glow);
                 painter.rect_stroke(
@@ -1811,12 +1950,18 @@ impl Canvas {
                     egui::StrokeKind::Outside,
                 );
             }
+            let font = FontId::monospace((self.camera.scale * 0.85).clamp(9.0, 18.0));
+            if tap {
+                let middle = p.screen(area.center());
+                painter.text(middle, Align2::CENTER_CENTER, &l.name, font, color);
+                continue;
+            }
             painter.circle_filled(at, (self.camera.scale * 0.15).max(2.0), color);
             painter.text(
                 at + vec2(self.camera.scale * 0.3, -self.camera.scale * 0.2),
                 Align2::LEFT_BOTTOM,
                 &l.name,
-                FontId::monospace((self.camera.scale * 0.85).clamp(9.0, 18.0)),
+                font,
                 color,
             );
         }
@@ -1938,12 +2083,40 @@ impl Canvas {
                     let cursor = p.screen(to_pos(at));
                     painter.circle_stroke(cursor, 4.0, Stroke::new(1.0_f32, colors.wire));
                     if let Some(start) = self.wire_start {
-                        for (a, b) in route(start, at) {
+                        for (a, b) in bus::route(&doc.schematic().clone(), start, at) {
                             painter.line_segment(
                                 [p.screen(to_pos(a)), p.screen(to_pos(b))],
                                 Stroke::new(width, colors.ghost),
                             );
                         }
+                    }
+                }
+            }
+            Tool::Bus => {
+                let ghost = Stroke::new(width * 3.5, colors.label.gamma_multiply(0.45));
+                if let (Some(from), Some(to)) = (self.row, grid_pointer) {
+                    let area = Rect::from_two_pos(from, to);
+                    let shown = Rect::from_two_pos(p.screen(area.min), p.screen(area.max));
+                    painter.rect_filled(shown, 0.0, colors.selected.gamma_multiply(0.12));
+                    for t in bus::row(doc.schematic(), area, self.reversed) {
+                        let ends = [p.screen(to_pos(t.pin)), p.screen(to_pos(t.at))];
+                        painter.line_segment(ends, Stroke::new(width, colors.ghost));
+                        painter.text(
+                            ends[0].lerp(ends[1], 0.5),
+                            Align2::CENTER_BOTTOM,
+                            t.name,
+                            FontId::monospace(14.0),
+                            colors.selected,
+                        );
+                    }
+                } else if let Some(at) = snapped {
+                    painter.circle_stroke(
+                        p.screen(to_pos(at)),
+                        5.0,
+                        Stroke::new(2.0_f32, colors.label),
+                    );
+                    for (a, b) in self.bus_start.into_iter().flat_map(|from| route(from, at)) {
+                        painter.line_segment([p.screen(to_pos(a)), p.screen(to_pos(b))], ghost);
                     }
                 }
             }
@@ -2051,6 +2224,12 @@ impl Canvas {
     ) {
         painter.rect_filled(map.area, 4.0, colors.background);
         let inside = painter.with_clip_rect(map.area);
+        for b in &s.buses {
+            inside.line_segment(
+                [map.to_map(to_pos(b.a)), map.to_map(to_pos(b.b))],
+                Stroke::new(2.5_f32, colors.label),
+            );
+        }
         for w in &s.wires {
             inside.line_segment(
                 [map.to_map(to_pos(w.a)), map.to_map(to_pos(w.b))],
@@ -2122,8 +2301,11 @@ impl Canvas {
             )
         });
         if escape {
-            if self.wire_start.is_some() {
+            if self.row.is_some() {
+                self.row = None;
+            } else if self.wire_start.is_some() || self.bus_start.is_some() {
                 self.wire_start = None;
+                self.bus_start = None;
             } else if self.tool != Tool::Select {
                 self.cancel();
             } else {
@@ -2141,6 +2323,11 @@ impl Canvas {
             }
             if mirror {
                 *mirrored = !*mirrored;
+            }
+        } else if self.row.is_some() {
+            // Dragging across pins, R turns the order of the names round.
+            if rotate {
+                self.reversed = !self.reversed;
             }
         } else if (rotate || mirror) && !self.selection.is_empty() {
             let items = self.selection.clone();
@@ -2460,15 +2647,72 @@ impl Canvas {
             Some(start) => {
                 let ends_on_connection = is_connection_point(doc.schematic(), at);
                 doc.edit(|s| {
-                    for (a, b) in route(start, at) {
+                    for (a, b) in bus::route(&s.clone(), start, at) {
                         s.add_wire(a, b);
                     }
+                    // A wire that starts or ends on a bus is tapped there.
+                    bus::tap(s, start);
+                    bus::tap(s, at);
                 });
                 self.wire_start = if ends_on_connection || response.double_clicked() {
                     None
                 } else {
                     Some(at)
                 };
+            }
+        }
+    }
+
+    /// Clicks draw a bus, corner by corner; a drag taps the pins it covers
+    /// onto the bus.
+    fn bus_tool(
+        &mut self,
+        response: &egui::Response,
+        doc: &mut Document,
+        origin: Pos2,
+        grid_pointer: Option<Pos2>,
+        snapped: Option<Point>,
+    ) {
+        if response.clicked_by(PointerButton::Secondary) {
+            if self.bus_start.is_some() {
+                self.bus_start = None;
+            } else {
+                self.cancel();
+            }
+            return;
+        }
+        if response.drag_started_by(PointerButton::Primary) {
+            self.bus_start = None;
+            self.reversed = false;
+            self.row = response
+                .ctx
+                .input(|i| i.pointer.press_origin())
+                .map(|p| self.camera.to_grid(origin, p));
+        }
+        if response.drag_stopped() {
+            if let (Some(from), Some(to)) = (self.row.take(), grid_pointer) {
+                let area = Rect::from_two_pos(from, to);
+                let taps = bus::row(doc.schematic(), area, self.reversed);
+                if !taps.is_empty() {
+                    doc.edit(|s| bus::connect(s, &taps));
+                }
+            }
+            return;
+        }
+        if !(response.clicked() || response.double_clicked()) {
+            return;
+        }
+        let Some(at) = snapped else { return };
+        match self.bus_start {
+            None => self.bus_start = Some(at),
+            Some(start) if start == at => self.bus_start = None,
+            Some(start) => {
+                doc.edit(|s| {
+                    for (a, b) in route(start, at) {
+                        s.add_bus(a, b);
+                    }
+                });
+                self.bus_start = (!response.double_clicked()).then_some(at);
             }
         }
     }
@@ -2605,6 +2849,92 @@ mod tests {
             rig.canvas.camera.to_grid(Pos2::ZERO, Pos2::ZERO),
             rig.canvas.camera.to_grid(Pos2::ZERO, view.to_pos2()),
         )
+    }
+
+    fn on_screen(rig: &Rig, x: f32, y: f32) -> Pos2 {
+        rig.canvas.camera.to_screen(Pos2::ZERO, pos2(x, y))
+    }
+
+    fn click_grid(rig: &mut Rig, x: f32, y: f32) {
+        let at = on_screen(rig, x, y);
+        rig.frame(egui::Modifiers::NONE, vec![egui::Event::PointerMoved(at)]);
+        rig.button(at, true);
+        rig.button(at, false);
+        // Apart in time, so that two clicks are not a double click.
+        rig.settle();
+    }
+
+    #[test]
+    fn a_bus_is_drawn_tapped_moved_and_deleted() {
+        let mut s = Schematic::new();
+        for x in [0, 20] {
+            for y in [0, 2] {
+                let r = ComponentKind::Resistor { resistance: 1e3 };
+                s.add_component(r, Point::new(x, y));
+            }
+        }
+        let mut rig = Rig::new(s);
+        // An L: down, then across.
+        rig.canvas.tool = Tool::Bus;
+        click_grid(&mut rig, 10.0, -4.0);
+        click_grid(&mut rig, 10.0, 8.0);
+        click_grid(&mut rig, 14.0, 8.0);
+        click_grid(&mut rig, 14.0, 8.0);
+        assert_eq!(rig.doc.schematic().buses.len(), 2);
+        assert_eq!(rig.doc.schematic().bus_groups().len(), 2);
+        assert_eq!(rig.canvas.bus_start, None);
+        for x in [2.0, 18.0] {
+            let (from, to) = (
+                on_screen(&rig, x - 0.6, -1.0),
+                on_screen(&rig, x + 0.6, 3.0),
+            );
+            rig.drag(from, to);
+        }
+        let s = rig.doc.schematic().clone();
+        let names: Vec<&str> = s.labels.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["D0", "D1", "D0", "D1"]);
+        assert_eq!(s.wires.len(), 4);
+
+        // Moving the upright segment takes the taps and keeps the corner.
+        let upright = s.buses.iter().find(|b| b.a.x == b.b.x).unwrap().id;
+        let items = BTreeSet::from([Item::Bus(upright)]);
+        let mut moved = s.clone();
+        let joined = joined_to(&moved, &items);
+        move_items(&mut moved, &items, &joined, Point::new(1, 0));
+        assert!(moved.labels.iter().all(|l| l.position.x == 11));
+        assert!(moved.wires.iter().all(|w| w.b.x == 11));
+        assert_eq!(moved.bus_groups()[0], moved.bus_groups()[1]);
+
+        // Deleting it deletes its taps, and no more.
+        let mut gone = s.clone();
+        gone.add_label("KEEP", Point::new(0, 0));
+        delete_items(&mut gone, &items);
+        assert_eq!(gone.labels.len(), 1);
+        assert_eq!((gone.buses.len(), gone.wires.len()), (1, 4));
+    }
+
+    #[test]
+    fn a_wire_drawn_to_a_bus_is_tapped() {
+        let mut s = Schematic::new();
+        s.add_component(
+            ComponentKind::Resistor { resistance: 1e3 },
+            Point::new(0, 0),
+        );
+        s.add_bus(Point::new(10, -4), Point::new(10, 8));
+        let mut rig = Rig::new(s);
+        rig.canvas.tool = Tool::Wire;
+        click_grid(&mut rig, 2.0, 0.0);
+        click_grid(&mut rig, 10.0, 4.0);
+        let s = rig.doc.schematic();
+        assert_eq!(s.labels.len(), 1);
+        assert_eq!(s.labels[0].position, Point::new(10, 4));
+        assert_eq!(rig.canvas.wire_start, None);
+        // It met the bus squarely.
+        assert!(
+            s.wires
+                .iter()
+                .any(|w| w.b == s.labels[0].position && w.a.y == 4)
+        );
     }
 
     #[test]
@@ -3524,8 +3854,8 @@ mod tests {
         let s = crate::examples::opamp_inverting();
         let netlist = dunbrec_core::build_netlist(&s);
         let label = s.labels.iter().find(|l| l.name == "+15V").unwrap();
-        let focus = focused_label_names(&s, Some(Item::Label(label.id)), &BTreeSet::new());
-        assert_eq!(focus, HashSet::from(["+15V"]));
+        let focus = focused_labels(&s, Some(Item::Label(label.id)), &BTreeSet::new());
+        assert_eq!(focus.len(), 2);
         let wires = wires_of_labelled_nets(&s, &netlist, &focus);
         let ends: HashSet<(Point, Point)> = wires
             .iter()
@@ -3539,7 +3869,7 @@ mod tests {
             ])
         );
         // Nothing focused, nothing lit.
-        let none = focused_label_names(&s, None, &BTreeSet::new());
+        let none = focused_labels(&s, None, &BTreeSet::new());
         assert!(wires_of_labelled_nets(&s, &netlist, &none).is_empty());
     }
 

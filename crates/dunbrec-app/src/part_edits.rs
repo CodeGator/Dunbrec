@@ -1068,7 +1068,8 @@ fn classify(before: &Netlist, net: &str) -> Net {
         Some((i, n)) => Net::Existing {
             old: NodeId(i),
             name: n.name.clone(),
-            labelled: n.labelled,
+            // A bus tap's name is no use to a new label: it would not join.
+            labelled: n.labelled && !n.tap,
         },
         None => Net::New,
     }
@@ -1613,6 +1614,7 @@ fn points_of(s: &Schematic) -> impl Iterator<Item = Point> + '_ {
         .flat_map(|c| c.pin_positions().map(|(_, at)| at).collect::<Vec<_>>());
     pins.chain(s.wires.iter().flat_map(|w| [w.a, w.b]))
         .chain(s.labels.iter().map(|l| l.position))
+        .chain(s.buses.iter().flat_map(|b| [b.a, b.b]))
 }
 
 /// Where the labelled parts start: under everything that is drawn, at its left.
@@ -1620,6 +1622,7 @@ fn free_space_below(s: &Schematic) -> (i32, i32) {
     let mut points: Vec<Point> = s.components.iter().map(|c| c.position).collect();
     points.extend(s.wires.iter().flat_map(|w| [w.a, w.b]));
     points.extend(s.labels.iter().map(|l| l.position));
+    points.extend(s.buses.iter().flat_map(|b| [b.a, b.b]));
     match (
         points.iter().map(|p| p.x).min(),
         points.iter().map(|p| p.y).max(),
@@ -1881,6 +1884,8 @@ fn try_wire(
         .wires
         .iter()
         .map(|w| Seg { a: w.a, b: w.b })
+        // A new wire may cross a bus but not lie along it.
+        .chain(s.buses.iter().map(|b| Seg { a: b.a, b: b.b }))
         .filter(|w| w.horizontal() || w.vertical())
         .collect();
 
@@ -2246,6 +2251,8 @@ impl Around {
             .wires
             .iter()
             .map(|w| Seg { a: w.a, b: w.b })
+            // A new wire may cross a bus but not lie along it.
+            .chain(s.buses.iter().map(|b| Seg { a: b.a, b: b.b }))
             .filter(|w| w.horizontal() || w.vertical())
             .collect();
         let ways_out = s
@@ -2760,6 +2767,8 @@ fn taken_by(s: &Schematic) -> Taken {
             .wires
             .iter()
             .map(|w| Seg { a: w.a, b: w.b })
+            // A new wire may cross a bus but not lie along it.
+            .chain(s.buses.iter().map(|b| Seg { a: b.a, b: b.b }))
             .filter(|w| w.horizontal() || w.vertical())
             .collect(),
         joints: points_of(s).collect(),
@@ -3282,6 +3291,23 @@ mod tests {
         let n = build_netlist(s);
         let e = n.element(designator).unwrap();
         n.nodes[e.nodes[pin].0].name.clone()
+    }
+
+    #[test]
+    fn a_part_added_to_a_bus_signal_is_joined_to_it() {
+        let mut s = Schematic::new();
+        s.add_bus(Point::new(10, -4), Point::new(10, 12));
+        for (name, y) in [("R1", 0), ("R2", 6)] {
+            let r = K::Resistor { resistance: 1e3 };
+            s.add_component_named(r, name, Point::new(0, y));
+            s.add_wire(Point::new(2, y), Point::new(10, y));
+            s.add_label("D0", Point::new(10, y));
+            let g = Point::new(-2, y);
+            s.add_component(K::Ground, g);
+        }
+        add_parts(&mut s, &parse_add("R3 resistor 10k D0 0").unwrap()).unwrap();
+        assert_eq!(node_of(&s, "R3", 0), node_of(&s, "R1", 1), "{:?}", s.labels);
+        assert_eq!(node_of(&s, "R3", 0), node_of(&s, "R2", 1));
     }
 
     #[test]

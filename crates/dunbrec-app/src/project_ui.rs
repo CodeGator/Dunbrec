@@ -115,6 +115,8 @@ pub(crate) enum Command {
     AskDelete(PathBuf),
     /// Pick existing files to add to the project.
     AddExisting,
+    /// Choose one of the built-in examples to open.
+    OpenExample,
     Refresh,
     MoveSourcesToFiles,
     /// Take a project off the recent list.
@@ -541,6 +543,10 @@ fn location_item(ui: &mut Ui, root: &Path, path: &Path, there: bool) -> Option<C
 /// The menu of the project's name and of empty space.
 fn root_menu(ui: &mut Ui, project: &Project) -> Option<Command> {
     let mut out = add_menu(ui, &project.root);
+    if ui.button("Open example…").clicked() {
+        out = Some(Command::OpenExample);
+        ui.close();
+    }
     ui.separator();
     if let Some(command) = location_item(ui, &project.root, &project.file, true) {
         out = Some(command);

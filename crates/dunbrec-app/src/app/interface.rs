@@ -6,6 +6,11 @@ use crate::canvas::Camera;
 impl DunbrecApp {
     // ---------------------------------------------------------- UI ---
 
+    /// Open the window the examples are chosen in.
+    pub(super) fn choose_example(&mut self) {
+        self.examples_window = Some(ExamplesWindow::new(self.example_category));
+    }
+
     /// The menus. With no project open only what makes sense then can be
     /// chosen: making or opening a project, Settings, Quit and Help.
     pub(super) fn menu_bar(&mut self, ctx: &egui::Context) {
@@ -82,7 +87,7 @@ impl DunbrecApp {
                             .add_enabled(in_project, egui::Button::new("Open example…"))
                             .clicked()
                         {
-                            self.examples_window = Some(ExamplesWindow::new(self.example_category));
+                            self.choose_example();
                             ui.close();
                         }
                         ui.separator();

@@ -985,6 +985,7 @@ impl OpenCircuit {
             .map(|c| Item::Component(c.id))
             .chain(s.wires.iter().map(|w| Item::Wire(w.id)))
             .chain(s.labels.iter().map(|l| Item::Label(l.id)))
+            .chain(s.buses.iter().map(|b| Item::Bus(b.id)))
             .collect();
     }
 
@@ -995,6 +996,7 @@ impl OpenCircuit {
             Item::Component(id) => s.component(*id).is_some(),
             Item::Wire(id) => s.wires.iter().any(|w| w.id == *id),
             Item::Label(id) => s.labels.iter().any(|l| l.id == *id),
+            Item::Bus(id) => s.buses.iter().any(|b| b.id == *id),
         });
     }
 }
