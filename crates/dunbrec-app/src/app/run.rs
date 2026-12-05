@@ -5,6 +5,7 @@ use dunbrec_sim::Sample;
 use crate::earphones::EarMeter;
 use crate::leds::LedMeter;
 use crate::live::LiveSim;
+use crate::ratings::RatingMeter;
 use crate::speakers::SpeakerMeter;
 
 /// The live simulation of the active circuit: always exactly one of these.
@@ -91,6 +92,8 @@ pub(super) struct Run {
     pub(super) speaker_meter: SpeakerMeter,
     /// What reaches each earphone.
     pub(super) ear_meter: EarMeter,
+    /// Parts used beyond what they are made for.
+    pub(super) rating_meter: RatingMeter,
 }
 
 impl Run {
@@ -100,6 +103,7 @@ impl Run {
             led_meter: LedMeter::new(&sim.netlist),
             speaker_meter: SpeakerMeter::new(&sim.netlist),
             ear_meter: EarMeter::new(&sim.netlist),
+            rating_meter: RatingMeter::new(&sim.netlist),
             sim,
             speed,
             max_step,
@@ -116,6 +120,7 @@ impl Run {
         self.led_meter.add(&sample, self.speed);
         self.speaker_meter.add(&sample);
         self.ear_meter.add(&sample);
+        self.rating_meter.add(&sample);
         self.latest = Some(sample);
     }
 }

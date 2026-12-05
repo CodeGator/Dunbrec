@@ -168,6 +168,10 @@ impl Netlist {
                     unused.extend(spare.into_iter().map(|p| e.nodes[p]));
                 }
             }
+            // A connector's pins are there to be used or not.
+            if matches!(e.kind, crate::schematic::ComponentKind::Connector { .. }) {
+                unused.extend(e.nodes.iter().copied().filter(|&n| alone(n)));
+            }
             let segments = e.kind.led_segments().map_or(&[][..], |s| s.1);
             let optional = e.kind.optional_pins();
             let spare = |&(a, k): &(usize, usize)| {

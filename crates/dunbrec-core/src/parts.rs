@@ -3,7 +3,7 @@
 //! These are the published manufacturer SPICE parameter sets (Fairchild /
 //! ON Semiconductor for the transistors; the industry-standard models for
 //! the diodes, as distributed with common SPICE tools), except the germanium
-//! 1N34A, which is our own fit. Dunbrec's simulator tests check each against
+//! 1N34A and those marked as our own fits. Dunbrec's simulator tests check each against
 //! the part's datasheet limits.
 //!
 //! Parameters Dunbrec does not model yet (temperature coefficients such as
@@ -171,7 +171,134 @@ pub fn standard_parts() -> Vec<LibraryPart> {
                 ],
             ),
         },
+        // The rest are our own fits to typical data sheet figures.
+        LibraryPart {
+            description: "Rectifier diode (50 V, 1 A)",
+            model: rectifier("1N4001", 50.0),
+        },
+        LibraryPart {
+            description: "Rectifier diode (1000 V, 1 A)",
+            model: rectifier("1N4007", 1000.0),
+        },
+        LibraryPart {
+            description: "Schottky rectifier diode (40 V, 1 A)",
+            // About 0.35 V at 0.1 A and 0.55 V at 1 A.
+            model: m(
+                "1N5819",
+                ModelKind::Diode,
+                &[
+                    ("IS", 3e-6),
+                    ("N", 1.05),
+                    ("RS", 0.19),
+                    ("CJO", 180e-12),
+                    ("M", 0.45),
+                    ("VJ", 0.4),
+                    ("EG", 0.69),
+                    ("BV", 40.0),
+                    ("IBV", 1e-3),
+                ],
+            ),
+        },
+        LibraryPart {
+            description: "Small-signal NPN transistor (45 V, 100 mA), gain group B",
+            model: m(
+                "BC547B",
+                ModelKind::Npn,
+                &[
+                    ("IS", 2.4e-14),
+                    ("BF", 330.0),
+                    ("VAF", 80.0),
+                    ("IKF", 0.1),
+                    ("ISE", 3e-15),
+                    ("NE", 1.5),
+                    ("BR", 6.0),
+                    ("RB", 10.0),
+                    ("RC", 1.0),
+                    ("CJC", 4e-12),
+                    ("CJE", 11e-12),
+                    ("TF", 4.5e-10),
+                    ("TR", 1e-7),
+                ],
+            ),
+        },
+        LibraryPart {
+            description: "Small-signal PNP transistor (45 V, 100 mA), gain group B",
+            model: m(
+                "BC557B",
+                ModelKind::Pnp,
+                &[
+                    ("IS", 3.8e-14),
+                    ("BF", 330.0),
+                    ("VAF", 40.0),
+                    ("IKF", 0.08),
+                    ("ISE", 1e-14),
+                    ("NE", 1.5),
+                    ("BR", 10.0),
+                    ("RB", 10.0),
+                    ("RC", 1.5),
+                    ("CJC", 9e-12),
+                    ("CJE", 12e-12),
+                    ("TF", 6e-10),
+                    ("TR", 1e-7),
+                ],
+            ),
+        },
+        LibraryPart {
+            description: "Small N-channel MOSFET (60 V, 200 mA)",
+            // Turns on near 2.1 V; about 1.8 ohms with 10 V on the gate.
+            model: m(
+                "2N7000",
+                ModelKind::Nmos,
+                &[
+                    ("VTO", 2.1),
+                    ("KP", 0.17),
+                    ("RD", 0.6),
+                    ("RS", 0.4),
+                    ("LAMBDA", 0.01),
+                    ("CGSO", 20e-12),
+                    ("CGDO", 5e-12),
+                    ("CBD", 25e-12),
+                ],
+            ),
+        },
+        LibraryPart {
+            description: "N-channel power MOSFET (100 V, 33 A)",
+            // Turns on near 3.5 V; about 44 milliohms with 10 V on the gate.
+            model: m(
+                "IRF540N",
+                ModelKind::Nmos,
+                &[
+                    ("VTO", 3.5),
+                    ("KP", 20.0),
+                    ("RD", 0.025),
+                    ("RS", 0.012),
+                    ("LAMBDA", 0.005),
+                    ("CGSO", 1.8e-9),
+                    ("CGDO", 130e-12),
+                    ("CBD", 700e-12),
+                ],
+            ),
+        },
     ]
+}
+
+/// A 1 A rectifier of the 1N4000 series, which differ in the voltage they
+/// stand: about 0.93 V at 1 A.
+fn rectifier(name: &str, volts: f64) -> DeviceModel {
+    m(
+        name,
+        ModelKind::Diode,
+        &[
+            ("IS", 7e-9),
+            ("N", 1.8),
+            ("RS", 0.04),
+            ("CJO", 15e-12),
+            ("M", 0.38),
+            ("TT", 5e-6),
+            ("BV", volts),
+            ("IBV", 5e-6),
+        ],
+    )
 }
 
 /// The library model called `name` (case-insensitive), if there is one.

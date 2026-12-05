@@ -9,7 +9,8 @@
 //! )
 //! ```
 //!
-//! Version 2 added buses; a circuit without one is still written as 1.
+//! Version 2 added buses, electrolytic capacitors, connectors and more
+//! regulators; a circuit without any of them is still written as 1.
 //!
 //! Older versions are upgraded on load by [`migrate`]; files from a newer
 //! Dunbrec are rejected rather than silently misread.
@@ -64,6 +65,21 @@ struct DbrIn {
     schematic: Schematic,
 }
 
+/// Whether an older Dunbrec would misread the circuit. It would drop a bus
+/// and join its taps' names right across the circuit, and could not read the
+/// newer parts at all: better that it says the file is newer.
+fn needs_version_2(schematic: &Schematic) -> bool {
+    !schematic.buses.is_empty()
+        || schematic.components.iter().any(|c| {
+            matches!(
+                c.kind,
+                ComponentKind::Regulator { .. }
+                    | ComponentKind::Electrolytic { .. }
+                    | ComponentKind::Connector { .. }
+            )
+        })
+}
+
 /// The text of a circuit file holding `schematic`.
 ///
 /// # Errors
@@ -72,12 +88,10 @@ struct DbrIn {
 pub fn to_string(schematic: &Schematic) -> Result<String, DbrError> {
     let doc = DbrOut {
         format: FORMAT_TAG,
-        // An older Dunbrec would drop a bus and join its taps' names right
-        // across the circuit, so a circuit with one is a newer file.
-        version: if schematic.buses.is_empty() {
-            1
-        } else {
+        version: if needs_version_2(schematic) {
             CURRENT_VERSION
+        } else {
+            1
         },
         schematic,
     };
@@ -491,6 +505,20 @@ mod tests {
         let mut s = sample();
         assert!(to_string(&s).unwrap().contains("version: 1"));
         s.add_bus(Point::new(0, 0), Point::new(0, 8));
+        let text = to_string(&s).unwrap();
+        assert!(text.contains("version: 2"));
+        assert_eq!(from_str(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn a_circuit_with_a_newer_part_needs_the_newer_version() {
+        let mut s = sample();
+        let kind = ComponentKind::Electrolytic {
+            capacitance: 1e-4,
+            rating: 25.0,
+            initial_voltage: None,
+        };
+        s.add_component(kind, Point::new(40, 40));
         let text = to_string(&s).unwrap();
         assert!(text.contains("version: 2"));
         assert_eq!(from_str(&text).unwrap(), s);

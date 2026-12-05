@@ -282,3 +282,222 @@ fn regulators_come_up_on_a_rippling_supply() {
         }
     }
 }
+
+// ----- the other regulators -----
+
+use dunbrec_core::{ConnectorForm, Plug, RegulatorPart as P};
+
+/// A fixed regulator fed `volts` (negative for a negative one) with `load`
+/// ohms from its output to ground.
+fn other(part: P, volts: f64, load: f64) -> f64 {
+    let pins = match part {
+        P::Lm7812 | P::Lm7815 => ["in", "0", "out"],
+        _ => ["0", "in", "out"],
+    };
+    let netlist = NetlistBuilder::new()
+        .element("VIN", dc(volts), &["in", "0"])
+        .element("U1", K::Regulator { part }, &pins)
+        .element("RL", r(load), &["out", "0"])
+        .build();
+    solve(&netlist).voltage_by_name("out").unwrap()
+}
+
+#[test]
+fn the_fixed_regulators_hold_their_voltages() {
+    for (part, input, wanted) in [
+        (P::Lm7812, 17.0, 12.0),
+        (P::Lm7815, 21.0, 15.0),
+        (P::Lm7905, -10.0, -5.0),
+        (P::Lm7912, -17.0, -12.0),
+        (P::Lm7915, -21.0, -15.0),
+    ] {
+        for load in [1e3, 100.0, 20.0] {
+            let out = other(part, input, load);
+            assert!(
+                (out - wanted).abs() < 0.01 * wanted.abs(),
+                "{part:?} into {load}: {out}"
+            );
+        }
+        // Too little input: the output is short of it by the dropout.
+        let low = other(part, wanted, 50.0);
+        let short = (wanted - low).abs();
+        assert!((1.0..3.0).contains(&short), "{part:?}: {low}");
+    }
+}
+
+#[test]
+fn an_lm337_is_set_by_its_two_resistors() {
+    for (r2, wanted) in [(240.0, -2.51), (720.0, -5.04), (2.2e3, -12.82)] {
+        let netlist = NetlistBuilder::new()
+            .element("VIN", dc(-18.0), &["in", "0"])
+            .element("U1", K::Regulator { part: P::Lm337 }, &["adj", "in", "out"])
+            .element("R1", r(240.0), &["out", "adj"])
+            .element("R2", r(r2), &["adj", "0"])
+            .element("RL", r(100.0), &["out", "0"])
+            .build();
+        let out = solve(&netlist).voltage_by_name("out").unwrap();
+        assert!((out - wanted).abs() < 0.08, "{r2}: {out}");
+    }
+}
+
+// ----- connectors -----
+
+fn plugged(form: ConnectorForm, plug: Plug) -> K {
+    K::Connector { form, plug }
+}
+
+#[test]
+fn what_is_plugged_into_a_connector_is_simulated() {
+    let supply = Plug::Supply {
+        volts: 9.0,
+        ohms: 2.0,
+        rating: 1.0,
+    };
+    let netlist = NetlistBuilder::new()
+        .element("J1", plugged(ConnectorForm::Battery, supply), &["a", "0"])
+        .element("R1", r(88.0), &["a", "0"])
+        .element(
+            "J2",
+            plugged(
+                ConnectorForm::Terminal3,
+                Plug::Split {
+                    volts: 15.0,
+                    ohms: 0.1,
+                    rating: 1.0,
+                },
+            ),
+            &["plus", "0", "minus"],
+        )
+        // An empty jack's switch joins its third pin to its second.
+        .element(
+            "J3",
+            plugged(ConnectorForm::BarrelJack, Plug::Nothing),
+            &["x", "0", "sw"],
+        )
+        .element("R2", r(1e3), &["a", "sw"])
+        // A header does nothing, whatever is on it.
+        .element(
+            "J4",
+            plugged(ConnectorForm::Header { pins: 3 }, Plug::Nothing),
+            &["a", "plus", "free"],
+        )
+        .build();
+    // Not `solve`: pins left open on purpose are warned of here, as nets
+    // named by the test are not taken for unused.
+    let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+    let op = operating_point(&circuit).unwrap();
+    let v = |n| op.voltage_by_name(n).unwrap();
+    let load = 1.0 / (1.0 / 88.0 + 1.0 / 1e3);
+    assert!(
+        (v("a") - 9.0 * load / (load + 2.0)).abs() < 1e-3,
+        "{}",
+        v("a")
+    );
+    assert!((v("plus") - 15.0).abs() < 1e-6 && (v("minus") + 15.0).abs() < 1e-6);
+    assert!(v("sw").abs() < 0.02, "{}", v("sw"));
+}
+
+// ----- the named diodes and transistors -----
+
+/// The voltage across a library diode carrying `amps`.
+fn drop_of(model: &str, amps: f64) -> f64 {
+    let netlist = NetlistBuilder::new()
+        .element(
+            "I1",
+            K::CurrentSource {
+                waveform: Waveform::Dc(amps),
+            },
+            &["0", "a"],
+        )
+        .element(
+            "D1",
+            K::Diode {
+                model: model.into(),
+            },
+            &["a", "0"],
+        )
+        .build();
+    with_part(&netlist, model).voltage_by_name("a").unwrap()
+}
+
+fn with_part(netlist: &Netlist, model: &str) -> OperatingPoint {
+    let mut models = ModelLibrary::new();
+    models.insert(dunbrec_core::parts::standard_model(model).unwrap());
+    let circuit = Circuit::from_netlist(netlist, &models).unwrap();
+    operating_point(&circuit).unwrap()
+}
+
+#[test]
+fn the_named_diodes_drop_what_their_data_sheets_say() {
+    for (model, amps, low, high) in [
+        ("1N4001", 1.0, 0.8, 1.1),
+        ("1N4007", 1.0, 0.8, 1.1),
+        ("1N5819", 0.1, 0.25, 0.42),
+        ("1N5819", 1.0, 0.45, 0.6),
+    ] {
+        let v = drop_of(model, amps);
+        assert!((low..high).contains(&v), "{model} at {amps}: {v}");
+    }
+}
+
+#[test]
+fn the_named_transistors_have_the_gain_of_their_group() {
+    for (model, polarity, sign) in [
+        ("BC547B", dunbrec_core::Polarity::N, 1.0),
+        ("BC557B", dunbrec_core::Polarity::P, -1.0),
+    ] {
+        // 5 V across it, 2 mA out of the collector or thereabouts.
+        let base = K::CurrentSource {
+            waveform: Waveform::Dc(sign * 7e-6),
+        };
+        let netlist = NetlistBuilder::new()
+            .element("VC", dc(sign * 5.0), &["top", "0"])
+            .element("VS", dc(0.0), &["top", "c"])
+            .element("IB", base, &["0", "b"])
+            .element(
+                "Q1",
+                K::Bjt {
+                    polarity,
+                    model: model.into(),
+                },
+                &["c", "b", "0"],
+            )
+            .build();
+        let collector = with_part(&netlist, model).current("VS").unwrap().abs();
+        let gain = collector / 7e-6;
+        assert!((200.0..450.0).contains(&gain), "{model}: {gain}");
+    }
+}
+
+#[test]
+fn the_named_mosfets_turn_on_with_their_resistance() {
+    // 10 V on the gate: the data sheets give 1.8 and 0.044 ohms or so.
+    for (model, amps, low, high) in [("2N7000", 0.1, 1.0, 5.0), ("IRF540N", 10.0, 0.02, 0.06)] {
+        for (gate, on) in [(10.0, true), (0.0, false)] {
+            let load = K::CurrentSource {
+                waveform: Waveform::Dc(amps),
+            };
+            let netlist = NetlistBuilder::new()
+                .element("VG", dc(gate), &["g", "0"])
+                .element("VD", dc(20.0), &["top", "0"])
+                .element("RL", r(20.0 / amps), &["top", "d"])
+                .element("IX", load, &["d", "d"])
+                .element(
+                    "M1",
+                    K::Mosfet {
+                        polarity: dunbrec_core::Polarity::N,
+                        model: model.into(),
+                    },
+                    &["d", "g", "0"],
+                )
+                .build();
+            let drain = with_part(&netlist, model).voltage_by_name("d").unwrap();
+            if on {
+                let resistance = drain / ((20.0 - drain) / (20.0 / amps));
+                assert!((low..high).contains(&resistance), "{model}: {resistance}");
+            } else {
+                assert!(drain > 19.9, "{model}: {drain}");
+            }
+        }
+    }
+}

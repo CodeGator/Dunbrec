@@ -1159,6 +1159,17 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Lm386 => "LM386".into(),
         ComponentKind::Lm7805 => "7805".into(),
         ComponentKind::Lm317 => "LM317".into(),
+        ComponentKind::Regulator { part } => part.name().into(),
+        ComponentKind::Electrolytic {
+            capacitance,
+            rating,
+            ..
+        } => format!(
+            "{} {}",
+            format_value(*capacitance, "F"),
+            format_value(*rating, "V")
+        ),
+        ComponentKind::Connector { form, plug } => crate::connectors::summary(*form, *plug),
         ComponentKind::Speaker { impedance } => format_value(*impedance, "Ω"),
         ComponentKind::Microphone {
             amplitude,
@@ -1414,7 +1425,13 @@ fn label_cursor(painter: &egui::Painter, at: Pos2, fill: Color32, ink: Color32) 
 /// The warning over an LED carrying more than it should, ending above `at`.
 /// `which` says which LED of a display it is.
 fn too_much_current(painter: &egui::Painter, at: Pos2, which: &str, current: f64) {
-    let text = format!("⚠ {which}{} - too much", format_value(current, "A"));
+    let text = format!("{which}{} - too much", format_value(current, "A"));
+    warning(painter, at, &text);
+}
+
+/// A warning in red, ending above `at`.
+fn warning(painter: &egui::Painter, at: Pos2, what: &str) {
+    let text = format!("⚠ {what}");
     let text = painter.layout_no_wrap(text, FontId::proportional(14.0), Color32::WHITE);
     let corner = at - vec2(text.size().x / 2.0, text.size().y + 3.0);
     let behind = Rect::from_min_size(corner, text.size()).expand(3.0);
@@ -2056,6 +2073,15 @@ impl Canvas {
                     _ => String::new(),
                 };
                 too_much_current(&painter, above, &which, current);
+            }
+        }
+
+        for c in &s.components {
+            if let Some(wrong) = lights.warnings.get(&c.id) {
+                let centre = p.screen(symbols::to_schematic(c, pos2(0.0, 0.0)));
+                let rise = c.position.y as f32 - symbols::bounds(c).top() + 0.3;
+                let above = centre - vec2(0.0, self.camera.scale * rise);
+                warning(&painter, above, wrong);
             }
         }
 

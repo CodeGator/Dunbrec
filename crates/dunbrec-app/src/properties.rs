@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use dunbrec_core::Chip;
 use dunbrec_core::{
-    CommonPin, ComponentId, ComponentKind, LedColour, ModelKind, Polarity, STATIONS, Schematic,
-    SourceLanguage, Station, SwitchForm, Waveform,
+    CommonPin, ComponentId, ComponentKind, ConnectorForm, LedColour, MOST_HEADER_PINS, ModelKind,
+    Plug, Polarity, RegulatorPart, STATIONS, Schematic, SourceLanguage, Station, SwitchForm,
+    Waveform,
     units::{format_ratio, format_value, parse_eng, parse_ratio, parse_spice},
 };
 use egui::{Color32, RichText, Ui};
@@ -295,6 +296,19 @@ impl Properties {
             ComponentKind::Speaker { impedance } => speaker(ui, id, impedance),
             ComponentKind::Lm7805 => description(ui, ABOUT_7805),
             ComponentKind::Lm317 => description(ui, ABOUT_LM317),
+            ComponentKind::Regulator { part } => description(ui, about_regulator(*part)),
+            ComponentKind::Electrolytic {
+                capacitance,
+                rating,
+                initial_voltage,
+            } => {
+                let changed = self.value(ui, id, "Capacitance", "F", capacitance)
+                    | self.value(ui, id, "Voltage rating", "V", rating)
+                    | self.optional_value(ui, id, "Initial voltage", "V", initial_voltage);
+                help_row(ui, ABOUT_ELECTROLYTIC);
+                changed
+            }
+            ComponentKind::Connector { form, plug } => self.connector(ui, id, form, plug),
             ComponentKind::Lm386 => description(ui, ABOUT_LM386),
             ComponentKind::Timer555 => description(ui, ABOUT_555),
             ComponentKind::Tlc555 => description(ui, ABOUT_TLC555),
@@ -308,6 +322,67 @@ impl Properties {
                 self.microcontroller(ui, schematic, id, firmware, clock) | swapped
             }
         }
+    }
+
+    /// A connector: what is plugged in, and that thing's figures.
+    fn connector(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        form: &mut ConnectorForm,
+        plug: &mut Plug,
+    ) -> bool {
+        let before = (*form, *plug);
+        if let ConnectorForm::Header { pins } = form {
+            ui.label("Pins");
+            ui.add(egui::DragValue::new(pins).range(1..=MOST_HEADER_PINS));
+            ui.end_row();
+        }
+        let choices = crate::connectors::choices(*form);
+        if !choices.is_empty() {
+            // The choice whose kind this is, though its figures were changed.
+            let shown = choices
+                .iter()
+                .find(|(_, p)| p == plug)
+                .map_or_else(|| crate::connectors::summary(*form, *plug), |c| c.0.into());
+            ui.label("Plugged in");
+            egui::ComboBox::from_id_salt(("plug", id))
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(plug, Plug::Nothing, "Nothing");
+                    for &(name, choice) in &choices {
+                        ui.selectable_value(plug, choice, name);
+                    }
+                });
+            ui.end_row();
+        }
+        let mut changed = false;
+        match plug {
+            Plug::Nothing => {}
+            Plug::Load { ohms } => changed |= self.value(ui, id, "Load", "Ω", ohms),
+            Plug::Supply {
+                volts,
+                ohms,
+                rating,
+            }
+            | Plug::Split {
+                volts,
+                ohms,
+                rating,
+            } => {
+                changed |= self.value(ui, id, "Voltage", "V", volts);
+                changed |= self.value(ui, id, "Resistance inside", "Ω", ohms);
+                changed |= self.value(ui, id, "Made for", "A", rating);
+                help_row(
+                    ui,
+                    "While the circuit runs, Dunbrec warns if more current than this is                      drawn. The current is not limited.",
+                );
+            }
+        }
+        if *form == ConnectorForm::BarrelJack {
+            help_row(ui, "SW is joined to − while nothing is plugged in.");
+        }
+        changed || (*form, *plug) != before
     }
 
     /// A coil, and the wire it is wound from.
@@ -1142,6 +1217,41 @@ fn description(ui: &mut Ui, text: &str) -> bool {
     false
 }
 
+/// What the properties panel says about a regulator.
+fn about_regulator(part: RegulatorPart) -> &'static str {
+    match part {
+        RegulatorPart::Lm7812 => {
+            "7812: holds OUT at 12 V above GND. IN needs about 2 V more, at least 14 V and no \
+             more than 35 V."
+        }
+        RegulatorPart::Lm7815 => {
+            "7815: holds OUT at 15 V above GND. IN needs about 2 V more, at least 17 V and no \
+             more than 35 V."
+        }
+        RegulatorPart::Lm7905 => {
+            "7905: holds OUT at 5 V below GND, with IN about 2 V further below. Its pins are \
+             not in the order of a 7805: GND, IN, OUT."
+        }
+        RegulatorPart::Lm7912 => {
+            "7912: holds OUT at 12 V below GND, with IN about 2 V further below. Its pins are \
+             not in the order of a 7812: GND, IN, OUT."
+        }
+        RegulatorPart::Lm7915 => {
+            "7915: holds OUT at 15 V below GND, with IN about 2 V further below. Its pins are \
+             not in the order of a 7815: GND, IN, OUT."
+        }
+        RegulatorPart::Lm337 => {
+            "LM337: holds OUT at 1.25 V below ADJ. Connect R1 from OUT to ADJ and R2 from ADJ \
+             to ground: OUT is -1.25 V × (1 + R2/R1). IN is further below. Its pins are not in \
+             the order of an LM317: ADJ, IN, OUT."
+        }
+    }
+}
+
+const ABOUT_ELECTROLYTIC: &str = "The + pin must stay more positive than the other. While the \
+    circuit runs, Dunbrec warns if it is connected backwards or has more than its rating \
+    across it. Its series resistance and leakage are not simulated.";
+
 /// A 7-segment display of one digit or four.
 fn digit_display(ui: &mut Ui, id: ComponentId, kind: &mut ComponentKind) -> bool {
     let digits = kind.digit_count();
@@ -1461,7 +1571,11 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Tlc555 => "CMOS 555 timer",
         ComponentKind::Lm393 => "Comparator",
         ComponentKind::Lm386 => "Audio power amplifier",
-        ComponentKind::Lm7805 | ComponentKind::Lm317 => "Voltage regulator",
+        ComponentKind::Lm7805 | ComponentKind::Lm317 | ComponentKind::Regulator { .. } => {
+            "Voltage regulator"
+        }
+        ComponentKind::Electrolytic { .. } => "Electrolytic capacitor",
+        ComponentKind::Connector { form, .. } => crate::connectors::name(*form),
         ComponentKind::Speaker { .. } => "Loudspeaker",
         ComponentKind::Microphone { .. } => "Electret microphone",
         ComponentKind::Cd4066 { .. } => "CD4066 analog switch",

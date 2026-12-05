@@ -37,13 +37,17 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 909 tests pass (4 ignored); clippy and fmt clean.
+- In 0.14.0, committed, said by the user to look good but the parts not yet tested (they will
+  over time): the first batch of new parts
+  (electrolytic capacitor, 7812/7815/7905/7912/7915/LM337, named diodes and transistors, six
+  connectors with "Plugged in") and a ±15 V supply example. See the wish list for the limits.
+- 920 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–25
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–26
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -184,5 +188,7 @@ cargo fmt --all
    holds them will not work. Supporting them is not planned or agreed.
 
 ## Offered, not agreed (ask first)
+
+- New parts, connectors and controller boards: [docs/parts-wishlist.md](docs/parts-wishlist.md).
 
 - Ask to add a circuit file opened from outside the project (today it is not asked about).

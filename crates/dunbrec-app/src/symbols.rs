@@ -5,8 +5,8 @@
 
 use dunbrec_core::Chip;
 use dunbrec_core::{
-    CommonPin, Component, ComponentKind, GateOp, Polarity, RelayForm, Rotation, SwitchForm,
-    Waveform,
+    CommonPin, Component, ComponentKind, ConnectorForm, GateOp, Polarity, RelayForm, Rotation,
+    SwitchForm, Waveform,
 };
 use egui::{Pos2, Rect, pos2};
 
@@ -451,7 +451,11 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::Lm393 => comparator(&mut p),
         ComponentKind::Microphone { .. } => microphone(&mut p),
         ComponentKind::Speaker { .. } => speaker(&mut p),
-        ComponentKind::Lm7805 | ComponentKind::Lm317 => regulator(&mut p, kind),
+        ComponentKind::Lm7805 | ComponentKind::Lm317 | ComponentKind::Regulator { .. } => {
+            regulator(&mut p, kind)
+        }
+        ComponentKind::Electrolytic { .. } => electrolytic(&mut p),
+        ComponentKind::Connector { form, .. } => connector(&mut p, kind, *form),
         ComponentKind::Lm386 => lm386(&mut p, kind),
         ComponentKind::Timer555 | ComponentKind::Tlc555 => timer_555(&mut p, kind),
         ComponentKind::Cd4066 { .. } => cd4066(&mut p, kind),
@@ -497,6 +501,43 @@ fn capacitor_plates(p: &mut Vec<Prim>) {
     p.push(line(&[(0.25, 0.0), (2.0, 0.0)]));
     p.push(line(&[(-0.25, -0.9), (-0.25, 0.9)]));
     p.push(line(&[(0.25, -0.9), (0.25, 0.9)]));
+}
+
+/// An electrolytic capacitor: an open plate marked +, and a filled one.
+fn electrolytic(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-0.35, 0.0)]));
+    p.push(line(&[(0.35, 0.0), (2.0, 0.0)]));
+    p.push(line(&[(-0.35, -0.9), (-0.35, 0.9)]));
+    p.push(filled(&[
+        (0.1, -0.9),
+        (0.45, -0.9),
+        (0.45, 0.9),
+        (0.1, 0.9),
+    ]));
+    p.push(text(-1.1, -0.7, "+", 0.8));
+    pos2(0.0, -1.6)
+}
+
+/// A connector: a box with its pins leaving it to the right.
+fn connector(p: &mut Vec<Prim>, kind: &ComponentKind, form: ConnectorForm) -> Pos2 {
+    let pins = kind.pins();
+    let ys = pins.iter().map(|pin| pin.offset.y as f32);
+    let top = ys.clone().fold(0.0_f32, f32::min) - 1.0;
+    let bottom = ys.fold(0.0_f32, f32::max) + 1.0;
+    p.push(rect(-3.0, top, 1.5, bottom));
+    for pin in pins {
+        let y = pin.offset.y as f32;
+        p.push(line(&[(1.5, y), (pin.offset.x as f32, y)]));
+        p.push(text(0.4, y, pin.name, 0.55));
+    }
+    let mark = match form {
+        ConnectorForm::Battery => "BAT",
+        ConnectorForm::BarrelJack => "DC",
+        ConnectorForm::UsbPower => "USB",
+        ConnectorForm::Terminal2 | ConnectorForm::Terminal3 | ConnectorForm::Header { .. } => "",
+    };
+    p.push(text(-1.7, 0.0, mark, 0.7));
+    pos2(-0.7, top - 0.8)
 }
 
 /// A variable capacitor.
@@ -982,6 +1023,7 @@ fn regulator(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
         p.push(text(name_at.0, name_at.1, pin.name, 0.6));
     }
     let name = match kind {
+        ComponentKind::Regulator { part } => part.marking(),
         ComponentKind::Lm7805 => "7805",
         _ => "317",
     };

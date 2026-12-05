@@ -156,14 +156,17 @@ const GUIDE: &[Section] = &[
              see its notes in Properties. For many parts, these explain how to wire them.",
             "• Sources and ground: Ground; voltage, sine, pulse and current sources; and an \
              antenna (see Radio circuits).",
-            "• Passive: Resistors, potentiometers, fixed and variable capacitors, inductors and \
-             transformers.",
+            "• Passive: Resistors, potentiometers, fixed, electrolytic and variable capacitors, \
+             inductors and transformers. An electrolytic has a + pin: Dunbrec warns while \
+             running if it is backwards or over its voltage rating.",
             "• Switches and relays: Switches, push buttons, relays and the CD4066 analog \
              switch. Double-click a switch to change it, even while the circuit is running. A \
              push button stays pressed while you hold the mouse button on it.",
-            "• Diodes: General-purpose and zener diodes, and some specific part numbers.",
+            "• Diodes: General-purpose and zener diodes, and specific part numbers such as the \
+             1N4148, 1N4001, 1N4007 and 1N5819.",
             "• Transistors: General-purpose bipolar transistors and MOSFETs, the 2N3904 and \
-             2N3906, and an opto-coupler (see below).",
+             2N3906, the BC547B and BC557B, the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
+             (see below).",
             "• LEDs and displays: Single LEDs, a 10-segment bar, and 7-segment and 4-digit \
              displays. Always put a resistor in series with an LED.",
             "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
@@ -175,13 +178,20 @@ const GUIDE: &[Section] = &[
              and output work down to ground.",
             "• Comparators: The LM393, one of the two in the chip. Its output only pulls \
              down, so it needs a resistor to a positive voltage.",
-            "• Voltage regulators: The 7805 and LM317.",
+            "• Voltage regulators: The 7805, 7812 and 7815, the negative 7905, 7912 and 7915, \
+             and the adjustable LM317 and LM337. A positive one needs about 2 V more at IN than \
+             it gives out; a negative one needs IN that much further below zero. The pins of the \
+             negative ones are not in the order of the positive ones.",
             "• Timers and clocks: The NE555 timer, its CMOS version the TLC555, and a clock \
              source.",
             "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
              switches and logic LEDs.",
             "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano, and the \
              ATmega168 of older boards.",
+            "• Connectors: A battery, DC barrel jack, USB power socket, screw terminals and a \
+             pin header. Choose what is plugged in under Properties; it is simulated. A \
+             connector gives no ground of its own, so add one, usually at the negative pin. \
+             Dunbrec warns while running if a supply gives more current than it is made for.",
             "• Controlled sources: The four ideal types (VCVS, VCCS, CCVS and CCCS).",
             "## Opto-couplers",
             "An opto-coupler is an LED and a light-sensitive transistor in one package, like a \

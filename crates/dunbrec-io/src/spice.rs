@@ -192,10 +192,14 @@ static CHIPS: LazyLock<Vec<Chip>> = LazyLock::new(|| {
         let model = opamp_subckt(part).expect("a built-in op-amp");
         (model, K::OpAmp { part: part.into() })
     });
-    let others = [K::Lm386, K::Lm7805, K::Lm317].into_iter().map(|kind| {
-        let model = chip_subckt(&kind).expect("a chip with a model");
-        (model, kind)
-    });
+    let regulators = dunbrec_core::RegulatorPart::ALL.map(|part| K::Regulator { part });
+    let others = [K::Lm386, K::Lm7805, K::Lm317]
+        .into_iter()
+        .chain(regulators)
+        .map(|kind| {
+            let model = chip_subckt(&kind).expect("a chip with a model");
+            (model, kind)
+        });
     opamps
         .chain(others)
         .map(|((name, text), kind)| {

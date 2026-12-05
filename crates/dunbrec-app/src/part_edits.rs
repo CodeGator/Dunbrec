@@ -42,10 +42,11 @@ use std::collections::{HashMap, HashSet};
 
 use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
-    CD4066_DEFAULT_R_ON, Chip, CommonPin, ComponentId, ComponentKind as K, DEFAULT_LOGIC_DELAY,
-    DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, LedColour, MICROPHONE_CURRENT, ModelKind,
-    ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Point, Polarity, RelayForm, Rotation, Schematic,
-    SwitchForm, Waveform, build_netlist,
+    CD4066_DEFAULT_R_ON, Chip, CommonPin, ComponentId, ComponentKind as K, ConnectorForm,
+    DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, LedColour,
+    MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind, ModelLibrary, Netlist, NodeId, OPAMP_PARTS,
+    Plug, Point, Polarity, RegulatorPart, RelayForm, Rotation, Schematic, SwitchForm, Waveform,
+    build_netlist,
 };
 use dunbrec_io::layout::{
     self, MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, pin_direction,
@@ -258,11 +259,11 @@ const KINDS: &[(&str, &str, &str)] = &[
     (
         "diode",
         "generic",
-        "generic, zener (5.1 V), or a model such as 1N4148",
+        "generic, zener (5.1 V), or a model such as 1N4148, 1N4001 or 1N5819",
     ),
-    ("npn", "generic", "generic, or 2N3904"),
-    ("pnp", "generic", "generic, or 2N3906"),
-    ("nmos", "generic", "generic"),
+    ("npn", "generic", "generic, 2N3904 or BC547B"),
+    ("pnp", "generic", "generic, 2N3906 or BC557B"),
+    ("nmos", "generic", "generic, 2N7000 or IRF540N"),
     ("pmos", "generic", "generic"),
     ("opamp", "TL072", OPAMPS),
     ("timer555", "default", "the word default"),
@@ -271,6 +272,31 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("lm386", "default", "the word default"),
     ("lm7805", "default", "the word default"),
     ("lm317", "default", "the word default"),
+    ("lm7812", "default", "the word default"),
+    ("lm7815", "default", "the word default"),
+    ("lm7905", "default", "the word default"),
+    ("lm7912", "default", "the word default"),
+    ("lm7915", "default", "the word default"),
+    ("lm337", "default", "the word default"),
+    (
+        "electrolytic",
+        "100u@25",
+        "farads@voltage rating; the first net is the + pin",
+    ),
+    ("battery-clip", "9", "default, none, or the battery's volts"),
+    ("barrel-jack", "9", "default, none, or the adapter's volts"),
+    ("usb-power", "default", "default or none"),
+    (
+        "terminal2",
+        "none",
+        "none, or the volts of a supply plugged in",
+    ),
+    (
+        "terminal3",
+        "none",
+        "none, or the volts each side of a split supply",
+    ),
+    ("header", "8", "how many pins, 1 to 40"),
     ("and", "default", "default, or a delay such as 10n"),
     ("or", "default", "default, or a delay such as 10n"),
     ("nand", "default", "default, or a delay such as 10n"),
@@ -376,6 +402,19 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "lm386" => (K::Lm386, "LM386 audio amplifier".to_string()),
         "lm7805" => (K::Lm7805, "7805 regulator".to_string()),
         "lm317" => (K::Lm317, "LM317 regulator".to_string()),
+        "lm7812" => regulator(RegulatorPart::Lm7812),
+        "lm7815" => regulator(RegulatorPart::Lm7815),
+        "lm7905" => regulator(RegulatorPart::Lm7905),
+        "lm7912" => regulator(RegulatorPart::Lm7912),
+        "lm7915" => regulator(RegulatorPart::Lm7915),
+        "lm337" => regulator(RegulatorPart::Lm337),
+        "electrolytic" => electrolytic(value)?,
+        "battery-clip" => connector(ConnectorForm::Battery, value)?,
+        "barrel-jack" => connector(ConnectorForm::BarrelJack, value)?,
+        "usb-power" => connector(ConnectorForm::UsbPower, value)?,
+        "terminal2" => connector(ConnectorForm::Terminal2, value)?,
+        "terminal3" => connector(ConnectorForm::Terminal3, value)?,
+        "header" => header(value)?,
         "and" | "or" | "nand" | "nor" | "xor" | "xnor" => gate(word, value)?,
         "not" => (
             K::Inverter {
@@ -493,6 +532,12 @@ fn usual_word(word: &str) -> &str {
         "mic" | "electret" => "microphone",
         "7805" => "lm7805",
         "317" => "lm317",
+        "7812" => "lm7812",
+        "7815" => "lm7815",
+        "7905" => "lm7905",
+        "7912" => "lm7912",
+        "7915" => "lm7915",
+        "337" => "lm337",
         "xfmr" => "transformer",
         "opto-coupler" | "opto" | "optoisolator" | "opto-isolator" | "pc817" => "optocoupler",
         "spdt-relay" | "relay-spdt" => "relay",
@@ -514,6 +559,85 @@ fn usual_word(word: &str) -> &str {
         "4digit_anode" | "4digit-ca" => "4digit-anode",
         other => other,
     }
+}
+
+/// A regulator of the later kinds.
+fn regulator(part: RegulatorPart) -> (K, String) {
+    (K::Regulator { part }, format!("{} regulator", part.name()))
+}
+
+/// An electrolytic capacitor, as farads and perhaps `@` its voltage rating.
+fn electrolytic(value: &str) -> Result<(K, String), String> {
+    let (farads, rating) = value.split_once('@').unwrap_or((value, "25"));
+    let capacitance = positive(farads)?;
+    let rating = positive(rating.trim_end_matches(['V', 'v']))?;
+    Ok((
+        K::Electrolytic {
+            capacitance,
+            rating,
+            initial_voltage: None,
+        },
+        format!(
+            "electrolytic capacitor {} {}",
+            format_value(capacitance, "F"),
+            format_value(rating, "V")
+        ),
+    ))
+}
+
+/// A connector with what is plugged into it: `none`, `default` or a voltage.
+fn connector(form: ConnectorForm, value: &str) -> Result<(K, String), String> {
+    let choices = crate::connectors::choices(form);
+    let usual = match form {
+        ConnectorForm::Battery => crate::connectors::NINE_VOLT,
+        ConnectorForm::BarrelJack => crate::connectors::ADAPTER_9V,
+        ConnectorForm::UsbPower => crate::connectors::CHARGER,
+        _ => Plug::Nothing,
+    };
+    let plug = if value.eq_ignore_ascii_case("none") {
+        Plug::Nothing
+    } else if value.eq_ignore_ascii_case("default") {
+        usual
+    } else {
+        let wanted = positive(value.trim_end_matches(['V', 'v']))?;
+        if form == ConnectorForm::UsbPower {
+            return Err("USB power is 5 V: give default or none.".into());
+        }
+        // The ready-made one of that voltage, or the first with it changed.
+        let mut plug = choices
+            .iter()
+            .map(|c| c.1)
+            .find(|p| matches!(p, Plug::Supply { volts, .. } if *volts == wanted))
+            .or_else(|| choices.first().map(|c| c.1))
+            .unwrap_or(Plug::Nothing);
+        if let Plug::Supply { volts, .. } | Plug::Split { volts, .. } = &mut plug {
+            *volts = wanted;
+        }
+        plug
+    };
+    let summary = format!(
+        "{}, {}",
+        crate::connectors::name(form),
+        crate::connectors::summary(form, plug)
+    );
+    Ok((K::Connector { form, plug }, summary))
+}
+
+/// A pin header of so many pins.
+fn header(value: &str) -> Result<(K, String), String> {
+    let pins = value
+        .parse()
+        .ok()
+        .filter(|n| (1..=MOST_HEADER_PINS).contains(n))
+        .ok_or_else(|| format!("give how many pins, 1 to {MOST_HEADER_PINS}."))?;
+    let form = ConnectorForm::Header { pins };
+    Ok((
+        K::Connector {
+            form,
+            plug: Plug::Nothing,
+        },
+        format!("pin header, {pins} pins"),
+    ))
 }
 
 /// A resistor.

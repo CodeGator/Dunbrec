@@ -209,6 +209,18 @@ impl DunbrecApp {
         }
     }
 
+    /// What to warn of beside parts of the running simulation.
+    pub(super) fn rating_warnings(
+        &self,
+    ) -> std::collections::HashMap<dunbrec_core::ComponentId, String> {
+        match self.simulation.run() {
+            Some(run) if run.generation == self.active().doc.generation() => {
+                run.rating_meter.warnings()
+            }
+            _ => Default::default(),
+        }
+    }
+
     /// What reaches each earphone of the running simulation.
     pub(super) fn heard_in_earphones(
         &self,
@@ -932,6 +944,7 @@ impl DunbrecApp {
             speakers: self.speaker_powers(),
             relays: self.pulled_in_relays(),
             earphones: self.heard_in_earphones(),
+            warnings: self.rating_warnings(),
         };
         let markers = self.bench.markers(self.active().doc.schematic());
         let title = self.active().name();

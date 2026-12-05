@@ -3,8 +3,9 @@
 use std::collections::{BTreeSet, HashSet};
 
 use dunbrec_core::{
-    ComponentKind, Element, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT, ModelLibrary, Netlist,
-    NodeId, Polarity, RELAY_R_OFF, RELAY_R_ON, Severity, Station, SwitchForm, Waveform,
+    ComponentKind, ConnectorForm, Element, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT,
+    ModelLibrary, Netlist, NodeId, Plug, Polarity, RELAY_R_OFF, RELAY_R_ON, Severity, Station,
+    SwitchForm, Waveform,
 };
 
 use crate::device::StampContext;
@@ -748,6 +749,16 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         ComponentKind::Lm386 => Box::new(Composite::new(name, lm386(), &e.nodes)?),
         ComponentKind::Lm7805 => Box::new(Composite::new(name, lm7805(), &e.nodes)?),
         ComponentKind::Lm317 => Box::new(Composite::new(name, lm317(), &e.nodes)?),
+        &ComponentKind::Regulator { part } => {
+            let model = dunbrec_core::regulator_circuit(part).into();
+            Box::new(Composite::new(name, model, &e.nodes)?)
+        }
+        &ComponentKind::Electrolytic {
+            capacitance,
+            initial_voltage,
+            ..
+        } => capacitor(e, capacitance, initial_voltage)?,
+        &ComponentKind::Connector { form, plug } => connector(e, form, plug)?,
         &ComponentKind::Microphone {
             amplitude,
             frequency,
@@ -988,6 +999,27 @@ fn potentiometer(e: &Element, resistance: f64, wiper: f64) -> Result<Box<dyn Dev
         resistance,
         wiper,
     }))
+}
+
+/// A connector, with what is plugged into it.
+fn connector(e: &Element, form: ConnectorForm, plug: Plug) -> Result<Box<dyn Device>, SimError> {
+    match plug {
+        Plug::Nothing => {}
+        Plug::Load { ohms } => {
+            check_positive(e, "load resistance", ohms)?;
+        }
+        Plug::Supply { volts, ohms, .. } | Plug::Split { volts, ohms, .. } => {
+            check_finite(e, "voltage", volts)?;
+            check_positive(e, "supply resistance", ohms)?;
+        }
+    }
+    let name = e.designator.clone();
+    let circuit = dunbrec_core::connector_circuit(form, plug);
+    Ok(if circuit.elements.is_empty() {
+        Box::new(NullDevice { name })
+    } else {
+        Box::new(Composite::new(name, circuit.into(), &e.nodes)?)
+    })
 }
 
 /// A capacitor.

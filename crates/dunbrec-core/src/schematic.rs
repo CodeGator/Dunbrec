@@ -422,6 +422,122 @@ const LM7805: &[PinDef] = &[pin("IN", -5, 0), pin("GND", 0, 4), pin("OUT", 5, 0)
 /// LM317 pins in package order (pin 1 to pin 3).
 const LM317: &[PinDef] = &[pin("ADJ", 0, 4), pin("OUT", 5, 0), pin("IN", -5, 0)];
 
+/// 79xx pins in package order: not the order of a 78xx.
+const LM79XX: &[PinDef] = &[pin("GND", 0, 4), pin("IN", -5, 0), pin("OUT", 5, 0)];
+/// LM337 pins in package order: not the order of an LM317.
+const LM337: &[PinDef] = &[pin("ADJ", 0, 4), pin("IN", -5, 0), pin("OUT", 5, 0)];
+
+// Connectors face left, their pins on the right.
+const BATTERY: &[PinDef] = &[pin("+", 3, -2), pin("-", 3, 2)];
+const BARREL_JACK: &[PinDef] = &[pin("+", 3, -2), pin("-", 3, 2), pin("SW", 3, 0)];
+const USB_POWER: &[PinDef] = &[pin("VBUS", 3, -2), pin("GND", 3, 2)];
+const TERMINAL_2: &[PinDef] = &[pin("1", 3, -1), pin("2", 3, 1)];
+const TERMINAL_3: &[PinDef] = &[pin("1", 3, -2), pin("2", 3, 0), pin("3", 3, 2)];
+
+/// The most pins a pin header has.
+pub const MOST_HEADER_PINS: u8 = 40;
+
+/// The pins of a pin header of each size, from one pin.
+static HEADERS: LazyLock<Vec<Vec<PinDef>>> = LazyLock::new(|| {
+    const NAMES: [&str; MOST_HEADER_PINS as usize] = [
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+        "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31",
+        "32", "33", "34", "35", "36", "37", "38", "39", "40",
+    ];
+    (1..=i32::from(MOST_HEADER_PINS))
+        .map(|size| {
+            (0..size)
+                .map(|i| pin(NAMES[i as usize], 3, 2 * (i - size / 2)))
+                .collect()
+        })
+        .collect()
+});
+
+/// A regulator other than the 7805 and the LM317, which have kinds of their
+/// own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RegulatorPart {
+    Lm7812,
+    Lm7815,
+    Lm7905,
+    Lm7912,
+    Lm7915,
+    Lm337,
+}
+
+impl RegulatorPart {
+    pub const ALL: [RegulatorPart; 6] = [
+        Self::Lm7812,
+        Self::Lm7815,
+        Self::Lm7905,
+        Self::Lm7912,
+        Self::Lm7915,
+        Self::Lm337,
+    ];
+
+    /// The name of its SPICE subcircuit.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lm7812 => "LM7812",
+            Self::Lm7815 => "LM7815",
+            Self::Lm7905 => "LM7905",
+            Self::Lm7912 => "LM7912",
+            Self::Lm7915 => "LM7915",
+            Self::Lm337 => "LM337",
+        }
+    }
+
+    /// What is printed on the symbol.
+    pub fn marking(self) -> &'static str {
+        match self {
+            Self::Lm337 => "337",
+            other => &other.name()[2..],
+        }
+    }
+}
+
+/// What a connector is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ConnectorForm {
+    /// A battery clip or holder.
+    Battery,
+    /// A DC barrel jack, whose third pin is joined to the second while
+    /// nothing is plugged in.
+    BarrelJack,
+    /// A USB socket used for its power.
+    UsbPower,
+    Terminal2,
+    Terminal3,
+    /// A pin header of 1 to [`MOST_HEADER_PINS`] pins.
+    Header {
+        pins: u8,
+    },
+}
+
+/// What is on the other side of a connector.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Plug {
+    Nothing,
+    /// A DC supply, from the first pin to the second, with the resistance it
+    /// has inside and the current it is made for (A).
+    Supply {
+        volts: f64,
+        ohms: f64,
+        rating: f64,
+    },
+    /// A resistance between the first two pins.
+    Load {
+        ohms: f64,
+    },
+    /// A supply of `volts` on each side of a middle pin: plus on pin 1,
+    /// common on pin 2, minus on pin 3.
+    Split {
+        volts: f64,
+        ohms: f64,
+        rating: f64,
+    },
+}
+
 /// LM386 pins in package order (pin 1 to pin 8): `G1` and `G8` set the gain
 /// and `BYP` takes a capacitor that keeps supply noise out.
 const LM386: &[PinDef] = &[
@@ -891,6 +1007,23 @@ pub enum ComponentKind {
     /// LM317 adjustable regulator: its output is 1.25 V above its adjustment
     /// pin.
     Lm317,
+    /// The other regulators.
+    Regulator {
+        part: RegulatorPart,
+    },
+    /// An aluminium electrolytic capacitor: its first pin is the positive
+    /// one, and it is made for no more than `rating` volts.
+    Electrolytic {
+        capacitance: f64,
+        rating: f64,
+        #[serde(default)]
+        initial_voltage: Option<f64>,
+    },
+    /// A connector to the world outside the circuit.
+    Connector {
+        form: ConnectorForm,
+        plug: Plug,
+    },
     /// CD4066B quad bilateral switch. Each of its four switches joins its
     /// two signal pins, in either direction, while its control pin is high
     /// (above half the supply). `r_on` is the closed resistance, which on
@@ -1173,7 +1306,17 @@ fn built_subckt(part: &str) -> String {
 /// name, definition), its ports the chip's pins in order. `None` for any
 /// other part.
 pub fn chip_subckt(kind: &ComponentKind) -> Option<(&'static str, &'static str)> {
+    static REGULATORS: LazyLock<Vec<String>> = LazyLock::new(|| {
+        RegulatorPart::ALL
+            .iter()
+            .map(|&part| crate::chips::regulator_circuit(part).spice())
+            .collect()
+    });
     match kind {
+        ComponentKind::Regulator { part } => {
+            let i = RegulatorPart::ALL.iter().position(|p| p == part)?;
+            Some((part.name(), REGULATORS[i].as_str()))
+        }
         ComponentKind::Lm386 => Some(("LM386", LM386_SUBCKT.as_str())),
         ComponentKind::Lm7805 => Some(("LM7805", LM7805_SUBCKT.as_str())),
         ComponentKind::Lm317 => Some(("LM317", LM317_SUBCKT.as_str())),
@@ -1448,6 +1591,22 @@ impl ComponentKind {
             ComponentKind::Lm386 => LM386,
             ComponentKind::Lm7805 => LM7805,
             ComponentKind::Lm317 => LM317,
+            ComponentKind::Regulator { part } => match part {
+                RegulatorPart::Lm7812 | RegulatorPart::Lm7815 => LM7805,
+                RegulatorPart::Lm7905 | RegulatorPart::Lm7912 | RegulatorPart::Lm7915 => LM79XX,
+                RegulatorPart::Lm337 => LM337,
+            },
+            ComponentKind::Electrolytic { .. } => TWO_TERMINAL,
+            ComponentKind::Connector { form, .. } => match form {
+                ConnectorForm::Battery => BATTERY,
+                ConnectorForm::BarrelJack => BARREL_JACK,
+                ConnectorForm::UsbPower => USB_POWER,
+                ConnectorForm::Terminal2 => TERMINAL_2,
+                ConnectorForm::Terminal3 => TERMINAL_3,
+                ConnectorForm::Header { pins } => {
+                    &HEADERS[usize::from((*pins).clamp(1, MOST_HEADER_PINS) - 1)]
+                }
+            },
             ComponentKind::Speaker { .. } => SPEAKER,
             ComponentKind::Microphone { .. } => MICROPHONE,
             ComponentKind::Cd4066 { .. } => CD4066_PINS,
@@ -1459,7 +1618,10 @@ impl ComponentKind {
         match self {
             ComponentKind::Ground | ComponentKind::Junction => "",
             ComponentKind::Resistor { .. } => "R",
-            ComponentKind::Capacitor { .. } | ComponentKind::VariableCapacitor { .. } => "C",
+            ComponentKind::Capacitor { .. }
+            | ComponentKind::VariableCapacitor { .. }
+            | ComponentKind::Electrolytic { .. } => "C",
+            ComponentKind::Connector { .. } => "J",
             ComponentKind::Antenna { .. } => "ANT",
             ComponentKind::Earphone { .. } => "EP",
             ComponentKind::Inductor { .. } => "L",
@@ -1491,6 +1653,7 @@ impl ComponentKind {
             | ComponentKind::Lm386
             | ComponentKind::Lm7805
             | ComponentKind::Lm317
+            | ComponentKind::Regulator { .. }
             | ComponentKind::Cd4066 { .. } => "U",
             ComponentKind::Clock { .. } => "CLK",
             ComponentKind::LogicSwitch { .. } => "SW",
@@ -1553,6 +1716,10 @@ impl ComponentKind {
     /// they are: a digit's decimal point, and a transformer's centre tap.
     pub fn optional_pins(&self) -> &'static [usize] {
         match self {
+            ComponentKind::Connector {
+                form: ConnectorForm::BarrelJack,
+                ..
+            } => &[2],
             ComponentKind::SevenSegment { .. } | ComponentKind::FourDigit { .. } => &[7],
             ComponentKind::Transformer {
                 centre_tapped: true,

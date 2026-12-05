@@ -113,6 +113,10 @@ fn item(kind: &K) -> Option<Item> {
             ),
         ),
         K::Speaker { impedance } => (kind_name(kind), ohms(*impedance)),
+        K::Electrolytic { .. } => (kind_name(kind), value_text(kind)),
+        K::Regulator { part } => (kind_name(kind), part.name().to_string()),
+        // What is plugged in is not on the board.
+        K::Connector { form, .. } => (kind_name(kind), crate::connectors::size(*form)),
         K::Switch { .. }
         | K::MultiSwitch { .. }
         | K::Microphone { .. }
