@@ -74,7 +74,7 @@ const GUIDE: &[Section] = &[
             "• Bottom: The Checks and Values panels.",
             "You can drag panels to new positions or close them. View > Panels brings a closed \
              panel back, and View > Reset layout restores the original arrangement.",
-            "In File > Settings… you can choose a light or dark theme, change the text size to \
+            "In File > Preferences… you can choose a light or dark theme, change the text size to \
              make everything larger, or change the size of just the menus and toolbar.",
         ],
         pictures: &[],
@@ -83,13 +83,15 @@ const GUIDE: &[Section] = &[
         title: "Projects and files",
         text: &[
             "The Project panel lists the project's circuit files and program files. To create a \
-             circuit or add existing files, use + Add or right-click in the panel. To create a \
+             circuit or add existing files, use + Add or right-click in the panel. Right-clicking \
+             there also offers Add example. To create a \
              program file, use the properties of the chip that will run it.",
             "Right-click a file to rename it, remove it from the project, delete it (it goes to \
              the Recycle Bin) or show it in its folder. You can also assign a program file to a \
              chip this way.",
-            "When you create a circuit or program file, Dunbrec asks you to save it in the \
-             project. Choose Save, or Not now to decide later. Press Ctrl+S to save. Files are \
+            "An example you add, or a file you import, is saved in the project: Dunbrec asks \
+             for its name. Choose Save, or Cancel to close it again with nothing added. Press \
+             Ctrl+S to save your changes. Files are \
              also saved before a build or a run.",
             "While there is unsaved work, Dunbrec keeps a copy of it, a few seconds behind, in \
              its own data folder. If the computer or Dunbrec stops before you save, opening the \
@@ -115,6 +117,14 @@ const GUIDE: &[Section] = &[
              it. You can also hold Ctrl to wire for as long as the key is down.",
             "• Junction: Wires that simply cross are not connected. To connect them, add a \
              junction (press J, or choose Junction under Tools).",
+            "• Bus: Press B to draw many signals as one thick line. Click to start it, click \
+             to turn a corner and double-click to end it. With the Bus tool still chosen, drag a \
+             box over a row of pins to join them all to the bus; press R while dragging to \
+             reverse the names. Do the same at the other chip, which takes the same names in the \
+             same order. A single wire drawn to a bus is named too.",
+            "• Bus taps: Where a wire meets a bus it has a name, such as D0. Taps of one name \
+             on one bus are connected. Select a tap to rename it, and point at one to see where \
+             it goes. Dunbrec 0.13.0 and earlier cannot open a circuit that has a bus.",
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",
             "• Values: Change them in the Properties panel. You can type values such as 4k7, \
@@ -147,14 +157,17 @@ const GUIDE: &[Section] = &[
              see its notes in Properties. For many parts, these explain how to wire them.",
             "• Sources and ground: Ground; voltage, sine, pulse and current sources; and an \
              antenna (see Radio circuits).",
-            "• Passive: Resistors, potentiometers, fixed and variable capacitors, inductors and \
-             transformers.",
-            "• Switches and relays: Switches, push buttons, relays and the CD4066 analog \
-             switch. Double-click a switch to change it, even while the circuit is running. A \
+            "• Passive: Resistors, potentiometers, fixed, electrolytic and variable capacitors, \
+             inductors and transformers. An electrolytic has a + pin: Dunbrec warns while \
+             running if it is backwards or over its voltage rating.",
+            "• Switches and relays: Switches, push buttons, relays, the CD4066 analog \
+             switch and the 74HC4051 multiplexer. Double-click a switch to change it, even while the circuit is running. A \
              push button stays pressed while you hold the mouse button on it.",
-            "• Diodes: General-purpose and zener diodes, and some specific part numbers.",
+            "• Diodes: General-purpose and zener diodes, and specific part numbers such as the \
+             1N4148, 1N4001, 1N4007 and 1N5819.",
             "• Transistors: General-purpose bipolar transistors and MOSFETs, the 2N3904 and \
-             2N3906, and an opto-coupler (see below).",
+             2N3906, the BC547B and BC557B, the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
+             (see below).",
             "• LEDs and displays: Single LEDs, a 10-segment bar, and 7-segment and 4-digit \
              displays. Always put a resistor in series with an LED.",
             "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
@@ -166,13 +179,30 @@ const GUIDE: &[Section] = &[
              and output work down to ground.",
             "• Comparators: The LM393, one of the two in the chip. Its output only pulls \
              down, so it needs a resistor to a positive voltage.",
-            "• Voltage regulators: The 7805 and LM317.",
+            "• Voltage regulators: The 7805, 7812 and 7815, the negative 7905, 7912 and 7915, \
+             and the adjustable LM317 and LM337. A positive one needs about 2 V more at IN than \
+             it gives out; a negative one needs IN that much further below zero. The pins of the \
+             negative ones are not in the order of the positive ones.",
             "• Timers and clocks: The NE555 timer, its CMOS version the TLC555, and a clock \
              source.",
-            "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, logic \
-             switches and logic LEDs.",
+            "• Digital: Logic gates, an inverter, a D flip-flop, a 4-bit counter, the 74HC595 \
+             shift register, logic switches and logic LEDs. The 74HC595 turns three pins of a \
+             microcontroller into eight or more outputs, with shiftOut: tie /SRCLR to 5 V and \
+             /OE to ground.",
+            "• Display driver: The MAX7219 (under LEDs and displays) runs up to eight \
+             common-cathode digits from three wires, such as a 4-digit display with DIG0 on D4. \
+             Its segments need no resistors. A program wakes it, sets how many digits to scan \
+             and writes each one: see the example Arduino counter on a 4-digit display. A circuit with \
+             it, or with the 74HC595, cannot be exported to \
+             SPICE.",
+            "• ULN2003: Under Transistors. Seven switches to ground for relays, motors or the \
+             digits of a display, driven by 5 V logic.",
             "• Microcontrollers: The ATmega328P, as used on the Arduino Uno and Nano, and the \
              ATmega168 of older boards.",
+            "• Connectors: A battery, DC barrel jack, USB power socket, screw terminals and a \
+             pin header. Choose what is plugged in under Properties; it is simulated. A \
+             connector gives no ground of its own, so add one, usually at the negative pin. \
+             Dunbrec warns while running if a supply gives more current than it is made for.",
             "• Controlled sources: The four ideal types (VCVS, VCCS, CCVS and CCCS).",
             "## Opto-couplers",
             "An opto-coupler is an LED and a light-sensitive transistor in one package, like a \
@@ -374,7 +404,7 @@ const GUIDE: &[Section] = &[
         text: &[
             "The assistant is optional. It answers questions about your circuit and programs, \
              and can suggest changes. To show it, use View > Panels.",
-            "In Settings, choose one of these: Ollama (a model running on your computer), \
+            "In Preferences, choose one of these: Ollama (a model running on your computer), \
              Claude (using your API key, which is kept in the Windows Credential Manager) or \
              Claude Code (your own installation and sign-in). Your question and circuit are \
              sent to the one you choose.",

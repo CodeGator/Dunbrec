@@ -115,6 +115,8 @@ pub(crate) enum Command {
     AskDelete(PathBuf),
     /// Pick existing files to add to the project.
     AddExisting,
+    /// Choose one of the built-in examples to add.
+    AddExample,
     Refresh,
     MoveSourcesToFiles,
     /// Take a project off the recent list.
@@ -541,6 +543,10 @@ fn location_item(ui: &mut Ui, root: &Path, path: &Path, there: bool) -> Option<C
 /// The menu of the project's name and of empty space.
 fn root_menu(ui: &mut Ui, project: &Project) -> Option<Command> {
     let mut out = add_menu(ui, &project.root);
+    if ui.button("Add example…").clicked() {
+        out = Some(Command::AddExample);
+        ui.close();
+    }
     ui.separator();
     if let Some(command) = location_item(ui, &project.root, &project.file, true) {
         out = Some(command);
@@ -691,6 +697,15 @@ impl NamePrompt {
         }
     }
 
+    /// If this asks for an unsaved circuit to be saved: its id, and whether
+    /// it has been asked about before.
+    pub(crate) fn saving_new(&self) -> Option<(u32, bool)> {
+        match &self.kind {
+            PromptKind::SaveNew { circuit, new, .. } => Some((*circuit, new.again)),
+            _ => None,
+        }
+    }
+
     /// Whether the name asked for is that of a file already there, which a
     /// new circuit must not replace.
     fn taken(&self) -> bool {
@@ -755,7 +770,7 @@ impl NamePrompt {
             PromptKind::Circuit { .. } => (Create::Schematic.title(), "Create", "Cancel"),
             PromptKind::Source { what, .. } => (what.title(), "Create", "Cancel"),
             PromptKind::Rename { .. } => ("Rename", "Rename", "Cancel"),
-            PromptKind::SaveNew { .. } => ("Save to the project", "Save", "Not now"),
+            PromptKind::SaveNew { .. } => ("Save to the project", "Save", "Cancel"),
         };
         let taken = self.taken();
         let heading = match &self.kind {

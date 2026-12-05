@@ -206,6 +206,53 @@ fn lm358_matches_ngspice() {
     assert!(problems.is_empty(), "{problems:?}");
 }
 
+/// A battery and a split supply plugged into connectors, each into loads,
+/// and a 7915 off the negative side.
+fn connectors_and_a_negative_regulator() -> Schematic {
+    use dunbrec_core::{ComponentKind as K, ConnectorForm, Plug, Point, RegulatorPart};
+    let mut s = Schematic::new();
+    let battery = K::Connector {
+        form: ConnectorForm::Battery,
+        plug: Plug::Supply {
+            volts: 9.0,
+            ohms: 2.0,
+            rating: 0.5,
+        },
+    };
+    let split = K::Connector {
+        form: ConnectorForm::Terminal3,
+        plug: Plug::Split {
+            volts: 18.0,
+            ohms: 0.1,
+            rating: 1.0,
+        },
+    };
+    let regulator = K::Regulator {
+        part: RegulatorPart::Lm7915,
+    };
+    let r = |resistance| K::Resistor { resistance };
+    part(&mut s, battery, 0, &["VBAT", "GND"]);
+    part(&mut s, r(100.0), 10, &["VBAT", "GND"]);
+    part(&mut s, split, 20, &["VPOS", "GND", "VNEG"]);
+    part(&mut s, r(1e3), 30, &["VPOS", "GND"]);
+    part(&mut s, regulator, 40, &["GND", "VNEG", "VOUT"]);
+    part(&mut s, r(150.0), 55, &["VOUT", "GND"]);
+    s.add_component(K::Ground, Point::new(70, 30));
+    s.add_label("GND", Point::new(70, 30));
+    s
+}
+
+#[test]
+fn connectors_match_ngspice() {
+    let Some(program) = find_ngspice() else {
+        eprintln!("ngspice not found (set NGSPICE): skipping");
+        return;
+    };
+    let s = connectors_and_a_negative_regulator();
+    let problems = compare(&program, "connectors", &s).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
 #[test]
 fn regulator_at_12_volts_matches_ngspice() {
     let Some(program) = find_ngspice() else {

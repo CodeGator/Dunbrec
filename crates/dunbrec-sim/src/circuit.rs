@@ -3,8 +3,9 @@
 use std::collections::{BTreeSet, HashSet};
 
 use dunbrec_core::{
-    ComponentKind, Element, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT, ModelLibrary, Netlist,
-    NodeId, Polarity, RELAY_R_OFF, RELAY_R_ON, Severity, Station, SwitchForm, Waveform,
+    ComponentKind, ConnectorForm, Element, MAX_FREQUENCY, MAX_STATIONS, MICROPHONE_CURRENT,
+    ModelLibrary, Netlist, NodeId, Plug, Polarity, RELAY_R_OFF, RELAY_R_ON, Severity, Station,
+    SwitchForm, Waveform,
 };
 
 use crate::device::StampContext;
@@ -12,13 +13,16 @@ use crate::device::{
     Capacitor, Cccs, Ccvs, ControlledPins, CoupledWindings, CurrentSource, Device, Inductor,
     Potentiometer, Resistor, SwitchContacts, Vccs, Vcvs, VoltageSource,
 };
-use crate::digital::{CMOS_5V, DigitalDriver, InputSense, NullDevice, PartSpec, SwitchDriver};
+use crate::digital::{
+    CMOS_5V, DigitalDriver, InputSense, LogicFamily, NullDevice, PartSpec, SegmentDriver,
+    SwitchDriver,
+};
 use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, LM393_EDGE, LM393_PORTS, LM393_R_ON, TIMER555_EDGE,
     TIMER555_PORTS, TIMER555_R_OFF, TIMER555_R_ON, TLC555_EDGE, TLC555_R_ON, cd4066, earphone,
-    led_display, lm317, lm386, lm393, lm7805, opamp, speaker, timer555, tlc555,
+    hc4051, led_display, lm317, lm386, lm393, lm7805, opamp, speaker, timer555, tlc555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
@@ -173,6 +177,60 @@ impl Circuit {
                     slots.push((None, None));
                 }
                 digital.push(spec);
+                continue;
+            }
+            if let ComponentKind::Hc4051 { r_on } = element.kind {
+                let (spec, switches) = hc4051_logic(
+                    index,
+                    element,
+                    r_on,
+                    devices[index].as_ref(),
+                    slots[index],
+                    devices.len(),
+                );
+                for switch in switches {
+                    devices.push(Box::new(switch));
+                    slots.push((None, None));
+                }
+                digital.push(spec);
+                continue;
+            }
+            if let ComponentKind::Max7219 { segment_current } = element.kind {
+                let mut inputs = Vec::new();
+                let mut drivers = Vec::new();
+                let mut output_nodes = Vec::new();
+                for (pin, &node) in element.kind.pins().iter().zip(&element.nodes) {
+                    if pin.domain == dunbrec_core::PinDomain::DigitalIn {
+                        inputs.push(InputSense::logic(node, &CMOS_5V));
+                        continue;
+                    }
+                    let name = format!("{}:{}", element.designator, pin.name);
+                    drivers.push(devices.len());
+                    // DOUT is logic; a digit sinks the current of all its
+                    // segments; a segment gives a steady current.
+                    if pin.name == "DOUT" {
+                        output_nodes.push(Some(node));
+                        devices.push(Box::new(DigitalDriver::new(name, node, CMOS_5V)));
+                    } else if pin.name.starts_with("DIG") {
+                        output_nodes.push(None);
+                        let family = LogicFamily {
+                            r_out: MAX7219_DIGIT_R,
+                            ..CMOS_5V
+                        };
+                        devices.push(Box::new(DigitalDriver::new(name, node, family)));
+                    } else {
+                        output_nodes.push(None);
+                        devices.push(Box::new(SegmentDriver::new(name, node, segment_current)));
+                    }
+                    slots.push((None, None));
+                }
+                digital.push(PartSpec {
+                    element: index,
+                    kind: element.kind.clone(),
+                    inputs,
+                    drivers,
+                    output_nodes,
+                });
                 continue;
             }
             if !element.kind.is_digital() {
@@ -599,6 +657,53 @@ fn cd4066_logic(
     Ok((spec, switches))
 }
 
+/// The eight channels of a 74HC4051 placed as element `index`: its address
+/// and enable are read against half its supply.
+fn hc4051_logic(
+    index: usize,
+    element: &Element,
+    r_on: f64,
+    device: &dyn Device,
+    (_, first_internal): (Option<BranchId>, Option<NodeId>),
+    first_driver: usize,
+) -> (PartSpec, Vec<SwitchDriver>) {
+    let mid = {
+        let k = device
+            .internal_nodes()
+            .iter()
+            .position(|n| n == "mid")
+            .expect("74HC4051 internal net");
+        NodeId(first_internal.expect("74HC4051 has an internal net").0 + k)
+    };
+    // Pins: Z, S0, S1, S2, /E, VCC, GND, VEE, Y0 to Y7.
+    let inputs = (1..=4)
+        .map(|pin| InputSense::comparator(element.nodes[pin], mid, CD4066_HYSTERESIS))
+        .collect();
+    let switches: Vec<SwitchDriver> = (0..8)
+        .map(|k| {
+            SwitchDriver::new(
+                format!("{}:Y{k}", element.designator),
+                (element.nodes[0], element.nodes[8 + k]),
+                (r_on, CD4066_R_OFF),
+                CD4066_EDGE,
+                CMOS_5V,
+            )
+        })
+        .collect();
+    let spec = PartSpec {
+        element: index,
+        kind: element.kind.clone(),
+        inputs,
+        drivers: (first_driver..first_driver + switches.len()).collect(),
+        output_nodes: vec![None; switches.len()],
+    };
+    (spec, switches)
+}
+
+/// What a MAX7219's digit output has in its way (Ω): with 40 mA in each of
+/// eight segments it holds its digit about half a volt up.
+const MAX7219_DIGIT_R: f64 = 1.5;
+
 /// The contacts of a relay placed as element `index`, whose coil is
 /// `device` (a [`RelayCoil`]): one input reads the voltage across the coil's
 /// resistance, one the same the other way round, and each contact is a switch
@@ -728,7 +833,8 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         | ComponentKind::Counter4 { .. }
         | ComponentKind::Clock { .. }
         | ComponentKind::LogicSwitch { .. }
-        | ComponentKind::LogicLed) => {
+        | ComponentKind::LogicLed
+        | ComponentKind::Hc595) => {
             if let ComponentKind::Clock { frequency, duty } = kind {
                 check_frequency(e, "frequency", *frequency)?;
                 if !(0.0 < *duty && *duty < 1.0) {
@@ -736,6 +842,18 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
                 }
             }
             Box::new(NullDevice { name })
+        }
+        &ComponentKind::Max7219 { segment_current } => {
+            check_positive(e, "segment current", segment_current)?;
+            Box::new(NullDevice { name })
+        }
+        ComponentKind::Uln2003 => {
+            let model = dunbrec_core::uln2003_circuit().into();
+            Box::new(Composite::new(name, model, &e.nodes)?)
+        }
+        &ComponentKind::Hc4051 { r_on } => {
+            check_positive(e, "on resistance", r_on)?;
+            Box::new(Composite::new(name, hc4051(), &e.nodes)?)
         }
         ComponentKind::Mcu { clock, .. } => {
             check_frequency(e, "clock frequency", *clock)?;
@@ -748,6 +866,16 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         ComponentKind::Lm386 => Box::new(Composite::new(name, lm386(), &e.nodes)?),
         ComponentKind::Lm7805 => Box::new(Composite::new(name, lm7805(), &e.nodes)?),
         ComponentKind::Lm317 => Box::new(Composite::new(name, lm317(), &e.nodes)?),
+        &ComponentKind::Regulator { part } => {
+            let model = dunbrec_core::regulator_circuit(part).into();
+            Box::new(Composite::new(name, model, &e.nodes)?)
+        }
+        &ComponentKind::Electrolytic {
+            capacitance,
+            initial_voltage,
+            ..
+        } => capacitor(e, capacitance, initial_voltage)?,
+        &ComponentKind::Connector { form, plug } => connector(e, form, plug)?,
         &ComponentKind::Microphone {
             amplitude,
             frequency,
@@ -988,6 +1116,27 @@ fn potentiometer(e: &Element, resistance: f64, wiper: f64) -> Result<Box<dyn Dev
         resistance,
         wiper,
     }))
+}
+
+/// A connector, with what is plugged into it.
+fn connector(e: &Element, form: ConnectorForm, plug: Plug) -> Result<Box<dyn Device>, SimError> {
+    match plug {
+        Plug::Nothing => {}
+        Plug::Load { ohms } => {
+            check_positive(e, "load resistance", ohms)?;
+        }
+        Plug::Supply { volts, ohms, .. } | Plug::Split { volts, ohms, .. } => {
+            check_finite(e, "voltage", volts)?;
+            check_positive(e, "supply resistance", ohms)?;
+        }
+    }
+    let name = e.designator.clone();
+    let circuit = dunbrec_core::connector_circuit(form, plug);
+    Ok(if circuit.elements.is_empty() {
+        Box::new(NullDevice { name })
+    } else {
+        Box::new(Composite::new(name, circuit.into(), &e.nodes)?)
+    })
 }
 
 /// A capacitor.

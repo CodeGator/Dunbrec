@@ -6,8 +6,13 @@ use crate::canvas::Camera;
 impl DunbrecApp {
     // ---------------------------------------------------------- UI ---
 
+    /// Open the window the examples are chosen in.
+    pub(super) fn choose_example(&mut self) {
+        self.examples_window = Some(ExamplesWindow::new(self.example_category));
+    }
+
     /// The menus. With no project open only what makes sense then can be
-    /// chosen: making or opening a project, Settings, Quit and Help.
+    /// chosen: making or opening a project, Preferences, Quit and Help.
     pub(super) fn menu_bar(&mut self, ctx: &egui::Context) {
         let in_project = self.project.is_some();
         // A circuit given at start waits, unseen, for a project.
@@ -79,10 +84,10 @@ impl DunbrecApp {
                             });
                         });
                         if ui
-                            .add_enabled(in_project, egui::Button::new("Open example…"))
+                            .add_enabled(in_project, egui::Button::new("Add example…"))
                             .clicked()
                         {
-                            self.examples_window = Some(ExamplesWindow::new(self.example_category));
+                            self.choose_example();
                             ui.close();
                         }
                         ui.separator();
@@ -162,7 +167,7 @@ impl DunbrecApp {
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Settings…").clicked() {
+                        if ui.button("Preferences…").clicked() {
                             self.settings_dialog.open();
                             ui.close();
                         }
@@ -693,7 +698,13 @@ impl DunbrecApp {
                     self.name_prompt = None;
                     self.run_project_command(command);
                 }
-                Some(None) => self.name_prompt = None,
+                Some(None) => {
+                    let unsaved = prompt.saving_new();
+                    self.name_prompt = None;
+                    if let Some((circuit, again)) = unsaved {
+                        self.cancel_new(circuit, again);
+                    }
+                }
                 None => {}
             }
         } else {

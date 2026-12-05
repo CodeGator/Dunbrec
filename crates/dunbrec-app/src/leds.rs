@@ -39,6 +39,8 @@ pub(crate) struct Lights {
     pub relays: HashSet<ComponentId>,
     /// What reaches each earphone of a running circuit.
     pub earphones: HashMap<ComponentId, Heard>,
+    /// What is wrong with how a part of a running circuit is being used.
+    pub warnings: HashMap<ComponentId, String>,
 }
 
 /// How brightly an LED carrying `current` shines, from 0 to 1. The eye sees

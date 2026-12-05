@@ -1235,3 +1235,68 @@ fn a_sketch_is_unbuilt_until_the_text_it_has_now_is_built() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn sketch_drives_a_74hc595_and_a_max7219_with_shift_out() {
+    // The 595 on D12 (data), D11 (shift) and D10 (latch); the MAX7219 on D9
+    // (data), D8 (clock) and D7 (load), told to show a 4 on one digit.
+    let sketch = "void send(byte reg, byte value) { digitalWrite(7, LOW);
+          shiftOut(9, 8, MSBFIRST, reg); shiftOut(9, 8, MSBFIRST, value);
+          digitalWrite(7, HIGH); }
+        void setup() { for (int pin = 7; pin <= 12; pin++) pinMode(pin, OUTPUT);
+          digitalWrite(10, LOW); shiftOut(12, 11, MSBFIRST, 0xC5); digitalWrite(10, HIGH);
+          send(0x0C, 1); send(0x0B, 0); send(0x0A, 15); send(0x09, 1); send(0x01, 4); }
+        void loop() {}\n";
+    if !build_real_sketch(sketch) {
+        return;
+    }
+    let segments = ["a", "b", "c", "d", "e", "f", "g", "dp"];
+    let outputs = ["qa", "qb", "qc", "qd", "qe", "qf", "qg", "qh"];
+    let circuit = sketch_circuit(sketch, |b| {
+        let mut shift = vec!["D12", "D10", "D11", "vcc", "0"];
+        shift.extend(outputs);
+        shift.push("next");
+        let mut driver = vec!["D9", "D7", "D8", "dout"];
+        driver.extend(["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7"]);
+        driver.extend(segments);
+        let kind = K::Max7219 {
+            segment_current: 0.040,
+        };
+        let mut b = b
+            .element(
+                "VCC",
+                K::VoltageSource {
+                    waveform: Waveform::Dc(5.0),
+                },
+                &["vcc", "0"],
+            )
+            .element("U2", K::Hc595, &shift)
+            .element("U3", kind, &driver);
+        for (i, net) in outputs.iter().chain(&segments).enumerate() {
+            b = b.element(&format!("R{i}"), r(100.0), &[net, "0"]);
+        }
+        b
+    });
+    let res = transient(circuit, TransientOptions::new(0.01)).unwrap();
+    let digit = res.voltage("d0").unwrap();
+    // A time at which the only digit is lit, once all is sent.
+    let lit = (0..res.times.len())
+        .rev()
+        .find(|&i| digit[i] < 1.0)
+        .expect("the digit is lit");
+    let on = |nets: &[&str], i: usize| -> Vec<bool> {
+        nets.iter()
+            .map(|n| res.voltage(n).unwrap()[i] > 3.0)
+            .collect()
+    };
+    // A 4 is segments b, c, f and g.
+    assert_eq!(
+        on(&segments, lit),
+        [false, true, true, false, false, true, true, false]
+    );
+    // 0xC5 with QA holding the last bit sent.
+    assert_eq!(
+        on(&outputs, res.times.len() - 1),
+        [true, false, true, false, false, false, true, true]
+    );
+}

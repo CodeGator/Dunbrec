@@ -173,6 +173,9 @@ pub(crate) struct OpenCircuit {
     /// While there is no file: the source files the circuit had when the user
     /// was asked to save it. `None` until asked.
     asked: Option<BTreeSet<String>>,
+    /// Brought back from the copy kept of unsaved work, so closing it would
+    /// lose something that cannot be made again.
+    pub restored: bool,
     /// The files the chips ran when last looked at, and the document
     /// generation then: a file that is new among them is checked.
     pub checked: (u64, BTreeSet<PathBuf>),
@@ -216,6 +219,7 @@ impl OpenCircuit {
             hidden: BTreeSet::new(),
             unwritten: BTreeSet::new(),
             asked: None,
+            restored: false,
             checked: Default::default(),
             tools: Tools::default(),
             dc: None,
@@ -283,6 +287,7 @@ impl OpenCircuit {
         circuit.program.clone_from(&snapshot.program);
         circuit.unwritten.clone_from(&snapshot.unwritten);
         circuit.seen = snapshot.seen.iter().cloned().collect();
+        circuit.restored = true;
         Ok(circuit)
     }
 
@@ -985,6 +990,7 @@ impl OpenCircuit {
             .map(|c| Item::Component(c.id))
             .chain(s.wires.iter().map(|w| Item::Wire(w.id)))
             .chain(s.labels.iter().map(|l| Item::Label(l.id)))
+            .chain(s.buses.iter().map(|b| Item::Bus(b.id)))
             .collect();
     }
 
@@ -995,6 +1001,7 @@ impl OpenCircuit {
             Item::Component(id) => s.component(*id).is_some(),
             Item::Wire(id) => s.wires.iter().any(|w| w.id == *id),
             Item::Label(id) => s.labels.iter().any(|l| l.id == *id),
+            Item::Bus(id) => s.buses.iter().any(|b| b.id == *id),
         });
     }
 }

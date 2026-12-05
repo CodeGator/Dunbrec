@@ -311,10 +311,11 @@ impl Fixture {
         self.open(&self.divider.clone());
     }
 
-    /// Leave a circuit that is new to the project unsaved.
-    fn not_now(&mut self) {
-        self.rig.click("Not now");
-        assert!(self.rig.app.name_prompt.is_none());
+    /// Leave a circuit that is new to the project open and unsaved, as one
+    /// whose save failed is.
+    fn leave_unsaved(&mut self) {
+        assert!(self.rig.app.name_prompt.take().is_some(), "was asked");
+        self.rig.settle();
     }
 
     fn add_a_resistor(&mut self) {
@@ -1216,7 +1217,7 @@ fn a_new_file_is_made_from_the_chips_properties() {
     // A circuit with no file yet keeps the new one until it is saved.
     f.rig.app.request(Pending::Example(8));
     f.rig.settle();
-    f.not_now();
+    f.leave_unsaved();
     let chip = f.chip();
     f.rig.app.new_source_for(chip, SourceLanguage::Asm);
     assert!(f.rig.app.name_prompt.is_none(), "no name is asked for");
@@ -1256,7 +1257,7 @@ fn three_open(tag: &str) -> (Fixture, String) {
     f.open_both();
     f.rig.app.request(Pending::Example(1));
     f.rig.settle();
-    f.not_now();
+    f.leave_unsaved();
     let third = f.rig.active_name();
     (f, third)
 }
@@ -1698,7 +1699,7 @@ fn an_led_is_lit_by_its_current_stopped_and_running() {
     f.rig.app.stop_sim();
 }
 
-/// Open the "Arduino blink" example, as File > Open example does.
+/// Open the "Arduino blink" example, as File > Add example does.
 fn open_blink_example(f: &mut Fixture) {
     let index = examples()
         .iter()
@@ -2209,7 +2210,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
         assert!(shows(&f, heading), "{heading}: {:?}", f.rig.seen);
     }
     // The screen has no buttons of its own for what the menu does.
-    assert!(!shows(&f, "Settings…") && !shows(&f, "Quit"));
+    assert!(!shows(&f, "Preferences…") && !shows(&f, "Quit"));
     // The greyed headings do not open.
     for (heading, item) in [
         ("Edit", "Undo   Ctrl+Z"),
@@ -2229,9 +2230,9 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
         choose_in_file_menu(&mut f, item);
         assert!(!f.rig.app.asking() && !f.rig.app.circuit_open, "{item}");
     }
-    choose_in_file_menu(&mut f, "Open example…");
+    choose_in_file_menu(&mut f, "Add example…");
     assert!(!shows(&f, examples()[0].name), "{:?}", f.rig.seen);
-    choose_in_file_menu(&mut f, "Settings…");
+    choose_in_file_menu(&mut f, "Preferences…");
     assert!(f.rig.app.settings_dialog.open);
     f.rig.app.settings_dialog.open = false;
     f.rig.settle();
@@ -2277,10 +2278,21 @@ fn a_circuit_new_to_the_project_is_saved_into_it_when_asked() {
 }
 
 #[test]
-fn not_now_is_asked_again_only_for_a_new_source_file() {
+fn cancel_closes_an_added_example_and_nothing_joins_the_project() {
+    let mut f = fixture("cancel-new");
+    open_blink_example(&mut f);
+    let files = std::fs::read_dir(&f.root).unwrap().count();
+    f.rig.click("Cancel");
+    assert!(f.rig.app.name_prompt.is_none() && !f.rig.app.asking());
+    assert!(!f.rig.app.circuit_open);
+    assert_eq!(std::fs::read_dir(&f.root).unwrap().count(), files);
+}
+
+#[test]
+fn a_circuit_left_unsaved_is_asked_about_again_only_for_a_new_source_file() {
     let mut f = fixture("ask-later");
     open_blink_example(&mut f);
-    f.not_now();
+    f.leave_unsaved();
     // Neither later frames nor changes to the drawing bring it back.
     f.add_a_resistor();
     assert!(f.rig.app.name_prompt.is_none());
@@ -2682,12 +2694,12 @@ fn the_j_key_is_listed_in_the_shortcuts() {
 fn an_example_is_chosen_by_category_from_the_file_menu() {
     let mut f = fixture("examples");
     f.rig.click("File");
-    f.rig.click("Open example…");
+    f.rig.click("Add example…");
     assert!(f.rig.app.examples_window.is_some() && f.rig.app.asking());
     // It fits the window it is in.
     f.rig.settle();
-    let button = f.rig.seen.iter().find(|(text, _)| text == "Open");
-    let bottom = button.expect("the Open button").1.bottom();
+    let button = f.rig.seen.iter().find(|(text, _)| text == "Add");
+    let bottom = button.expect("the Add button").1.bottom();
     assert!(bottom < 800.0, "{bottom}");
     // The first category is listed to begin with.
     assert!(shows_part(&f, "Voltage divider"), "{:?}", f.rig.seen);
@@ -2697,14 +2709,14 @@ fn an_example_is_chosen_by_category_from_the_file_menu() {
     f.rig.click("A zener holds 4.7 V from a 12 V supply");
     // Choosing is not opening.
     assert!(f.rig.app.examples_window.is_some());
-    f.rig.click("Open");
+    f.rig.click("Add");
     assert!(f.rig.app.examples_window.is_none());
     assert_eq!(f.rig.active_name(), "Zener regulator");
-    f.not_now();
+    f.leave_unsaved();
 
     // It opens again where it was left, and a double click opens at once.
     f.rig.click("File");
-    f.rig.click("Open example…");
+    f.rig.click("Add example…");
     assert!(shows_part(&f, "Half-wave rectifier"), "{:?}", f.rig.seen);
     let entry = f
         .rig
@@ -2716,15 +2728,25 @@ fn an_example_is_chosen_by_category_from_the_file_menu() {
     double_click(&mut f.rig, &entry);
     assert!(f.rig.app.examples_window.is_none());
     assert_eq!(f.rig.active_name(), "Half-wave rectifier");
-    f.not_now();
+    f.leave_unsaved();
 
     // Cancel opens nothing.
     let open = f.rig.open_names().len();
     f.rig.click("File");
-    f.rig.click("Open example…");
+    f.rig.click("Add example…");
     f.rig.click("Cancel");
     assert!(f.rig.app.examples_window.is_none());
     assert_eq!(f.rig.open_names().len(), open);
+}
+
+#[test]
+fn the_projects_menu_leads_to_the_examples() {
+    let mut f = fixture("examples-menu");
+    let name = f.rig.seen.iter().find(|(text, _)| text.starts_with("📁 "));
+    let at = name.expect("the project's name").1.center();
+    f.rig.click_at(at, egui::PointerButton::Secondary);
+    f.rig.click("Add example…");
+    assert!(f.rig.app.examples_window.is_some() && f.rig.app.asking());
 }
 
 #[test]
@@ -2766,7 +2788,7 @@ fn a_running_speaker_shows_the_power_reaching_it() {
         .unwrap();
     f.rig.app.request(Pending::Example(index));
     f.rig.settle();
-    f.not_now();
+    f.leave_unsaved();
     assert!(f.rig.app.speaker_powers().is_empty(), "stopped");
     f.rig.app.run_pressed(false);
     let started = std::time::Instant::now();
@@ -2794,7 +2816,7 @@ fn a_relay_is_shown_pulled_in_while_its_coil_holds_it() {
         .unwrap();
     f.rig.app.request(Pending::Example(index));
     f.rig.settle();
-    f.not_now();
+    f.leave_unsaved();
     // The switch is open: at rest, stopped and running.
     assert!(f.rig.app.pulled_in_relays().is_empty());
     let doc = &mut f.rig.app.active_mut().doc;
@@ -3108,12 +3130,16 @@ fn a_restored_program_and_a_circuit_never_saved_come_back() {
     f.rig.settle();
     f.rig.app.request(Pending::Example(0));
     f.rig.settle();
-    f.not_now();
+    f.leave_unsaved();
     f.add_a_resistor();
     f.crash();
     f.rig.click("Restore");
-    // The never saved one is asked about, as any new circuit is.
-    f.not_now();
+    // The never saved one is asked about, as any new circuit is. Cancel does
+    // not throw restored work away without asking.
+    f.rig.click("Cancel");
+    assert!(f.rig.app.pending.is_some(), "asked before it is lost");
+    f.rig.click("Keep editing");
+    assert!(f.rig.app.pending.is_none() && !f.rig.app.asking());
     assert_eq!(f.rig.open_names().len(), 2);
     let example = &f.rig.app.circuits[0];
     let blink = &f.rig.app.circuits[1];

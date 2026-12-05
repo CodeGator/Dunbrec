@@ -70,6 +70,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
         "Move the selection; from empty space, select with a box",
     ),
     ("Click a pin", "Start a wire from it"),
+    ("B", "Draw a bus"),
     ("Drag a wire corner", "Reshape the wire"),
     (
         "Double-click while wiring",
@@ -649,6 +650,9 @@ pub(crate) fn describe_diagnostic(schematic: &Schematic, d: &Diagnostic) -> Stri
             };
             format!("{} cannot run “{firmware}”: {why}.", name(*component))
         }
+        Diagnostic::LoneBusTap { name } => {
+            format!("Only one tap on its bus is called {name}, so it goes nowhere.")
+        }
         Diagnostic::ConflictingLabels { names } => {
             format!("One net has several labels: {}.", names.join(", "))
         }
@@ -680,6 +684,10 @@ fn tool_hint(tool: &Tool) -> Option<&'static str> {
         Tool::Select => return None,
         Tool::Place { .. } => "Click to place. R rotates, X mirrors. Esc to stop.",
         Tool::Wire => "Wire: click to start, click to bend. Esc to stop.",
+        Tool::Bus => {
+            "Bus: click to start, click to turn, double-click to end. Drag across pins to tap \
+             them (R reverses). Esc to stop."
+        }
         Tool::Label => "Click a wire or pin to name it. Esc to stop.",
         Tool::Probe => "Click a wire, pin or part to connect. Esc to stop.",
     })
@@ -729,6 +737,13 @@ fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
             .clicked()
         {
             canvas.tool = Tool::Wire;
+        }
+        if ui
+            .selectable_label(tool == Tool::Bus, "☰ Bus   (B)")
+            .on_hover_text("Draw many signals as one thick line")
+            .clicked()
+        {
+            canvas.tool = Tool::Bus;
         }
         // A junction is placed like a part, so it can also be dragged.
         let kind = dunbrec_core::ComponentKind::Junction;

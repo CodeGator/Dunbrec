@@ -22,7 +22,7 @@ use dunbrec_core::{
     ComponentKind as K, LedColour, ModelKind, Netlist, NodeId, RelayForm, Schematic, Severity,
     Station, SwitchForm, Waveform, build_netlist, units::format_ratio,
 };
-use dunbrec_core::{OPTO_BETA, opto_models};
+use dunbrec_core::{ConnectorForm, OPTO_BETA, Plug, opto_models};
 use thiserror::Error;
 
 /// Smallest resistance of a potentiometer segment (matches the simulator).
@@ -181,7 +181,7 @@ pub fn export(
             e.kind.is_digital()
                 || matches!(
                     e.kind,
-                    K::Timer555 | K::Tlc555 | K::Lm393 | K::Cd4066 { .. }
+                    K::Timer555 | K::Tlc555 | K::Lm393 | K::Cd4066 { .. } | K::Hc4051 { .. }
                 )
         })
         .map(|e| e.designator.clone())
@@ -234,7 +234,10 @@ fn write_netlist(
             | K::Timer555
             | K::Tlc555
             | K::Lm393
-            | K::Cd4066 { .. } => continue,
+            | K::Cd4066 { .. }
+            | K::Hc4051 { .. }
+            | K::Hc595
+            | K::Max7219 { .. } => continue,
             K::OpAmp { part } => match dunbrec_core::schematic::opamp_subckt(part) {
                 Some((name, text)) => {
                     if !subckts.contains(&text) {
@@ -244,7 +247,22 @@ fn write_netlist(
                 }
                 None => format!("* {d}: no SPICE model for op-amp '{}'", one_line(part)),
             },
-            K::Lm386 | K::Lm7805 | K::Lm317 => {
+            K::Electrolytic {
+                capacitance,
+                initial_voltage,
+                ..
+            } => {
+                let ic = initial_voltage.map_or(String::new(), |v| format!(" IC={}", num(v)));
+                format!(
+                    "{} {} {} {}{ic}",
+                    element_name('C', d),
+                    n[0],
+                    n[1],
+                    num(*capacitance)
+                )
+            }
+            &K::Connector { form, plug } => connector(d, &n, form, plug),
+            K::Lm386 | K::Lm7805 | K::Lm317 | K::Regulator { .. } | K::Uln2003 => {
                 let (name, text) =
                     dunbrec_core::schematic::chip_subckt(&e.kind).expect("a chip with a model");
                 if !subckts.contains(&text) {
@@ -607,6 +625,39 @@ fn relay(
         let _ = write!(text, "\n{name}_{} {} {} {}", i + 1, n[a], n[b], num(r));
     }
     text
+}
+
+/// A connector: what is plugged into it, if anything, as plain elements.
+fn connector(d: &str, n: &[String], form: ConnectorForm, plug: Plug) -> String {
+    let circuit = dunbrec_core::connector_circuit(form, plug);
+    let node = |port: &str| {
+        let i = circuit.ports.iter().position(|p| *p == port);
+        i.map_or("0", |i| n[i].as_str())
+    };
+    let mut lines = vec![format!("* {d}: a connector")];
+    for e in &circuit.elements {
+        let name = format!(
+            "{}_{}",
+            element_name(e.name.chars().next().unwrap_or('R'), d),
+            e.name
+        );
+        let value = match &e.kind {
+            K::Resistor { resistance } => num(*resistance),
+            K::CurrentSource {
+                waveform: Waveform::Dc(amps),
+            } => format!("DC {}", num(*amps)),
+            _ => continue,
+        };
+        lines.push(format!(
+            "{name} {} {} {value}",
+            node(e.nodes[0]),
+            node(e.nodes[1])
+        ));
+    }
+    lines.join(
+        "
+",
+    )
 }
 
 /// A loudspeaker, as its coil's resistance and inductance.

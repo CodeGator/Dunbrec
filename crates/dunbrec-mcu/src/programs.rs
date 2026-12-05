@@ -16,6 +16,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "pot-pwm-serial",
         "Reads A0, mirrors it as PWM on D6, prints it at 9600 baud every 100 ms",
     ),
+    (
+        "max7219-counter",
+        "Counts on a 4-digit display through a MAX7219 on D11, D13 and D10",
+    ),
 ];
 
 /// The flash image of a built-in program for the ATmega328P.
@@ -34,6 +38,7 @@ pub fn builtin_for(chip: Chip, name: &str) -> Option<Vec<u8>> {
         "blink" => blink(top),
         "fade" => fade(top),
         "pot-pwm-serial" => pot_pwm_serial(top),
+        "max7219-counter" => max7219_counter(top),
         _ => return None,
     };
     Some(asm.finish().expect("built-in programs assemble"))
@@ -80,6 +85,66 @@ fn fade(top: u16) -> Asm {
     a.cpi(17, 255).brne("not_top").ldi(18, 0xFF).rjmp("done");
     a.label("not_top").cpi(17, 0).brne("done").ldi(18, 1);
     a.label("done").pop(16).out(io::SREG, 16).pop(16).reti();
+    a
+}
+
+fn max7219_counter(top: u16) -> Asm {
+    // LOAD on D10, DIN on D11 and CLK on D13: port B.
+    const LOAD: u8 = 2;
+    const DIN: u8 = 3;
+    const CLK: u8 = 5;
+    let mut a = Asm::new();
+    a.vectors(&[(0, "reset")], "unused");
+    a.label("unused").reti();
+    a.label("reset").init_stack_at(top);
+    a.sbi(io::PORTB, LOAD);
+    a.sbi(io::DDRB, LOAD).sbi(io::DDRB, DIN).sbi(io::DDRB, CLK);
+    // Test off, four digits, full brightness, decode them all, wake.
+    for (register, value) in [(0x0F, 0), (0x0B, 3), (0x0A, 15), (0x09, 0x0F), (0x0C, 1)] {
+        a.ldi(16, register).ldi(17, value).rcall("send");
+    }
+    // r20 to r23: ones to thousands.
+    a.clr(20).clr(21).clr(22).clr(23);
+    // Thousands first; a leading zero is sent as 15, which is blank. r24
+    // gathers the digits so far.
+    a.label("loop").clr(24);
+    for (register, digit) in [(4, 23), (3, 22), (2, 21)] {
+        a.or(24, digit)
+            .ldi(16, register)
+            .mov(17, digit)
+            .rcall("show");
+    }
+    a.ldi(16, 1).mov(17, 20).rcall("send");
+    // Timer 1, normal mode, clk/1024 from nothing: 1562 counts are 100 ms.
+    a.clr(16).sts(mem::TCCR1B, 16);
+    a.sts(mem::TCNT1H, 16).sts(mem::TCNT1L, 16);
+    a.ldi(16, 0x05).sts(mem::TCCR1B, 16);
+    a.label("wait").lds(24, mem::TCNT1L).lds(25, mem::TCNT1H);
+    a.cpi(24, (1562 & 0xFF) as u8).ldi(16, (1562 >> 8) as u8);
+    a.cpc(25, 16).brlo("wait");
+    // Add one, carrying between the digits.
+    for (digit, carry) in [(20, "c1"), (21, "c2"), (22, "c3"), (23, "c4")] {
+        a.inc(digit).cpi(digit, 10).breq(carry).rjmp("loop");
+        a.label(carry).clr(digit);
+    }
+    a.rjmp("loop");
+
+    // As send, but blank while nothing but zeros has been seen.
+    a.label("show").tst(24).brne("send");
+    a.ldi(17, 15).rjmp("send");
+
+    // Send register r16 the value r17, then LOAD takes them.
+    a.label("send").cbi(io::PORTB, LOAD);
+    a.mov(18, 16).rcall("byte");
+    a.mov(18, 17).rcall("byte");
+    a.sbi(io::PORTB, LOAD).ret();
+    a.label("byte").ldi(19, 8);
+    a.label("bit")
+        .cbi(io::PORTB, DIN)
+        .sbrc(18, 7)
+        .sbi(io::PORTB, DIN);
+    a.sbi(io::PORTB, CLK).cbi(io::PORTB, CLK);
+    a.lsl(18).dec(19).brne("bit").ret();
     a
 }
 

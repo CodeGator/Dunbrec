@@ -464,6 +464,9 @@ fn breakdown_voltage(bv: f64, ibv: f64, is: f64, nbvt: f64) -> f64 {
 }
 
 impl Device for Diode {
+    fn stores_energy(&self) -> bool {
+        self.p.has_charge()
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -806,6 +809,9 @@ impl Bjt {
 }
 
 impl Device for Bjt {
+    fn stores_energy(&self) -> bool {
+        self.p.has_charge()
+    }
     fn designator(&self) -> &str {
         &self.name
     }
@@ -1120,6 +1126,9 @@ impl Mosfet {
 }
 
 impl Device for Mosfet {
+    fn stores_energy(&self) -> bool {
+        self.p.has_charge()
+    }
     fn designator(&self) -> &str {
         &self.name
     }

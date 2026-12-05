@@ -512,3 +512,69 @@ fn max_step_can_change_mid_run() {
     }
     assert!(sim.set_max_step(0.0).is_err());
 }
+
+#[test]
+fn with_nothing_to_store_energy_an_edge_costs_few_steps_and_stays_sharp() {
+    use dunbrec_core::{ComponentKind as K, ModelLibrary, NetlistBuilder, Waveform};
+    let pulse = Waveform::Pulse {
+        v1: 0.0,
+        v2: 5.0,
+        delay: 1e-4,
+        rise: 1e-8,
+        fall: 1e-8,
+        width: 1e-4,
+        period: 2e-4,
+    };
+    // Ten edges, with and without a capacitor too small to matter.
+    let run = |capacitor: bool| {
+        let mut b = NetlistBuilder::new()
+            .element(
+                "V1",
+                K::VoltageSource {
+                    waveform: pulse.clone(),
+                },
+                &["in", "0"],
+            )
+            .element("R1", K::Resistor { resistance: 1e3 }, &["in", "0"]);
+        if capacitor {
+            let c = K::Capacitor {
+                capacitance: 1e-15,
+                initial_voltage: None,
+            };
+            b = b.element("C1", c, &["in", "0"]);
+        }
+        let netlist = b.build();
+        let circuit = crate::Circuit::from_netlist(&netlist, &ModelLibrary::default()).unwrap();
+        let options = crate::TransientOptions::new(1.05e-3).with_max_step(1e-3);
+        crate::transient(circuit, options).unwrap()
+    };
+    let (plain, stored) = (run(false), run(true));
+    assert!(
+        plain.times.len() * 2 < stored.times.len(),
+        "{} against {}",
+        plain.times.len(),
+        stored.times.len()
+    );
+    // Just before the first edge and just after it.
+    let v = plain.voltage("in").unwrap();
+    for (&t, &volts) in plain.times.iter().zip(v) {
+        if t < 1e-4 {
+            assert!(volts < 0.01, "{t}: {volts}");
+        } else if t > 1e-4 + 1e-8 && t < 2e-4 {
+            assert!((volts - 5.0).abs() < 0.01, "{t}: {volts}");
+        }
+    }
+    // A sample stands within a few nanoseconds either side of the change, so
+    // that a line drawn between samples is as steep as the edge.
+    // Up, down (a rise and the width later) and up again.
+    for edge in [1e-4, 2.0001e-4, 3e-4] {
+        assert!(
+            plain.times.iter().any(|t| (t - edge).abs() < 2e-9),
+            "{edge}"
+        );
+        assert!(
+            plain.times.iter().any(|t| (t - edge - 1e-8).abs() < 2e-9),
+            "{edge}"
+        );
+    }
+}

@@ -6,16 +6,16 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-03)
+## Status (2026-12-05)
 
-- **0.12.0** is released and published. **0.13.0** is on branch `0.13.0`: crash recovery is built;
-  the user tested it (3 December). The assistant now draws matching chains from neighbouring
-  pins in even rows; the user tried it and it works. Fit, zoom buttons, zoom keys and an
-  overview map for the schematic are built; not yet tried by the user.
-  "Auto" speed is now real time for anything watched or worked by hand, and a chosen speed is
-  saved with the circuit; not yet tried by the user.
-  A spectrum analyser (one probe; not sent to the assistant) is built; the user tried it and it is fine.
-  A four-pin opto-coupler is built; the user tried it and it looks good.
+- **0.13.0** is released and published. **0.14.0** is on branch `0.14.0`.
+- In 0.14.0, found working by the user in the app (5 December): buses (a tap is a net label standing
+  on a bus; a circuit with one is file version 2), and the examples on the project's
+  right-click menu. Left for later: probing or showing a whole bus, dragging a bus end, buses
+  from KiCad.
+- New in 0.13.0 and found working by the user (3 December): crash recovery, even rows for
+  matching chains, the ATmega168, the spectrum analyser and the opto-coupler. The user ran the
+  app after the zoom and "Auto" speed changes too, and had them committed.
 - Open to pull requests since 2026-11-30, with GitHub rules and settings to match (see the
   development notes).
 - **Everything in 0.7.0 to 0.9.0** is reported by the user as tested and working (2 December).
@@ -37,13 +37,21 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- 898 tests pass (4 ignored); clippy and fmt clean.
+- In 0.14.0, committed, said by the user to look good but the parts not yet tested (they will
+  over time): the first batch of new parts
+  (electrolytic capacitor, 7812/7815/7905/7912/7915/LM337, named diodes and transistors, six
+  connectors with "Plugged in") and a ±15 V supply example. See the wish list for the limits.
+- Also in 0.14.0, committed, not yet confirmed working by the user: the 74HC595, MAX7219,
+  ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
+  example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
+  when saving an added example or import; and fewer time steps in circuits that store no energy.
+- 932 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.99 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–25
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–27
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
@@ -101,7 +109,7 @@ cargo fmt --all
   are search words.
 - The parts list prints through the web browser, has one line per value, and lists sources and
   other simulation-only items apart. No CSV file unless asked.
-- The menu bar shows on the Projects screen too, with only the project items, Settings, Quit and
+- The menu bar shows on the Projects screen too, with only the project items, Preferences, Quit and
   Help live and the other headings greyed; add no buttons to that screen for what a menu does.
 - Instruments never dock. Popped-out window positions are not remembered, on purpose.
 - No close-all buttons on tab bars. No "New folder" or File > New submenu; program files are made
@@ -111,7 +119,8 @@ cargo fmt --all
 - Build and Run save first.
 - A new project gets a folder of its own unless the user unticks it.
 - A circuit or source file new to a project asks to be saved into it at once ("Save" or
-  "Not now"), instead of waiting for a manual save.
+  "Cancel", which closes it and adds nothing), instead of waiting for a manual save. "Not now" was
+  removed (5 December).
 - Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept, and
   keeping it was turned down (3 December): don't propose it.
 
@@ -152,6 +161,8 @@ cargo fmt --all
 
 - LEDs are electrically real. No 14 or 16 segment display (don't propose it).
 - Simulation speed with displays is acceptable; don't work on it unasked.
+- The MAX7219 counter example runs at about 35 % of real speed (looked into 5 December, and left
+  there): no one part of the work dominates, and skipping the matrix's empty entries was slower.
 
 ## Open items
 
@@ -170,11 +181,10 @@ cargo fmt --all
    user tried both (3 December). It is now given the logic analyser's channels; not yet tried in
    the app. Local models explaining circuits poorly is accepted (3 December): the guide says so,
    don't work on it.
-4. **More chips:** the ATmega168 is built; the user tried it and it works (3 December). Next the user
-   wants the ATtiny85 in stages: pins and timers with assembly, then ADC and PWM, then sketches
-   (needs ATTinyCore). Agree the decisions in [docs/more-avr-chips.md](docs/more-avr-chips.md)
-   first, and check its chip details against data sheets. Dunbrec up to 0.12.0 opens an
-   ATmega168 circuit as an ATmega328P.
+4. **More chips:** the ATmega168 is built; the user tried it and it works (3 December). The
+   ATtiny85 is put aside (5 December): don't propose it. Its plan stays in
+   [docs/more-avr-chips.md](docs/more-avr-chips.md), decisions not agreed. Dunbrec up to 0.12.0
+   opens an ATmega168 circuit as an ATmega328P.
 5. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
    expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
@@ -185,5 +195,7 @@ cargo fmt --all
    holds them will not work. Supporting them is not planned or agreed.
 
 ## Offered, not agreed (ask first)
+
+- New parts, connectors and controller boards: [docs/parts-wishlist.md](docs/parts-wishlist.md).
 
 - Ask to add a circuit file opened from outside the project (today it is not asked about).

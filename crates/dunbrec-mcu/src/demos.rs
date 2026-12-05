@@ -26,7 +26,12 @@ macro_rules! demo {
     };
 }
 
-pub const DEMOS: &[Demo] = &[demo!("blink"), demo!("fade"), demo!("pot-pwm-serial")];
+pub const DEMOS: &[Demo] = &[
+    demo!("blink"),
+    demo!("fade"),
+    demo!("pot-pwm-serial"),
+    demo!("max7219-counter"),
+];
 
 /// The demo called `name`.
 pub fn demo(name: &str) -> Option<&'static Demo> {
@@ -173,6 +178,58 @@ mod tests {
         assert!(seen.serial.contains("A3 = 0512"), "{:?}", seen.serial);
     }
 
+    /// The 16-bit words a program sends a MAX7219 on D11, D13 and D10 in
+    /// `seconds`.
+    fn words_sent(image: &[u8], seconds: f64) -> Vec<u16> {
+        let mut chip = Avr::new(image).expect("fits the chip");
+        let end = (seconds * SECOND as f64) as u64;
+        let (mut words, mut shift) = (Vec::new(), 0_u16);
+        let high = |chip: &Avr, pin: usize| chip.pin_drives()[pin] == crate::PinDrive::High;
+        let (mut clock, mut load) = (false, false);
+        while chip.cycle() < end {
+            match chip.run(end) {
+                Stop::Pins => {
+                    let (now_clock, now_load) = (high(&chip, 13), high(&chip, 10));
+                    if now_clock && !clock {
+                        shift = shift << 1 | u16::from(high(&chip, 11));
+                    }
+                    if now_load && !load {
+                        words.push(shift);
+                    }
+                    (clock, load) = (now_clock, now_load);
+                }
+                Stop::Reached => break,
+                other => panic!("unexpected stop {other:?}"),
+            }
+        }
+        words
+    }
+
+    /// What the counter sends: it sets the chip up and wakes it, then writes
+    /// 0 with the digits left of it blank, and after a step 1.
+    fn counts(words: &[u16]) {
+        // The first rise of LOAD is the pin going high before anything.
+        let sent: Vec<u16> = words.iter().copied().skip_while(|&w| w == 0).collect();
+        assert_eq!(
+            sent[..13],
+            [
+                0x0f00, 0x0b03, 0x0a0f, 0x090f, 0x0c01, 0x040f, 0x030f, 0x020f, 0x0100, 0x040f,
+                0x030f, 0x020f, 0x0101
+            ],
+            "{sent:x?}"
+        );
+    }
+
+    #[test]
+    fn assembly_counter_drives_the_max7219() {
+        let source = demo("max7219-counter").unwrap().assembly;
+        counts(&words_sent(&assembled(source), 0.15));
+        counts(&words_sent(
+            &crate::programs::builtin("max7219-counter").unwrap(),
+            0.15,
+        ));
+    }
+
     /// Runs the real tool, and does nothing on a machine without it.
     #[test]
     fn the_sketches_build_and_behave() {
@@ -202,5 +259,7 @@ mod tests {
 
         let seen = run(&built("pot-pwm-serial"), D6, 0.35);
         assert!(seen.serial.contains("Reading = 512"), "{:?}", seen.serial);
+
+        counts(&words_sent(&built("max7219-counter"), 0.15));
     }
 }

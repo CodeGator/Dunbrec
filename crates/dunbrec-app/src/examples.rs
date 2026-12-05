@@ -1,8 +1,8 @@
-//! Example schematics, opened from the File menu.
+//! Example schematics, added from the File menu.
 
 use dunbrec_core::{
-    ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColour, Point, Polarity, RelayForm,
-    Rotation, Schematic, Waveform,
+    ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColour, Point, Polarity,
+    RegulatorPart, RelayForm, Rotation, Schematic, Waveform,
 };
 
 use crate::library::{
@@ -208,6 +208,18 @@ pub(crate) fn examples() -> &'static [Example] {
             category: Category::Basics,
             about: "A switch on one supply works an LED on another",
             build: opto_coupler,
+        },
+        Example {
+            name: "Split ±15 V power supply",
+            category: Category::Power,
+            about: "A centre-tapped transformer, a bridge, a 7815 and a 7915",
+            build: split_supply,
+        },
+        Example {
+            name: "Arduino counter on a 4-digit display",
+            category: Category::Microcontrollers,
+            about: "A MAX7219 drives the digits from three wires: run it to watch it count",
+            build: arduino_counter,
         },
     ]
 }
@@ -777,6 +789,42 @@ pub(crate) fn arduino_fade() -> Schematic {
     s
 }
 
+/// An ATmega328P counting on a 4-digit display through a MAX7219: D11 to
+/// DIN, D13 to CLK and D10 to LOAD. DIG0 is the rightmost digit.
+pub(crate) fn arduino_counter() -> Schematic {
+    let mut s = Schematic::new();
+    // D10 (-18,-19), D11 (-18,-17), D13 (-18,-13).
+    place(&mut s, mcu("max7219-counter"), -24, -10, Rotation::R0);
+    // DIN (-6,-17), CLK (-6,-15), LOAD (-6,-13); A to DP at x = 6 from
+    // y = -17 down, DIG0 to DIG3 from y = 1.
+    let driver = K::Max7219 {
+        segment_current: dunbrec_core::MAX7219_DEFAULT_CURRENT,
+    };
+    place(&mut s, driver, 0, 0, Rotation::R0);
+    wire(&mut s, &[(-18, -17), (-6, -17)]);
+    wire(&mut s, &[(-18, -13), (-12, -13), (-12, -15), (-6, -15)]);
+    wire(&mut s, &[(-18, -19), (-9, -19), (-9, -13), (-6, -13)]);
+    // a to dp at x = 10, level with A to DP; D1 to D4 along y = 0.
+    let display = K::FourDigit {
+        colour: LedColour::Red,
+        common: dunbrec_core::CommonPin::Cathode,
+    };
+    place(&mut s, display, 27, -10, Rotation::R0);
+    for k in 0..8 {
+        wire(&mut s, &[(6, -17 + 2 * k), (10, -17 + 2 * k)]);
+    }
+    for (k, x) in [37, 30, 23, 16].into_iter().enumerate() {
+        let y = 1 + 2 * k as i32;
+        wire(&mut s, &[(6, y), (x, y), (x, 0)]);
+    }
+    s.add_label("DIN", Point::new(-14, -17));
+    s.add_label("CLK", Point::new(-8, -15));
+    s.add_label("LOAD", Point::new(-14, -19));
+    // Nothing here has a ground pin, and a circuit needs the reference.
+    place(&mut s, K::Ground, -24, 6, Rotation::R0);
+    s
+}
+
 /// A potentiometer into A0; the firmware mirrors it as PWM on D6
 /// (filtered to VOUT) and prints the reading on the serial monitor.
 /// Drag the wiper while it runs.
@@ -1065,6 +1113,96 @@ pub(crate) fn regulated_supply() -> Schematic {
     }
     s.add_label("VDC", Point::new(19, -8));
     s.add_label("VOUT", Point::new(45, -8));
+    s
+}
+
+/// +15 V and -15 V from one transformer: its centre tap is ground, a bridge
+/// gives about 20 V each side of it, smoothed by 1000 µF, and a 7815 and a
+/// 7915 steady them, each into 150 Ω (100 mA). 10 kΩ empties each smoothing
+/// capacitor once the power is off. Scope VDC, VNDC, VOUT and VNEG.
+pub(crate) fn split_supply() -> Schematic {
+    let mut s = Schematic::new();
+    place(&mut s, sine(325.0, 50.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    let mut transformer = K::transformer(true);
+    if let K::Transformer {
+        ratio,
+        primary_resistance,
+        secondary_resistance,
+        ..
+    } = &mut transformer
+    {
+        // 15 V each side of the tap.
+        (*ratio, *primary_resistance, *secondary_resistance) = (7.5, 40.0, 0.5);
+    }
+    // P1 (-8,-2) P2 (-8,2) S1 (-2,-2) CT (-2,0) S2 (-2,2).
+    place(&mut s, transformer, -5, 0, Rotation::R0);
+    place(&mut s, K::Ground, -13, 2, Rotation::R0);
+    wire(&mut s, &[(-18, -2), (-8, -2)]);
+    wire(&mut s, &[(-18, 2), (-8, 2)]);
+    for x in [4, 10] {
+        for y in [-5, 5] {
+            let diode = K::Diode {
+                model: GENERIC_DIODE.into(),
+            };
+            place(&mut s, diode, x, y, Rotation::R270); // K (x,y-2) A (x,y+2)
+        }
+        wire(&mut s, &[(x, -3), (x, 3)]);
+        wire(&mut s, &[(x, -7), (x, -8)]);
+        wire(&mut s, &[(x, 7), (x, 8)]);
+    }
+    wire(&mut s, &[(-2, -2), (4, -2)]);
+    wire(&mut s, &[(-2, 2), (10, 2)]);
+    // The rails: positive above, ground from the tap, negative below.
+    wire(&mut s, &[(4, -8), (33, -8)]);
+    wire(&mut s, &[(4, 8), (33, 8)]);
+    wire(&mut s, &[(-2, 0), (54, 0)]);
+    place(&mut s, K::Ground, 13, 1, Rotation::R0);
+    wire(&mut s, &[(13, 0), (13, 1)]);
+    // IN (33,-8), GND (38,-4), OUT (43,-8).
+    let positive = K::Regulator {
+        part: RegulatorPart::Lm7815,
+    };
+    place(&mut s, positive, 38, -8, Rotation::R0);
+    wire(&mut s, &[(38, -4), (38, 0)]);
+    wire(&mut s, &[(43, -8), (54, -8)]);
+    // GND (38,12), IN (33,8), OUT (43,8).
+    let negative = K::Regulator {
+        part: RegulatorPart::Lm7915,
+    };
+    place(&mut s, negative, 38, 8, Rotation::R0);
+    place(&mut s, K::Ground, 38, 13, Rotation::R0);
+    wire(&mut s, &[(38, 12), (38, 13)]);
+    wire(&mut s, &[(43, 8), (54, 8)]);
+    // Each side the same, upside down: an electrolytic's + is towards the
+    // top of both.
+    let electrolytic = |capacitance, rating| K::Electrolytic {
+        capacitance,
+        rating,
+        initial_voltage: None,
+    };
+    for (x, kind) in [
+        (16, electrolytic(1000e-6, 35.0)),
+        (22, r(10e3)),
+        (28, c(330e-9)),
+        (48, electrolytic(100e-6, 25.0)),
+        (54, r(150.0)),
+    ] {
+        for (y, rail) in [(-4, -8), (4, 8)] {
+            place(&mut s, kind.clone(), x, y, Rotation::R90);
+            let (near, far) = if y < 0 {
+                (y - 2, y + 2)
+            } else {
+                (y + 2, y - 2)
+            };
+            wire(&mut s, &[(x, rail), (x, near)]);
+            wire(&mut s, &[(x, far), (x, 0)]);
+        }
+    }
+    s.add_label("VIN", Point::new(-14, -2));
+    s.add_label("VDC", Point::new(19, -8));
+    s.add_label("VNDC", Point::new(19, 8));
+    s.add_label("VOUT", Point::new(51, -8));
+    s.add_label("VNEG", Point::new(51, 8));
     s
 }
 
@@ -1411,7 +1549,8 @@ mod tests {
                 "RC low-pass filter"
                 | "Half-wave rectifier"
                 | "Transformer power supply"
-                | "Centre-tapped power supply" => {
+                | "Centre-tapped power supply"
+                | "Split ±15 V power supply" => {
                     assert!(vout.abs() < 1e-6, "{vout}")
                 }
                 "Regulated power supply" => assert!(vout.abs() < 0.05, "{vout}"),
@@ -1546,6 +1685,22 @@ mod tests {
             (out.0 - 5.0).abs() < 0.05 && (out.1 - 5.0).abs() < 0.05,
             "{out:?}"
         );
+    }
+
+    #[test]
+    fn the_split_supply_holds_both_15_volt_rails() {
+        let nets = ["VDC", "VNDC", "VOUT", "VNEG"];
+        let [high, low, plus, minus] = swings(&split_supply(), 0.2, 0.14, nets);
+        println!("{high:?} {low:?} {plus:?} {minus:?}");
+        // Enough over the outputs even in the dips of the ripple.
+        assert!(high.0 > 17.5 && high.1 < 25.0, "{high:?}");
+        assert!(low.1 < -17.5 && low.0 > -25.0, "{low:?}");
+        for (rail, wanted) in [(plus, 15.0), (minus, -15.0)] {
+            assert!(
+                (rail.0 - wanted).abs() < 0.1 && (rail.1 - wanted).abs() < 0.1,
+                "{rail:?}"
+            );
+        }
     }
 
     /// Times at which `v` crosses `level` upwards.
@@ -1745,6 +1900,50 @@ mod tests {
         assert!(led_current(false).abs() < 1e-6, "{}", led_current(false));
         let on = led_current(true);
         assert!((8e-3..11e-3).contains(&on), "{on}");
+    }
+
+    #[test]
+    fn the_counter_example_shows_its_count() {
+        use dunbrec_sim::{TransientOptions, transient};
+        let s = arduino_counter();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        // Into the second count: it shows 1, with the leading digits blank.
+        let started = std::time::Instant::now();
+        let res = transient(circuit, TransientOptions::new(0.15).with_max_step(1e-3)).unwrap();
+        println!(
+            "0.15 s in {:?}, {} steps",
+            started.elapsed(),
+            res.times.len()
+        );
+        let driver = netlist
+            .elements
+            .iter()
+            .find(|e| matches!(e.kind, K::Max7219 { .. }))
+            .unwrap();
+        let volts = |pin: &str| {
+            let at = driver.kind.pins().iter().position(|p| p.name == pin);
+            let node = driver.nodes[at.unwrap()];
+            res.voltage(&netlist.nodes[node.0].name).unwrap()
+        };
+        let segments = ["A", "B", "C", "D", "E", "F", "G"];
+        let shown = |digit: &str| -> String {
+            let low = volts(digit);
+            // The last time its turn is well under way.
+            let i = (1..res.times.len())
+                .rev()
+                .find(|&i| low[i] < 1.0 && res.times[i] - res.times[i - 1] > 1e-6)
+                .expect("its turn comes");
+            segments
+                .iter()
+                .filter(|s| volts(s)[i] > 1.5)
+                .copied()
+                .collect()
+        };
+        assert_eq!(shown("DIG0"), "BC");
+        for digit in ["DIG1", "DIG2", "DIG3"] {
+            assert_eq!(shown(digit), "", "{digit}");
+        }
     }
 
     #[test]

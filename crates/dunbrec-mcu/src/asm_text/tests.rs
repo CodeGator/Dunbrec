@@ -63,7 +63,7 @@ fn every_instruction_word_survives_a_round_trip_through_the_disassembler() {
                 (None, _) => line.operands.clone(),
             };
             let text = format!("{} {operands}", line.mnemonic);
-            let mut expected: Vec<u16> = line.words.clone();
+            let mut expected: Vec<u16> = line.words;
             if op.form == crate::isa::Form::Abs22 {
                 // The chip has 16K words, so the upper address bits of JMP
                 // and CALL do not exist: the disassembler drops them, and

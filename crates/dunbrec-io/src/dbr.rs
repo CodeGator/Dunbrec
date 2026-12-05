@@ -9,6 +9,9 @@
 //! )
 //! ```
 //!
+//! Version 2 added buses, electrolytic capacitors, connectors and more
+//! regulators; a circuit without any of them is still written as 1.
+//!
 //! Older versions are upgraded on load by [`migrate`]; files from a newer
 //! Dunbrec are rejected rather than silently misread.
 
@@ -21,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const FORMAT_TAG: &str = "dunbrec";
-pub const CURRENT_VERSION: u32 = 1;
+pub const CURRENT_VERSION: u32 = 2;
 
 #[derive(Debug, Error)]
 pub enum DbrError {
@@ -62,6 +65,25 @@ struct DbrIn {
     schematic: Schematic,
 }
 
+/// Whether an older Dunbrec would misread the circuit. It would drop a bus
+/// and join its taps' names right across the circuit, and could not read the
+/// newer parts at all: better that it says the file is newer.
+fn needs_version_2(schematic: &Schematic) -> bool {
+    !schematic.buses.is_empty()
+        || schematic.components.iter().any(|c| {
+            matches!(
+                c.kind,
+                ComponentKind::Regulator { .. }
+                    | ComponentKind::Electrolytic { .. }
+                    | ComponentKind::Connector { .. }
+                    | ComponentKind::Hc595
+                    | ComponentKind::Max7219 { .. }
+                    | ComponentKind::Uln2003
+                    | ComponentKind::Hc4051 { .. }
+            )
+        })
+}
+
 /// The text of a circuit file holding `schematic`.
 ///
 /// # Errors
@@ -70,7 +92,11 @@ struct DbrIn {
 pub fn to_string(schematic: &Schematic) -> Result<String, DbrError> {
     let doc = DbrOut {
         format: FORMAT_TAG,
-        version: CURRENT_VERSION,
+        version: if needs_version_2(schematic) {
+            CURRENT_VERSION
+        } else {
+            1
+        },
         schematic,
     };
     let config = ron::ser::PrettyConfig::new().struct_names(false);
@@ -168,12 +194,12 @@ pub fn load(path: impl AsRef<Path>) -> Result<Schematic, DbrError> {
     from_str(&read_text(path, MOST_CIRCUIT)?)
 }
 
-/// Upgrade a document from `version` to [`CURRENT_VERSION`]. Version 1 is the
-/// first format, so there is nothing to do yet; future format changes add a
+/// Upgrade a document from `version` to [`CURRENT_VERSION`]. A version 1
+/// document is a version 2 one with no bus, so there is nothing to do yet; future format changes add a
 /// step here.
 fn migrate(text: &str, version: u32) -> Result<Cow<'_, str>, DbrError> {
     match version {
-        CURRENT_VERSION => Ok(Cow::Borrowed(text)),
+        1 | CURRENT_VERSION => Ok(Cow::Borrowed(text)),
         other => Err(DbrError::UnknownVersion(other)),
     }
 }
@@ -476,6 +502,30 @@ mod tests {
             from_str(&text),
             Err(DbrError::UnsupportedVersion { found: 99, .. })
         ));
+    }
+
+    #[test]
+    fn only_a_circuit_with_a_bus_needs_the_newer_version() {
+        let mut s = sample();
+        assert!(to_string(&s).unwrap().contains("version: 1"));
+        s.add_bus(Point::new(0, 0), Point::new(0, 8));
+        let text = to_string(&s).unwrap();
+        assert!(text.contains("version: 2"));
+        assert_eq!(from_str(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn a_circuit_with_a_newer_part_needs_the_newer_version() {
+        let mut s = sample();
+        let kind = ComponentKind::Electrolytic {
+            capacitance: 1e-4,
+            rating: 25.0,
+            initial_voltage: None,
+        };
+        s.add_component(kind, Point::new(40, 40));
+        let text = to_string(&s).unwrap();
+        assert!(text.contains("version: 2"));
+        assert_eq!(from_str(&text).unwrap(), s);
     }
 
     #[test]

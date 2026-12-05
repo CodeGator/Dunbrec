@@ -14,8 +14,8 @@
 //! The junction is not listed: it is among the tools above the parts.
 
 use dunbrec_core::{
-    ComponentKind, DEFAULT_LOGIC_DELAY, DeviceModel, EARPHONE_CAPACITANCE, GateOp, ModelKind,
-    Polarity, RelayForm, Schematic, SwitchForm, Waveform,
+    ComponentKind, ConnectorForm, DEFAULT_LOGIC_DELAY, DeviceModel, EARPHONE_CAPACITANCE, GateOp,
+    ModelKind, Plug, Polarity, RegulatorPart, RelayForm, Schematic, SwitchForm, Waveform,
 };
 
 pub(crate) struct PaletteEntry {
@@ -108,6 +108,15 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             group: "Passive",
             make: || ComponentKind::Capacitor {
                 capacitance: 1e-6,
+                initial_voltage: None,
+            },
+        },
+        PaletteEntry {
+            name: "Electrolytic capacitor",
+            group: "Passive",
+            make: || ComponentKind::Electrolytic {
+                capacitance: 100e-6,
+                rating: 25.0,
                 initial_voltage: None,
             },
         },
@@ -213,6 +222,13 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "74HC4051 multiplexer",
+            group: "Switches and relays",
+            make: || ComponentKind::Hc4051 {
+                r_on: dunbrec_core::HC4051_DEFAULT_R_ON,
+            },
+        },
+        PaletteEntry {
             name: "Diode",
             group: "Diodes",
             make: || ComponentKind::Diode {
@@ -252,6 +268,27 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             group: "Diodes",
             make: || ComponentKind::Diode {
                 model: "1N750".into(),
+            },
+        },
+        PaletteEntry {
+            name: "1N4001 rectifier",
+            group: "Diodes",
+            make: || ComponentKind::Diode {
+                model: "1N4001".into(),
+            },
+        },
+        PaletteEntry {
+            name: "1N4007 rectifier",
+            group: "Diodes",
+            make: || ComponentKind::Diode {
+                model: "1N4007".into(),
+            },
+        },
+        PaletteEntry {
+            name: "1N5819 Schottky diode",
+            group: "Diodes",
+            make: || ComponentKind::Diode {
+                model: "1N5819".into(),
             },
         },
         PaletteEntry {
@@ -303,6 +340,43 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "BC547B NPN",
+            group: "Transistors",
+            make: || ComponentKind::Bjt {
+                polarity: Polarity::N,
+                model: "BC547B".into(),
+            },
+        },
+        PaletteEntry {
+            name: "BC557B PNP",
+            group: "Transistors",
+            make: || ComponentKind::Bjt {
+                polarity: Polarity::P,
+                model: "BC557B".into(),
+            },
+        },
+        PaletteEntry {
+            name: "2N7000 N-MOSFET",
+            group: "Transistors",
+            make: || ComponentKind::Mosfet {
+                polarity: Polarity::N,
+                model: "2N7000".into(),
+            },
+        },
+        PaletteEntry {
+            name: "IRF540N power MOSFET",
+            group: "Transistors",
+            make: || ComponentKind::Mosfet {
+                polarity: Polarity::N,
+                model: "IRF540N".into(),
+            },
+        },
+        PaletteEntry {
+            name: "ULN2003 Darlington array",
+            group: "Transistors",
+            make: || ComponentKind::Uln2003,
+        },
+        PaletteEntry {
             name: "Opto-coupler",
             group: "Transistors",
             make: || ComponentKind::OptoCoupler { ratio: 1.0 },
@@ -351,6 +425,13 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::FourDigit {
                 colour: dunbrec_core::LedColour::Red,
                 common: dunbrec_core::CommonPin::Anode,
+            },
+        },
+        PaletteEntry {
+            name: "MAX7219 display driver",
+            group: "LEDs and displays",
+            make: || ComponentKind::Max7219 {
+                segment_current: dunbrec_core::MAX7219_DEFAULT_CURRENT,
             },
         },
         PaletteEntry {
@@ -420,6 +501,48 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "LM317 adjustable regulator",
             group: "Voltage regulators",
             make: || ComponentKind::Lm317,
+        },
+        PaletteEntry {
+            name: "7812 regulator (12 V)",
+            group: "Voltage regulators",
+            make: || ComponentKind::Regulator {
+                part: RegulatorPart::Lm7812,
+            },
+        },
+        PaletteEntry {
+            name: "7815 regulator (15 V)",
+            group: "Voltage regulators",
+            make: || ComponentKind::Regulator {
+                part: RegulatorPart::Lm7815,
+            },
+        },
+        PaletteEntry {
+            name: "7905 regulator (-5 V)",
+            group: "Voltage regulators",
+            make: || ComponentKind::Regulator {
+                part: RegulatorPart::Lm7905,
+            },
+        },
+        PaletteEntry {
+            name: "7912 regulator (-12 V)",
+            group: "Voltage regulators",
+            make: || ComponentKind::Regulator {
+                part: RegulatorPart::Lm7912,
+            },
+        },
+        PaletteEntry {
+            name: "7915 regulator (-15 V)",
+            group: "Voltage regulators",
+            make: || ComponentKind::Regulator {
+                part: RegulatorPart::Lm7915,
+            },
+        },
+        PaletteEntry {
+            name: "LM337 negative adjustable regulator",
+            group: "Voltage regulators",
+            make: || ComponentKind::Regulator {
+                part: RegulatorPart::Lm337,
+            },
         },
         PaletteEntry {
             name: "NE555 timer",
@@ -509,6 +632,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "74HC595 shift register",
+            group: "Digital",
+            make: || ComponentKind::Hc595,
+        },
+        PaletteEntry {
             name: "Logic switch",
             group: "Digital",
             make: || ComponentKind::LogicSwitch { high: false },
@@ -535,6 +663,54 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
                 firmware: String::new(),
                 clock: dunbrec_core::DEFAULT_MCU_CLOCK,
                 chip: dunbrec_core::Chip::Atmega168,
+            },
+        },
+        PaletteEntry {
+            name: "Battery",
+            group: "Connectors",
+            make: || ComponentKind::Connector {
+                form: ConnectorForm::Battery,
+                plug: crate::connectors::NINE_VOLT,
+            },
+        },
+        PaletteEntry {
+            name: "DC barrel jack",
+            group: "Connectors",
+            make: || ComponentKind::Connector {
+                form: ConnectorForm::BarrelJack,
+                plug: crate::connectors::ADAPTER_9V,
+            },
+        },
+        PaletteEntry {
+            name: "USB power socket",
+            group: "Connectors",
+            make: || ComponentKind::Connector {
+                form: ConnectorForm::UsbPower,
+                plug: crate::connectors::CHARGER,
+            },
+        },
+        PaletteEntry {
+            name: "Screw terminal, 2-way",
+            group: "Connectors",
+            make: || ComponentKind::Connector {
+                form: ConnectorForm::Terminal2,
+                plug: Plug::Nothing,
+            },
+        },
+        PaletteEntry {
+            name: "Screw terminal, 3-way",
+            group: "Connectors",
+            make: || ComponentKind::Connector {
+                form: ConnectorForm::Terminal3,
+                plug: Plug::Nothing,
+            },
+        },
+        PaletteEntry {
+            name: "Pin header",
+            group: "Connectors",
+            make: || ComponentKind::Connector {
+                form: ConnectorForm::Header { pins: 8 },
+                plug: Plug::Nothing,
             },
         },
         PaletteEntry {
@@ -605,7 +781,13 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Earphone { .. } => "radio audio headphone",
         K::OpAmp { .. } => "opamp chip ic",
         K::Lm386 | K::Cd4066 { .. } => "chip ic",
-        K::Lm7805 | K::Lm317 => "power supply chip ic",
+        K::Hc4051 { .. } => "4051 multiplexer demultiplexer mux analog switch chip ic",
+        K::Uln2003 => "darlington driver motor stepper coil chip ic",
+        K::Max7219 { .. } => "led display driver digit matrix multiplex spi chip ic",
+        K::Hc595 => "595 shift register output expander shiftout chip ic",
+        K::Lm7805 | K::Lm317 | K::Regulator { .. } => "power supply chip ic",
+        K::Electrolytic { .. } => "polarised polarized",
+        K::Connector { form, .. } => crate::connectors::search_words(*form),
         K::Timer555 => "ne555 oscillator chip ic",
         K::Tlc555 => "lmc555 icm7555 7555 oscillator chip ic",
         K::Lm393 => "lm2903 chip ic",
@@ -775,6 +957,7 @@ mod tests {
                 "Timers and clocks",
                 "Digital",
                 "Microcontrollers",
+                "Connectors",
                 "Controlled sources"
             ]
         );
@@ -870,7 +1053,8 @@ mod tests {
                 "7-segment, common cathode",
                 "7-segment, common anode",
                 "4-digit, common cathode",
-                "4-digit, common anode"
+                "4-digit, common anode",
+                "MAX7219 display driver"
             ]
         );
     }
@@ -895,7 +1079,8 @@ mod tests {
                 "Push button (normally closed)",
                 "SPDT relay",
                 "DPDT relay",
-                "CD4066 analog switch"
+                "CD4066 analog switch",
+                "74HC4051 multiplexer"
             ]
         );
         // Searching by part type finds them.

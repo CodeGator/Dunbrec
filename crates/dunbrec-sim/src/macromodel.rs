@@ -414,6 +414,22 @@ pub(crate) fn cd4066() -> MacroModel {
     }
 }
 
+/// What a 74HC4051 does besides switching: its inputs read against half its
+/// supply, and VEE, which only sets what signals the real chip passes.
+pub(crate) fn hc4051() -> MacroModel {
+    let mut e = Elements(Vec::new());
+    e.r("RH", "VCC", "mid", CD4066_DIVIDER);
+    e.r("RL", "mid", "GND", CD4066_DIVIDER);
+    e.r("REE", "VEE", "GND", 10e6);
+    MacroModel {
+        ports: HC4051_PORTS,
+        elements: e.0,
+        models: ModelLibrary::new(),
+        lamps: 0,
+        through: None,
+    }
+}
+
 /// A display of several LEDs: one for each of the part's segments, between
 /// its two pins.
 pub(crate) fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
@@ -491,6 +507,10 @@ const LED_BAR_PORTS: &[&str] = &[
 /// Pin names of the CD4066B, in package order.
 pub(crate) const CD4066_PORTS: &[&str] = &[
     "A1", "A2", "B2", "B1", "CB", "CC", "VSS", "C1", "C2", "D2", "D1", "CD", "CA", "VDD",
+];
+const HC4051_PORTS: &[&str] = &[
+    "Z", "S0", "S1", "S2", "/E", "VCC", "GND", "VEE", "Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6",
+    "Y7",
 ];
 
 /// One placed chip, simulated as the devices of its macromodel.
@@ -582,6 +602,9 @@ impl Composite {
 }
 
 impl Device for Composite {
+    fn stores_energy(&self) -> bool {
+        self.parts.iter().any(|d| d.stores_energy())
+    }
     fn designator(&self) -> &str {
         &self.name
     }

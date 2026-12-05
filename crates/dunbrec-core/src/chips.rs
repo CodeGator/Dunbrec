@@ -8,7 +8,7 @@
 use std::fmt::Write;
 
 use crate::models::{DeviceModel, ModelKind};
-use crate::schematic::{ComponentKind, Polarity, Waveform};
+use crate::schematic::{ComponentKind, ConnectorForm, Plug, Polarity, RegulatorPart, Waveform};
 
 /// One element of a chip's circuit. Its nodes are the chip's ports, `"0"`
 /// (ground) or internal nets. The name starts with the SPICE type letter.
@@ -559,6 +559,149 @@ pub fn lm317_circuit() -> ChipCircuit {
     regulator(&LM317)
 }
 
+/// A fixed positive regulator of the 78 series other than the 7805, which it
+/// is like but for its reference and its divider. The few millivolts over are
+/// what the error amplifier falls short by.
+const fn series_78(
+    name: &'static str,
+    title: &'static str,
+    reference: f64,
+    divider: f64,
+    models: [&'static str; 5],
+) -> RegulatorFigures {
+    RegulatorFigures {
+        name,
+        title,
+        reference,
+        divider: Some(divider),
+        models,
+        ..LM7805
+    }
+}
+
+const LM7812: RegulatorFigures = series_78(
+    "LM7812",
+    "LM7812 12 V regulator (Dunbrec's model)",
+    12.013,
+    12e3,
+    ["D7812", "Z7812", "DL7812", "QP7812", "QS7812"],
+);
+const LM7815: RegulatorFigures = series_78(
+    "LM7815",
+    "LM7815 15 V regulator (Dunbrec's model)",
+    15.016,
+    15e3,
+    ["D7815", "Z7815", "DL7815", "QP7815", "QS7815"],
+);
+
+/// One of the regulators that [`RegulatorPart`] names.
+///
+/// A negative one is a positive one with every voltage and current turned
+/// about, with its pins in the order of its own package.
+pub fn regulator_circuit(part: RegulatorPart) -> ChipCircuit {
+    use RegulatorPart as P;
+    let positive = |name, title, ports, figures: RegulatorFigures| RegulatorFigures {
+        name,
+        title,
+        ports,
+        ..figures
+    };
+    const PORTS_79: &[&str] = &["com", "in", "out"];
+    const PORTS_337: &[&str] = &["adj", "in", "out"];
+    match part {
+        P::Lm7812 => regulator(&LM7812),
+        P::Lm7815 => regulator(&LM7815),
+        P::Lm7905 => mirrored(regulator(&positive(
+            "LM7905",
+            "LM7905 -5 V regulator (Dunbrec's model)",
+            PORTS_79,
+            LM7805,
+        ))),
+        P::Lm7912 => mirrored(regulator(&positive(
+            "LM7912",
+            "LM7912 -12 V regulator (Dunbrec's model)",
+            PORTS_79,
+            LM7812,
+        ))),
+        P::Lm7915 => mirrored(regulator(&positive(
+            "LM7915",
+            "LM7915 -15 V regulator (Dunbrec's model)",
+            PORTS_79,
+            LM7815,
+        ))),
+        P::Lm337 => mirrored(regulator(&positive(
+            "LM337",
+            "LM337 negative adjustable regulator (Dunbrec's model)",
+            PORTS_337,
+            LM317,
+        ))),
+    }
+}
+
+/// The circuit that works as `c` does with every voltage and current the
+/// other way: resistors, capacitors and controlled sources stay as they are,
+/// fixed sources and diodes turn round and transistors change polarity.
+fn mirrored(mut c: ChipCircuit) -> ChipCircuit {
+    use ComponentKind as K;
+    for e in &mut c.elements {
+        match &mut e.kind {
+            K::VoltageSource {
+                waveform: Waveform::Dc(v),
+            }
+            | K::CurrentSource {
+                waveform: Waveform::Dc(v),
+            } => *v = -*v,
+            K::Diode { .. } => e.nodes.swap(0, 1),
+            K::Bjt { polarity, .. } => *polarity = Polarity::P,
+            _ => {}
+        }
+    }
+    for m in &mut c.models {
+        if m.kind == ModelKind::Npn {
+            m.kind = ModelKind::Pnp;
+        }
+    }
+    c
+}
+
+/// What a connector does to the circuit: nothing, or what is plugged into it.
+/// A supply is a current source across its own resistance, which is a voltage
+/// source behind it without a net between the two. Ports: the pins.
+pub fn connector_circuit(form: ConnectorForm, plug: Plug) -> ChipCircuit {
+    let pins = ComponentKind::Connector { form, plug }.pins().len();
+    let ports: &'static [&'static str] = match pins {
+        2 => &["p1", "p2"],
+        3 => &["p1", "p2", "p3"],
+        _ => &[],
+    };
+    let mut c = ChipCircuit {
+        name: "CONNECTOR",
+        title: "A connector",
+        ports,
+        elements: Vec::new(),
+        models: Vec::new(),
+    };
+    match plug {
+        Plug::Supply { volts, ohms, .. } if pins >= 2 => {
+            c.r("R1", "p1", "p2", ohms);
+            c.i("I1", "p2", "p1", volts / ohms);
+        }
+        Plug::Load { ohms } if pins >= 2 => c.r("R1", "p1", "p2", ohms),
+        Plug::Split { volts, ohms, .. } if pins >= 3 => {
+            c.r("R1", "p1", "p2", ohms);
+            c.i("I1", "p2", "p1", volts / ohms);
+            c.r("R2", "p2", "p3", ohms);
+            c.i("I2", "p3", "p2", volts / ohms);
+        }
+        _ => {}
+    }
+    // The jack's switch is closed only with nothing plugged in.
+    if form == ConnectorForm::BarrelJack && plug == Plug::Nothing {
+        c.r("RSW", "p3", "p2", 0.01);
+    }
+    c
+}
+
 /// A series regulator: an error amplifier holds the output at the reference
 /// by driving a pass transistor from the input. The drive cannot come closer
 /// to the input than a transistor needs, which makes the dropout voltage; nor
@@ -651,6 +794,72 @@ fn regulator(f: &RegulatorFigures) -> ChipCircuit {
     c
 }
 
+/// The ULN2003: seven channels, each a Darlington pair behind 2.7 kΩ, with
+/// the resistors that hold it off, a diode from its output to COM and one
+/// from ground to its output. About 0.9 V is left across it at 100 mA and
+/// 1.2 V at 350 mA. Ports: its pins in package order, IN1 to IN7, ground,
+/// COM and OUT7 to OUT1.
+pub fn uln2003_circuit() -> ChipCircuit {
+    // Per channel: its elements, its input, two bases and output, then the
+    // resistance in its output and the collectors behind it.
+    #[rustfmt::skip]
+    const CHANNELS: [[&str; 13]; 7] = [
+    ["RB1", "R1_1", "R2_1", "Q1_1", "Q2_1", "DC_1", "DS_1", "in1", "b1", "m1", "out1", "RS1", "c1"],
+    ["RB2", "R1_2", "R2_2", "Q1_2", "Q2_2", "DC_2", "DS_2", "in2", "b2", "m2", "out2", "RS2", "c2"],
+    ["RB3", "R1_3", "R2_3", "Q1_3", "Q2_3", "DC_3", "DS_3", "in3", "b3", "m3", "out3", "RS3", "c3"],
+    ["RB4", "R1_4", "R2_4", "Q1_4", "Q2_4", "DC_4", "DS_4", "in4", "b4", "m4", "out4", "RS4", "c4"],
+    ["RB5", "R1_5", "R2_5", "Q1_5", "Q2_5", "DC_5", "DS_5", "in5", "b5", "m5", "out5", "RS5", "c5"],
+    ["RB6", "R1_6", "R2_6", "Q1_6", "Q2_6", "DC_6", "DS_6", "in6", "b6", "m6", "out6", "RS6", "c6"],
+    ["RB7", "R1_7", "R2_7", "Q1_7", "Q2_7", "DC_7", "DS_7", "in7", "b7", "m7", "out7", "RS7", "c7"],
+    ];
+    let mut c = ChipCircuit {
+        name: "ULN2003",
+        title: "ULN2003 Darlington array (Dunbrec's model)",
+        ports: &[
+            "in1", "in2", "in3", "in4", "in5", "in6", "in7", "e", "vc", "out7", "out6", "out5",
+            "out4", "out3", "out2", "out1",
+        ],
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new("DULN", ModelKind::Diode)
+                .with("IS", 1e-14)
+                .with("RS", 0.5),
+            DeviceModel::new("QULN1", ModelKind::Npn)
+                .with("IS", 1e-14)
+                .with("BF", 100.0),
+            DeviceModel::new("QULN2", ModelKind::Npn)
+                .with("IS", 2e-15)
+                .with("BF", 100.0),
+        ],
+    };
+    for [
+        rb,
+        r1,
+        r2,
+        q1,
+        q2,
+        clamp,
+        substrate,
+        input,
+        base,
+        middle,
+        out,
+        rs,
+        inner,
+    ] in CHANNELS
+    {
+        c.r(rb, input, base, 2.7e3);
+        c.r(rs, out, inner, 1.0);
+        c.bjt(q1, Polarity::N, [inner, base, middle], "QULN1");
+        c.bjt(q2, Polarity::N, [inner, middle, "e"], "QULN2");
+        c.r(r1, base, middle, 7.2e3);
+        c.r(r2, middle, "e", 3e3);
+        c.diode(clamp, out, "vc", "DULN");
+        c.diode(substrate, "e", out, "DULN");
+    }
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -664,6 +873,9 @@ mod tests {
             lm386_circuit(),
             lm7805_circuit(),
             lm317_circuit(),
+            regulator_circuit(RegulatorPart::Lm7812),
+            regulator_circuit(RegulatorPart::Lm7915),
+            regulator_circuit(RegulatorPart::Lm337),
         ];
         for c in &circuits {
             let text = c.spice();

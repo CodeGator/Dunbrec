@@ -13,7 +13,7 @@ Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dun
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
-cargo run --release -p dunbrec-app -- --example 2      # an example (1–25, see File → Open example)
+cargo run --release -p dunbrec-app -- --example 2      # an example (1–27, see File → Add example)
 cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
@@ -56,6 +56,8 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 
 - **The transient scheduler owns time** (`transient.rs`): it lands steps on breakpoints and cuts
   them at watched threshold crossings. Digital inputs and MCU pins are watches on analog nets.
+  Where no device stores energy (`Device::stores_energy`), the step after a breakpoint's first
+  is a full one; otherwise steps are worked back up from a small one.
 - **Logic parts** (`digital.rs`) are event-driven: Norton outputs with a ramp, inputs with VIH/VIL
   hysteresis.
 - **Microcontrollers** (`mcu.rs`): each pin is a Norton device (25 Ω output, 35 kΩ pull-up, 1 GΩ
@@ -144,8 +146,8 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   `add_circuit` and `close_circuit_at`. `switch_to` stops the simulation and swaps each circuit's
   instruments. The invisible `Pane::Workspace` tab keeps the central area from collapsing.
 - **New to the project:** `offer_to_save` asks about a circuit with no file as soon as nothing
-  else is being asked, and again when it is given a source file (`OpenCircuit::unasked`). Tests
-  that open an example inside a project must answer it. A circuit given at start gets the
+  else is being asked, and again when it is given a source file (`OpenCircuit::unasked`). Cancel
+  closes the circuit (`cancel_new`). Tests that open an example inside a project must answer it. A circuit given at start gets the
   project's folder in `show_project`.
 - **Edits:** go on with an edit that may span a save using `Document::continue_edit`, not
   `schematic_mut` (which is for changes that are not edits). Test saving while typing with real key

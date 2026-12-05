@@ -98,6 +98,9 @@ impl McuPin {
 }
 
 impl Device for McuPin {
+    fn stores_energy(&self) -> bool {
+        false
+    }
     fn designator(&self) -> &str {
         &self.name
     }

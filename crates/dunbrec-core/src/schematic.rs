@@ -96,6 +96,9 @@ pub struct WireId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LabelId(pub u32);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct BusId(pub u32);
+
 /// Which simulation domain a pin belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PinDomain {
@@ -225,6 +228,99 @@ const COUNTER4: &[PinDef] = &[
     dout("Q3", 3, 3),
 ];
 const LOGIC_SOURCE: &[PinDef] = &[dout("Y", 3, 0)];
+
+/// 74HC595 pins by what they do. The latch clock comes before the shift
+/// clock, so that when one wire drives both, the latch takes what was there
+/// before the shift, as in the real chip.
+const HC595: &[PinDef] = &[
+    din("SER", -5, -7),
+    din("RCLK", -5, -1),
+    din("SRCLK", -5, -3),
+    din("/SRCLR", -5, 3),
+    din("/OE", -5, 5),
+    dout("QA", 5, -9),
+    dout("QB", 5, -7),
+    dout("QC", 5, -5),
+    dout("QD", 5, -3),
+    dout("QE", 5, -1),
+    dout("QF", 5, 1),
+    dout("QG", 5, 3),
+    dout("QH", 5, 5),
+    dout("QH'", 5, 9),
+];
+
+/// MAX7219 pins by what they do: LOAD before CLK, for the same reason as the
+/// 74HC595's clocks.
+const MAX7219: &[PinDef] = &[
+    din("DIN", -6, -17),
+    din("LOAD", -6, -13),
+    din("CLK", -6, -15),
+    dout("DOUT", -6, 15),
+    dout("DIG0", 6, 1),
+    dout("DIG1", 6, 3),
+    dout("DIG2", 6, 5),
+    dout("DIG3", 6, 7),
+    dout("DIG4", 6, 9),
+    dout("DIG5", 6, 11),
+    dout("DIG6", 6, 13),
+    dout("DIG7", 6, 15),
+    dout("A", 6, -17),
+    dout("B", 6, -15),
+    dout("C", 6, -13),
+    dout("D", 6, -11),
+    dout("E", 6, -9),
+    dout("F", 6, -7),
+    dout("G", 6, -5),
+    dout("DP", 6, -3),
+];
+
+/// ULN2003 pins in package order.
+const ULN2003: &[PinDef] = &[
+    pin("IN1", -5, -7),
+    pin("IN2", -5, -5),
+    pin("IN3", -5, -3),
+    pin("IN4", -5, -1),
+    pin("IN5", -5, 1),
+    pin("IN6", -5, 3),
+    pin("IN7", -5, 5),
+    pin("GND", -5, 7),
+    pin("COM", 5, 7),
+    pin("OUT7", 5, 5),
+    pin("OUT6", 5, 3),
+    pin("OUT5", 5, 1),
+    pin("OUT4", 5, -1),
+    pin("OUT3", 5, -3),
+    pin("OUT2", 5, -5),
+    pin("OUT1", 5, -7),
+];
+
+/// 74HC4051 pins: the common pin, the address, enable and supplies on the
+/// left, the eight channels on the right.
+pub const HC4051_PINS: &[PinDef] = &[
+    pin("Z", -5, -7),
+    pin("S0", -5, -3),
+    pin("S1", -5, -1),
+    pin("S2", -5, 1),
+    pin("/E", -5, 3),
+    pin("VCC", -5, 7),
+    pin("GND", -5, 9),
+    pin("VEE", -5, 11),
+    pin("Y0", 5, -7),
+    pin("Y1", 5, -5),
+    pin("Y2", 5, -3),
+    pin("Y3", 5, -1),
+    pin("Y4", 5, 1),
+    pin("Y5", 5, 3),
+    pin("Y6", 5, 5),
+    pin("Y7", 5, 7),
+];
+
+/// Typical on-resistance of a 74HC4051 on a 5 V supply (Ω).
+pub const HC4051_DEFAULT_R_ON: f64 = 80.0;
+
+/// The segment current of a MAX7219 with the 10 kΩ resistor that most
+/// modules have (A).
+pub const MAX7219_DEFAULT_CURRENT: f64 = 0.040;
 
 const fn dio(name: &'static str, x: i32, y: i32) -> PinDef {
     PinDef {
@@ -418,6 +514,122 @@ const EARPHONE: &[PinDef] = &[pin("1", -3, -1), pin("2", -3, 1)];
 const LM7805: &[PinDef] = &[pin("IN", -5, 0), pin("GND", 0, 4), pin("OUT", 5, 0)];
 /// LM317 pins in package order (pin 1 to pin 3).
 const LM317: &[PinDef] = &[pin("ADJ", 0, 4), pin("OUT", 5, 0), pin("IN", -5, 0)];
+
+/// 79xx pins in package order: not the order of a 78xx.
+const LM79XX: &[PinDef] = &[pin("GND", 0, 4), pin("IN", -5, 0), pin("OUT", 5, 0)];
+/// LM337 pins in package order: not the order of an LM317.
+const LM337: &[PinDef] = &[pin("ADJ", 0, 4), pin("IN", -5, 0), pin("OUT", 5, 0)];
+
+// Connectors face left, their pins on the right.
+const BATTERY: &[PinDef] = &[pin("+", 3, -2), pin("-", 3, 2)];
+const BARREL_JACK: &[PinDef] = &[pin("+", 3, -2), pin("-", 3, 2), pin("SW", 3, 0)];
+const USB_POWER: &[PinDef] = &[pin("VBUS", 3, -2), pin("GND", 3, 2)];
+const TERMINAL_2: &[PinDef] = &[pin("1", 3, -1), pin("2", 3, 1)];
+const TERMINAL_3: &[PinDef] = &[pin("1", 3, -2), pin("2", 3, 0), pin("3", 3, 2)];
+
+/// The most pins a pin header has.
+pub const MOST_HEADER_PINS: u8 = 40;
+
+/// The pins of a pin header of each size, from one pin.
+static HEADERS: LazyLock<Vec<Vec<PinDef>>> = LazyLock::new(|| {
+    const NAMES: [&str; MOST_HEADER_PINS as usize] = [
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+        "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31",
+        "32", "33", "34", "35", "36", "37", "38", "39", "40",
+    ];
+    (1..=i32::from(MOST_HEADER_PINS))
+        .map(|size| {
+            (0..size)
+                .map(|i| pin(NAMES[i as usize], 3, 2 * (i - size / 2)))
+                .collect()
+        })
+        .collect()
+});
+
+/// A regulator other than the 7805 and the LM317, which have kinds of their
+/// own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RegulatorPart {
+    Lm7812,
+    Lm7815,
+    Lm7905,
+    Lm7912,
+    Lm7915,
+    Lm337,
+}
+
+impl RegulatorPart {
+    pub const ALL: [RegulatorPart; 6] = [
+        Self::Lm7812,
+        Self::Lm7815,
+        Self::Lm7905,
+        Self::Lm7912,
+        Self::Lm7915,
+        Self::Lm337,
+    ];
+
+    /// The name of its SPICE subcircuit.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lm7812 => "LM7812",
+            Self::Lm7815 => "LM7815",
+            Self::Lm7905 => "LM7905",
+            Self::Lm7912 => "LM7912",
+            Self::Lm7915 => "LM7915",
+            Self::Lm337 => "LM337",
+        }
+    }
+
+    /// What is printed on the symbol.
+    pub fn marking(self) -> &'static str {
+        match self {
+            Self::Lm337 => "337",
+            other => &other.name()[2..],
+        }
+    }
+}
+
+/// What a connector is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ConnectorForm {
+    /// A battery clip or holder.
+    Battery,
+    /// A DC barrel jack, whose third pin is joined to the second while
+    /// nothing is plugged in.
+    BarrelJack,
+    /// A USB socket used for its power.
+    UsbPower,
+    Terminal2,
+    Terminal3,
+    /// A pin header of 1 to [`MOST_HEADER_PINS`] pins.
+    Header {
+        pins: u8,
+    },
+}
+
+/// What is on the other side of a connector.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Plug {
+    Nothing,
+    /// A DC supply, from the first pin to the second, with the resistance it
+    /// has inside and the current it is made for (A).
+    Supply {
+        volts: f64,
+        ohms: f64,
+        rating: f64,
+    },
+    /// A resistance between the first two pins.
+    Load {
+        ohms: f64,
+    },
+    /// A supply of `volts` on each side of a middle pin: plus on pin 1,
+    /// common on pin 2, minus on pin 3.
+    Split {
+        volts: f64,
+        ohms: f64,
+        rating: f64,
+    },
+}
 
 /// LM386 pins in package order (pin 1 to pin 8): `G1` and `G8` set the gain
 /// and `BYP` takes a capacitor that keeps supply noise out.
@@ -888,6 +1100,23 @@ pub enum ComponentKind {
     /// LM317 adjustable regulator: its output is 1.25 V above its adjustment
     /// pin.
     Lm317,
+    /// The other regulators.
+    Regulator {
+        part: RegulatorPart,
+    },
+    /// An aluminium electrolytic capacitor: its first pin is the positive
+    /// one, and it is made for no more than `rating` volts.
+    Electrolytic {
+        capacitance: f64,
+        rating: f64,
+        #[serde(default)]
+        initial_voltage: Option<f64>,
+    },
+    /// A connector to the world outside the circuit.
+    Connector {
+        form: ConnectorForm,
+        plug: Plug,
+    },
     /// CD4066B quad bilateral switch. Each of its four switches joins its
     /// two signal pins, in either direction, while its control pin is high
     /// (above half the supply). `r_on` is the closed resistance, which on
@@ -896,7 +1125,24 @@ pub enum ComponentKind {
         r_on: f64,
     },
 
+    /// 74HC4051 analog multiplexer: while /E is low, joins Z to the one of
+    /// Y0 to Y7 that S0 to S2 name, with `r_on` ohms.
+    Hc4051 {
+        r_on: f64,
+    },
+    /// ULN2003: seven Darlington switches to ground, each with a diode to
+    /// COM for what a coil gives back.
+    Uln2003,
+    /// MAX7219 driver of up to eight common-cathode digits, told what to show
+    /// over three wires. `segment_current` is the peak current of a lit
+    /// segment, which a resistor sets on the real chip.
+    Max7219 {
+        segment_current: f64,
+    },
+
     // ---- Digital parts (5 V CMOS-style logic) ----
+    /// 74HC595 8-bit shift register with an output latch.
+    Hc595,
     /// Two-input gate; output Y changes `delay` seconds after an input.
     Gate {
         op: GateOp,
@@ -1170,10 +1416,25 @@ fn built_subckt(part: &str) -> String {
 /// name, definition), its ports the chip's pins in order. `None` for any
 /// other part.
 pub fn chip_subckt(kind: &ComponentKind) -> Option<(&'static str, &'static str)> {
+    static REGULATORS: LazyLock<Vec<String>> = LazyLock::new(|| {
+        RegulatorPart::ALL
+            .iter()
+            .map(|&part| crate::chips::regulator_circuit(part).spice())
+            .collect()
+    });
     match kind {
+        ComponentKind::Regulator { part } => {
+            let i = RegulatorPart::ALL.iter().position(|p| p == part)?;
+            Some((part.name(), REGULATORS[i].as_str()))
+        }
         ComponentKind::Lm386 => Some(("LM386", LM386_SUBCKT.as_str())),
         ComponentKind::Lm7805 => Some(("LM7805", LM7805_SUBCKT.as_str())),
         ComponentKind::Lm317 => Some(("LM317", LM317_SUBCKT.as_str())),
+        ComponentKind::Uln2003 => {
+            static ULN2003: LazyLock<String> =
+                LazyLock::new(|| crate::chips::uln2003_circuit().spice());
+            Some(("ULN2003", ULN2003.as_str()))
+        }
         _ => None,
     }
 }
@@ -1434,6 +1695,10 @@ impl ComponentKind {
             ComponentKind::Inverter { .. } => INVERTER,
             ComponentKind::DFlipFlop { .. } => DFF,
             ComponentKind::Counter4 { .. } => COUNTER4,
+            ComponentKind::Hc595 => HC595,
+            ComponentKind::Max7219 { .. } => MAX7219,
+            ComponentKind::Uln2003 => ULN2003,
+            ComponentKind::Hc4051 { .. } => HC4051_PINS,
             ComponentKind::Clock { .. } | ComponentKind::LogicSwitch { .. } => LOGIC_SOURCE,
             ComponentKind::LogicLed => LOGIC_LED,
             ComponentKind::LedBar { .. } => LED_BAR,
@@ -1445,6 +1710,22 @@ impl ComponentKind {
             ComponentKind::Lm386 => LM386,
             ComponentKind::Lm7805 => LM7805,
             ComponentKind::Lm317 => LM317,
+            ComponentKind::Regulator { part } => match part {
+                RegulatorPart::Lm7812 | RegulatorPart::Lm7815 => LM7805,
+                RegulatorPart::Lm7905 | RegulatorPart::Lm7912 | RegulatorPart::Lm7915 => LM79XX,
+                RegulatorPart::Lm337 => LM337,
+            },
+            ComponentKind::Electrolytic { .. } => TWO_TERMINAL,
+            ComponentKind::Connector { form, .. } => match form {
+                ConnectorForm::Battery => BATTERY,
+                ConnectorForm::BarrelJack => BARREL_JACK,
+                ConnectorForm::UsbPower => USB_POWER,
+                ConnectorForm::Terminal2 => TERMINAL_2,
+                ConnectorForm::Terminal3 => TERMINAL_3,
+                ConnectorForm::Header { pins } => {
+                    &HEADERS[usize::from((*pins).clamp(1, MOST_HEADER_PINS) - 1)]
+                }
+            },
             ComponentKind::Speaker { .. } => SPEAKER,
             ComponentKind::Microphone { .. } => MICROPHONE,
             ComponentKind::Cd4066 { .. } => CD4066_PINS,
@@ -1456,7 +1737,10 @@ impl ComponentKind {
         match self {
             ComponentKind::Ground | ComponentKind::Junction => "",
             ComponentKind::Resistor { .. } => "R",
-            ComponentKind::Capacitor { .. } | ComponentKind::VariableCapacitor { .. } => "C",
+            ComponentKind::Capacitor { .. }
+            | ComponentKind::VariableCapacitor { .. }
+            | ComponentKind::Electrolytic { .. } => "C",
+            ComponentKind::Connector { .. } => "J",
             ComponentKind::Antenna { .. } => "ANT",
             ComponentKind::Earphone { .. } => "EP",
             ComponentKind::Inductor { .. } => "L",
@@ -1488,7 +1772,12 @@ impl ComponentKind {
             | ComponentKind::Lm386
             | ComponentKind::Lm7805
             | ComponentKind::Lm317
-            | ComponentKind::Cd4066 { .. } => "U",
+            | ComponentKind::Regulator { .. }
+            | ComponentKind::Cd4066 { .. }
+            | ComponentKind::Hc595
+            | ComponentKind::Max7219 { .. }
+            | ComponentKind::Uln2003
+            | ComponentKind::Hc4051 { .. } => "U",
             ComponentKind::Clock { .. } => "CLK",
             ComponentKind::LogicSwitch { .. } => "SW",
             ComponentKind::LogicLed | ComponentKind::Led { .. } => "LED",
@@ -1550,7 +1839,16 @@ impl ComponentKind {
     /// they are: a digit's decimal point, and a transformer's centre tap.
     pub fn optional_pins(&self) -> &'static [usize] {
         match self {
+            ComponentKind::Connector {
+                form: ConnectorForm::BarrelJack,
+                ..
+            } => &[2],
             ComponentKind::SevenSegment { .. } | ComponentKind::FourDigit { .. } => &[7],
+            // The feed to a next chip, a diodes' common that only coils
+            // need, and the digits a 4-digit display leaves over.
+            ComponentKind::Hc595 => &[13],
+            ComponentKind::Max7219 { .. } => &[3, 8, 9, 10, 11],
+            ComponentKind::Uln2003 => &[8],
             ComponentKind::Transformer {
                 centre_tapped: true,
                 ..
@@ -1625,6 +1923,8 @@ impl ComponentKind {
                 | ComponentKind::LogicSwitch { .. }
                 | ComponentKind::LogicLed
                 | ComponentKind::Mcu { .. }
+                | ComponentKind::Hc595
+                | ComponentKind::Max7219 { .. }
         )
     }
 
@@ -1700,7 +2000,31 @@ impl Wire {
     }
 }
 
-/// A named net label. All labels with the same name are connected.
+/// A straight stretch of a bus: a line many signals are drawn as one along.
+/// It joins nothing by itself. A net label standing on it is a *tap*, whose
+/// name counts only on that bus. Segments that touch end to end, or end to
+/// side, are one bus; segments that merely cross are not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bus {
+    pub id: BusId,
+    pub a: Point,
+    pub b: Point,
+}
+
+impl Bus {
+    /// True if `p` is anywhere on this segment, its ends included.
+    pub fn contains(&self, p: Point) -> bool {
+        let ends = Wire {
+            id: WireId(0),
+            a: self.a,
+            b: self.b,
+        };
+        p == self.a || p == self.b || ends.contains_interior(p)
+    }
+}
+
+/// A named net label. All labels with the same name are connected, except
+/// taps (see [`Bus`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NetLabel {
     pub id: LabelId,
@@ -1752,6 +2076,8 @@ pub struct Schematic {
     pub wires: Vec<Wire>,
     #[serde(default)]
     pub labels: Vec<NetLabel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buses: Vec<Bus>,
     #[serde(default)]
     pub models: ModelLibrary,
     /// Firmware source files by name. Files saved before this field existed
@@ -1794,7 +2120,8 @@ impl Schematic {
             .iter()
             .map(|c| c.id.0)
             .chain(self.wires.iter().map(|w| w.id.0))
-            .chain(self.labels.iter().map(|l| l.id.0));
+            .chain(self.labels.iter().map(|l| l.id.0))
+            .chain(self.buses.iter().map(|b| b.id.0));
         for id in ids {
             if id >= ID_LIMIT || !seen.insert(id) {
                 return Err("an item's number is repeated or out of range");
@@ -1808,7 +2135,8 @@ impl Schematic {
             .iter()
             .map(|c| c.position)
             .chain(self.wires.iter().flat_map(|w| [w.a, w.b]))
-            .chain(self.labels.iter().map(|l| l.position));
+            .chain(self.labels.iter().map(|l| l.position))
+            .chain(self.buses.iter().flat_map(|b| [b.a, b.b]));
         if points.any(|p| p.x.unsigned_abs().max(p.y.unsigned_abs()) > COORDINATE_LIMIT) {
             return Err("an item is too far from the rest of the drawing");
         }
@@ -1826,6 +2154,7 @@ impl Schematic {
             .map(|c| c.id.0)
             .chain(self.wires.iter().map(|w| w.id.0))
             .chain(self.labels.iter().map(|l| l.id.0))
+            .chain(self.buses.iter().map(|b| b.id.0))
             .max()
             .map_or(0, |m| m + 1);
         let id = self.next_id.max(floor);
@@ -1872,6 +2201,40 @@ impl Schematic {
             position,
         });
         id
+    }
+
+    pub fn add_bus(&mut self, a: Point, b: Point) -> BusId {
+        let id = BusId(self.alloc_id());
+        self.buses.push(Bus { id, a, b });
+        id
+    }
+
+    /// Which bus each segment belongs to, as a number shared by the segments
+    /// that touch.
+    pub fn bus_groups(&self) -> Vec<usize> {
+        let mut group: Vec<usize> = (0..self.buses.len()).collect();
+        for i in 0..self.buses.len() {
+            for j in 0..i {
+                let (a, b) = (&self.buses[i], &self.buses[j]);
+                let touching =
+                    a.contains(b.a) || a.contains(b.b) || b.contains(a.a) || b.contains(a.b);
+                let (from, to) = (group[i], group[j]);
+                if touching && from != to {
+                    group
+                        .iter_mut()
+                        .filter(|g| **g == from)
+                        .for_each(|g| *g = to);
+                }
+            }
+        }
+        group
+    }
+
+    /// The bus (see [`bus_groups`](Self::bus_groups)) running through `p`,
+    /// which makes a label there a tap of it.
+    pub fn bus_at(&self, p: Point) -> Option<usize> {
+        let i = self.buses.iter().position(|b| b.contains(p))?;
+        Some(self.bus_groups()[i])
     }
 
     pub fn component(&self, id: ComponentId) -> Option<&Component> {
