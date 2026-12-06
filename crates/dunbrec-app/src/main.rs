@@ -52,7 +52,9 @@ mod serial_ui;
 mod settings;
 mod settings_ui;
 mod speakers;
+mod style;
 mod symbols;
+mod tour;
 mod updates;
 
 use std::ffi::OsString;

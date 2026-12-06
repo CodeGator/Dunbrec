@@ -1,6 +1,7 @@
 //! What the two rows of dock tabs draw.
 
 use super::*;
+use crate::tour::Spot;
 
 /// What the dock needs to draw each panel: the parts of the app they show
 /// or edit, borrowed for one frame.
@@ -80,6 +81,18 @@ impl TabViewer for PaneViewer<'_> {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Pane) {
+        // Where the welcome tour can point.
+        let spot = match *tab {
+            Pane::Project => Some(Spot::Project),
+            Pane::Palette => Some(Spot::Palette),
+            Pane::Properties => Some(Spot::Properties),
+            Pane::Checks | Pane::Values => Some(Spot::Results),
+            Pane::Circuit(id) if id == self.active_id => Some(Spot::Schematic),
+            _ => None,
+        };
+        if let Some(spot) = spot {
+            crate::tour::mark(ui.ctx(), spot, ui.max_rect());
+        }
         match *tab {
             // Another circuit than the active one is in front only for the
             // frame in which the user picks it.

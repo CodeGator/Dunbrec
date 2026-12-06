@@ -9,6 +9,15 @@ quotes; git has those.
 ## Status (2026-12-05)
 
 - **0.14.0** is released and published. **0.15.0** is on branch `0.15.0`.
+- In 0.15.0, built and tested, not yet looked at by the user: the welcome tour (dimmed window, a
+  card beside one highlighted part at a time, on a temporary example project). It starts once for
+  a new user (settings from before it count as seen if they list projects), from Help > Welcome
+  tour, and from Preferences > General (the first page), which can also set it to show at the
+  next start.
+- Also in 0.15.0: the look follows Adua's (`src/style.rs`, Segoe UI in `fonts.rs`): its dark
+  palette, corners, shadow, selection blue, button padding and wheel speed, with a light theme
+  in the same shapes. Item spacing stays egui's, and the palette keeps compact buttons. Not yet
+  looked at by the user.
 - In 0.14.0, found working by the user in the app (5 December): buses (a tap is a net label standing
   on a bus; a circuit with one is file version 2), and the examples on the project's
   right-click menu. Left for later: probing or showing a whole bus, dragging a bus end, buses

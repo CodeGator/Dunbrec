@@ -331,7 +331,7 @@ impl DunbrecApp {
                             self.window_menu(ui);
                         });
                     });
-                    ui.menu_button("Help", |ui| {
+                    let help = ui.menu_button("Help", |ui| {
                         if ui.button("About Dunbrec").clicked() {
                             self.show_about = true;
                             ui.close();
@@ -342,6 +342,14 @@ impl DunbrecApp {
                         }
                         if ui.button("Keyboard shortcuts").clicked() {
                             self.show_shortcuts = true;
+                            ui.close();
+                        }
+                        if ui
+                            .button("Welcome tour")
+                            .on_hover_text("A short walk through the window, on a small example")
+                            .clicked()
+                        {
+                            self.request(Pending::Tour);
                             ui.close();
                         }
                         ui.separator();
@@ -355,6 +363,7 @@ impl DunbrecApp {
                             ui.close();
                         }
                     });
+                    crate::tour::mark(ctx, crate::tour::Spot::Help, help.response.rect);
                 });
         });
     }

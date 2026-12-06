@@ -50,6 +50,7 @@ impl DunbrecApp {
             Pending::CloseProject
             | Pending::CloseAll
             | Pending::SwitchProject(_)
+            | Pending::Tour
             | Pending::Quit => self.dirty_circuits(),
             Pending::CloseOthers(keep) => {
                 let mut dirty = self.dirty_circuits();
@@ -104,6 +105,10 @@ impl DunbrecApp {
             Pending::SwitchProject(to) => {
                 self.close_project();
                 self.go_to_project(to);
+            }
+            Pending::Tour => {
+                self.close_project();
+                self.begin_tour();
             }
             Pending::Quit => {
                 self.allow_close = true;
