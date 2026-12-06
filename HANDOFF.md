@@ -8,8 +8,8 @@ quotes; git has those.
 
 ## Status (2026-12-06)
 
-- **0.14.0** is released and published. **0.15.0** is on branch `0.15.0`.
-- In 0.15.0, committed (6 December): the welcome tour and a look shared with Adua. The user
+- **0.15.0** is released and published. **0.16.0** is on branch `0.16.0`.
+- In 0.15.0, released (6 December): the welcome tour and a look shared with Adua. The user
   liked how both look. Not confirmed by the user: that the tour starts by itself at a first
   start (tests, and a cleared setting, only).
 - The tour (`tour.rs`, `app/welcome.rs`): dimmed window, a card beside one highlighted part at a
