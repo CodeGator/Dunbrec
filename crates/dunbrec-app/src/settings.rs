@@ -113,6 +113,11 @@ pub(crate) struct Settings {
     pub no_project_folder: bool,
     /// The user does not want the overview map of the schematic.
     pub no_overview_map: bool,
+    /// Whether the welcome tour has been shown. `None` until it is known:
+    /// settings saved before the tour existed say nothing, and what the user
+    /// has done since tells whether it is wanted. Preferences sets `Some(false)`
+    /// to see it again at the next start.
+    pub tour_seen: Option<bool>,
     /// The language model behind the Assistant panel.
     pub ai: crate::ai::AiSettings,
 }
@@ -166,6 +171,7 @@ impl Settings {
         keep!(s.project_location, text, project_location);
         keep!(s.no_project_folder, text, no_project_folder);
         keep!(s.no_overview_map, text, no_overview_map);
+        keep!(s.tour_seen, text, tour_seen);
         keep!(s.ai.provider, text, ai.provider);
         keep!(s.ai.ollama_url, text, ai.ollama_url);
         keep!(s.ai.ollama_model, text, ai.ollama_model);
@@ -318,6 +324,7 @@ mod tests {
         mine.remember_project(Path::new(r#"C:\My "work"\p"#));
         mine.project_location = Some(PathBuf::from("projects"));
         mine.no_project_folder = true;
+        mine.tour_seen = Some(false);
         mine.ai.provider = crate::ai::Provider::Claude;
         mine.ai.ollama_url = "http://other:11434".into();
         mine.ai.ollama_model = "m".into();

@@ -6,9 +6,17 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-05)
+## Status (2026-12-06)
 
-- **0.13.0** is released and published. **0.14.0** is on branch `0.14.0`.
+- **0.14.0** is released and published. **0.15.0** is on branch `0.15.0`.
+- In 0.15.0, committed (6 December): the welcome tour and a look shared with Adua. The user
+  liked how both look. Not confirmed by the user: that the tour starts by itself at a first
+  start (tests, and a cleared setting, only).
+- The tour (`tour.rs`, `app/welcome.rs`): dimmed window, a card beside one highlighted part at a
+  time, 9 cards on a temporary example project that is deleted at the end. From Help > Welcome
+  tour and Preferences > General (the first page), which can also set it for the next start.
+- The look (`style.rs`, Segoe UI in `fonts.rs`) is Adua's dark palette, corners, shadow,
+  selection blue, button padding and wheel speed, with a light theme in the same shapes.
 - In 0.14.0, found working by the user in the app (5 December): buses (a tap is a net label standing
   on a bus; a circuit with one is file version 2), and the examples on the project's
   right-click menu. Left for later: probing or showing a whole bus, dragging a bus end, buses
@@ -37,15 +45,15 @@ quotes; git has those.
   files, wiring, rewiring and warnings. They will report any problem. A 555 starting without a
   starting voltage, and same-named programs' undo, were tested later and are fine.
 - Project folders may have subfolders (they hold what Windows or older projects put there).
-- In 0.14.0, committed, said by the user to look good but the parts not yet tested (they will
+- In 0.14.0, released, said by the user to look good but the parts not yet tested (they will
   over time): the first batch of new parts
   (electrolytic capacitor, 7812/7815/7905/7912/7915/LM337, named diodes and transistors, six
   connectors with "Plugged in") and a ±15 V supply example. See the wish list for the limits.
-- Also in 0.14.0, committed, not yet confirmed working by the user: the 74HC595, MAX7219,
+- Also in 0.14.0, released, not yet confirmed working by the user: the 74HC595, MAX7219,
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 932 tests pass (4 ignored); clippy and fmt clean.
+- 944 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -96,6 +104,10 @@ cargo fmt --all
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
 - Nothing is reopened at startup: no project, no circuits.
+- The welcome tour is shown by itself once, to someone new. Settings from before it that list
+  projects count as seen, and a user who has projects is never shown it unasked (6 December).
+- Adua (`Products/Adua/app`) is the reference for how the interface looks. Item spacing stays
+  egui's, and the palette keeps compact buttons (6 December).
 - Work a crash left is offered when its project is opened, not at startup (3 December).
 - Windows ties only project files to Dunbrec, not circuit files (3 December). So a circuit
   given with Open with that no project lists is left unopened if another project is opened:

@@ -591,7 +591,7 @@ impl DunbrecApp {
     pub(super) fn run_toolbar(&mut self, ctx: &egui::Context) {
         let frame = self.run_frame(ctx);
         let size = self.settings.bar_size.factor();
-        egui::TopBottomPanel::top("run").frame(frame).show(ctx, |ui| {
+        let bar = egui::TopBottomPanel::top("run").frame(frame).show(ctx, |ui| {
             enlarge(ui.style_mut(), size);
             ui.add_space(3.0);
             // In a narrow window the rest goes on a second line.
@@ -736,6 +736,7 @@ impl DunbrecApp {
             });
             ui.add_space(3.0);
         });
+        crate::tour::mark(ctx, crate::tour::Spot::Toolbar, bar.response.rect);
     }
 
     /// The instruments: free-floating windows that never dock.

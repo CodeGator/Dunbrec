@@ -36,16 +36,18 @@ type Tested = Result<Found, String>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Category {
     #[default]
+    General,
     Appearance,
     Assistant,
 }
 
 impl Category {
-    const ALL: [Category; 2] = [Category::Appearance, Category::Assistant];
+    const ALL: [Category; 3] = [Category::General, Category::Appearance, Category::Assistant];
 
     fn name(self) -> &'static str {
         match self {
             Category::Appearance => "Appearance",
+            Category::General => "General",
             Category::Assistant => "Assistant",
         }
     }
@@ -54,6 +56,8 @@ impl Category {
 #[derive(Default)]
 pub(crate) struct SettingsDialog {
     pub open: bool,
+    /// The user asked to see the welcome tour now; the app takes this.
+    pub start_tour: bool,
     category: Category,
     key_input: String,
     key_saved: bool,
@@ -109,6 +113,7 @@ impl SettingsDialog {
                         ui.set_min_width(440.0);
                         match self.category {
                             Category::Appearance => self.appearance(ui, ctx, settings),
+                            Category::General => self.general(ui, settings),
                             Category::Assistant => self.assistant(ui, ctx, &mut settings.ai),
                         }
                     });
@@ -117,7 +122,8 @@ impl SettingsDialog {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             open = false;
         }
-        self.open = open;
+        // Starting the tour puts the dialog away.
+        self.open = open && !self.start_tour;
     }
 
     fn appearance(&mut self, ui: &mut Ui, ctx: &Context, settings: &mut Settings) {
@@ -164,6 +170,34 @@ impl SettingsDialog {
         ui.label(
             RichText::new("The menus and the toolbar at the top, on top of the text size.").weak(),
         );
+    }
+
+    fn general(&mut self, ui: &mut Ui, settings: &mut Settings) {
+        ui.heading("Welcome tour");
+        ui.label(
+            RichText::new(
+                "A short walk through the main parts of the window, on a small example. \
+                 It is shown the first time Dunbrec starts.",
+            )
+            .weak(),
+        );
+        ui.add_space(4.0);
+        // Ticking it again is the reset: the tour comes at the next start.
+        let mut at_start = settings.tour_seen != Some(true);
+        if ui
+            .checkbox(&mut at_start, "Show the welcome tour when Dunbrec starts")
+            .changed()
+        {
+            settings.tour_seen = Some(!at_start);
+        }
+        ui.add_space(4.0);
+        if ui
+            .button("Show the welcome tour now")
+            .on_hover_text("Closes the open project, after asking about unsaved changes")
+            .clicked()
+        {
+            self.start_tour = true;
+        }
     }
 
     fn assistant(&mut self, ui: &mut Ui, ctx: &Context, ai: &mut AiSettings) {

@@ -243,7 +243,7 @@ impl ProjectsScreen {
             ui.add_space(14.0);
         }
 
-        ui.horizontal(|ui| {
+        let buttons = ui.horizontal(|ui| {
             let big = |text: &str| egui::Button::new(RichText::new(text).size(15.0));
             let size = egui::vec2(150.0, 34.0);
             if ui.add(big("New project…").min_size(size)).clicked() {
@@ -253,6 +253,7 @@ impl ProjectsScreen {
                 out = Some(Command::OpenProject);
             }
         });
+        crate::tour::mark(ui.ctx(), crate::tour::Spot::Projects, buttons.response.rect);
         ui.add_space(24.0);
 
         ui.horizontal(|ui| {

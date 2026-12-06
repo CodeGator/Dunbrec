@@ -46,6 +46,7 @@ mod simulation;
 #[cfg(test)]
 mod tests;
 mod viewers;
+mod welcome;
 
 use run::{Run, Simulation};
 use viewers::PaneViewer;
@@ -140,6 +141,8 @@ enum Pending {
     CloseOthers(u32),
     /// Leave the open project (and its circuits) for another one.
     SwitchProject(ProjectTarget),
+    /// Close the project, and with it every open circuit, for the welcome tour.
+    Tour,
     Quit,
 }
 
@@ -227,6 +230,8 @@ pub(crate) struct DunbrecApp {
     show_shortcuts: bool,
     settings: Settings,
     settings_dialog: crate::settings_ui::SettingsDialog,
+    /// The welcome tour, while it is under way.
+    tour: Option<crate::tour::Tour>,
     /// A project file or folder waiting for the user to confirm deleting it.
     confirm_delete: Option<DeleteAsk>,
     /// Asking for the name of a new project file or the new name of one.
@@ -391,10 +396,12 @@ fn feed(bench: &mut Bench, signals: &Signals, s: &Sample) {
 impl DunbrecApp {
     /// The app as the command line asks for it.
     pub(crate) fn start(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
+        let nothing_asked = matches!(startup, Startup::Nothing);
         let mut app = Self::opened(cc, startup);
         let copies = eframe::storage_dir("Dunbrec").map(|d| d.join("recovery"));
         app.recovery = crate::recovery::Recovery::new(copies);
         app.offer_recovery();
+        app.start_tour_if_new(nothing_asked);
         app
     }
 
@@ -421,6 +428,7 @@ impl DunbrecApp {
             .and_then(|s| s.get_string(STORAGE_KEY))
             .map_or_else(Settings::default, |text| Settings::load(&text));
         cc.egui_ctx.set_fonts(crate::fonts::definitions());
+        crate::style::apply(&cc.egui_ctx);
         cc.egui_ctx.set_theme(settings.theme.preference());
         cc.egui_ctx.set_zoom_factor(settings.text_size.factor());
         // A circuit file given at start waits until it has a project: the one
@@ -495,6 +503,7 @@ impl DunbrecApp {
             show_shortcuts: false,
             settings,
             settings_dialog: Default::default(),
+            tour: None,
             confirm_delete: None,
             name_prompt: None,
             new_project_box: None,
@@ -724,6 +733,8 @@ const JUNCTION_TOOL: &str = "● Junction   (J)";
 /// first.
 fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
     egui::ScrollArea::vertical().show(ui, |ui| {
+        // A long list of parts: its buttons stay as compact as egui makes them.
+        ui.spacing_mut().button_padding = egui::Spacing::default().button_padding;
         ui.heading("Tools");
         let tool = canvas.tool.clone();
         if ui
@@ -1001,16 +1012,26 @@ impl eframe::App for DunbrecApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        eframe::set_value(storage, STORAGE_KEY, &self.settings);
+        // The tour's example project is not the user's: it is not remembered.
+        let mut settings = self.settings.clone();
+        if let Some(file) = self.tour_project_file() {
+            settings.forget_project(&file);
+        }
+        eframe::set_value(storage, STORAGE_KEY, &settings);
         eframe::set_value(storage, LAYOUT_KEY, &self.dock);
     }
 
     /// Closing as it should: what was not saved was discarded by choice.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.recovery.end();
+        self.remove_tour_example();
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // The tour points at what is drawn this frame.
+        if self.tour.is_some() {
+            crate::tour::forget_marks(ctx);
+        }
         // Closing with unsaved changes asks first.
         if ctx.input(|i| i.viewport().close_requested())
             && !self.allow_close
@@ -1053,6 +1074,7 @@ impl eframe::App for DunbrecApp {
             }
             self.dialogs(ctx);
             self.settings_dialog.show(ctx, &mut self.settings);
+            self.show_tour(ctx);
             self.keep_copies(ctx);
             return;
         }
@@ -1134,6 +1156,7 @@ impl eframe::App for DunbrecApp {
 
         self.dialogs(ctx);
         self.settings_dialog.show(ctx, &mut self.settings);
+        self.show_tour(ctx);
         self.follow_model();
         self.keep_copies(ctx);
         // Look again soon for a DC point still being calculated.

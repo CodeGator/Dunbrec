@@ -1597,6 +1597,9 @@ fn the_size_is_chosen_in_the_settings() {
     let mut f = fixture("bar-setting");
     f.rig.app.settings_dialog.open();
     f.rig.settle();
+    // The dialog opens on General.
+    assert!(!shows(&f, "Menu and toolbar size"));
+    f.rig.click("Appearance");
     assert!(shows(&f, "Menu and toolbar size"));
     f.rig.click("Medium");
     f.rig.click("Large");
@@ -1715,6 +1718,9 @@ fn the_junction_is_a_tool_and_only_the_first_part_groups_start_open() {
     f.open(&f.divider.clone());
     // The project's files share the palette's place.
     crate::dock::bring_to_front(&mut f.rig.app.dock, Pane::Palette);
+    // The panels along the bottom give the palette room to show a whole group.
+    crate::dock::close(&mut f.rig.app.dock, Pane::Checks);
+    crate::dock::close(&mut f.rig.app.dock, Pane::Values);
     f.rig.settle();
     // Headings are shown shut, but for the first two.
     assert!(shows(&f, "Controlled sources"));
@@ -3156,4 +3162,182 @@ fn a_restored_program_and_a_circuit_never_saved_come_back() {
             .ends_with("; more\n")
     );
     assert_eq!(std::fs::read_to_string(&file).unwrap(), was, "not written");
+}
+
+/// An app with nothing open, as at start, and nothing stored.
+fn bare_rig() -> Rig {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let app = DunbrecApp::new(&cc, None, None);
+    let mut rig = Rig {
+        ctx,
+        app,
+        time: 0.0,
+        seen: Vec::new(),
+    };
+    rig.settle();
+    rig
+}
+
+#[test]
+fn the_welcome_tour_is_shown_to_whoever_has_not_seen_it() {
+    let started = |seen: Option<bool>, recent: bool, nothing_asked: bool| {
+        let mut rig = bare_rig();
+        rig.app.settings.tour_seen = seen;
+        if recent {
+            rig.app
+                .settings
+                .remember_project(std::path::Path::new("P.dbrproj"));
+        }
+        rig.app.start_tour_if_new(nothing_asked);
+        (rig.app.tour.is_some(), rig.app.settings.tour_seen)
+    };
+    // Someone new: shown once, and counted as seen from then on.
+    assert_eq!(started(None, false, true), (true, Some(true)));
+    // Settings from before the tour: those who have made projects know their
+    // way around, and are not shown it.
+    assert_eq!(started(None, true, true), (false, Some(true)));
+    assert_eq!(started(Some(true), false, true), (false, Some(true)));
+    // Reset in Preferences: shown again, whatever has been made since.
+    assert_eq!(started(Some(false), true, true), (true, Some(true)));
+    // Started to open a file: not interrupted, and still to be shown.
+    assert_eq!(started(None, false, false), (false, None));
+    assert_eq!(started(Some(false), false, false), (false, Some(false)));
+}
+
+#[test]
+fn the_welcome_tour_opens_an_example_and_puts_everything_back() {
+    let mut rig = bare_rig();
+    rig.app.begin_tour();
+    rig.settle();
+    assert!(
+        rig.app.project.is_none(),
+        "the first card is on the Projects screen"
+    );
+
+    // The second card points at the Projects screen's buttons.
+    rig.click("Next");
+    assert!(rig.app.project.is_none() && rig.app.tour.as_ref().unwrap().step == 1);
+    assert!(crate::tour::place_of(&rig.ctx, crate::tour::Spot::Projects).is_some());
+    // The third needs the example.
+    rig.click("Next");
+    let dir = rig.app.tour.as_ref().unwrap().scratch.clone().unwrap();
+    assert!(rig.app.project.is_some() && rig.app.circuit_open);
+    assert_eq!(rig.active_name(), "Circuit 1");
+    assert!(dir.is_dir());
+    assert!(
+        !rig.app.settings.recent_projects.is_empty() && rig.app.tour_project_file().is_some(),
+        "the example is a project while the tour lasts"
+    );
+
+    // Every card has what it points at, drawn in this window.
+    let mut shown = crate::tour::STEPS
+        .iter()
+        .position(|s| s.in_project)
+        .unwrap();
+    loop {
+        let tour = rig.app.tour.as_ref().unwrap();
+        let step = &crate::tour::STEPS[tour.step];
+        if let Some(spot) = step.spot {
+            assert!(
+                crate::tour::place_of(&rig.ctx, spot).is_some(),
+                "{} points at nothing",
+                step.title
+            );
+        }
+        if tour.last() {
+            break;
+        }
+        rig.click("Next");
+        shown += 1;
+    }
+    assert_eq!(shown + 1, crate::tour::STEPS.len());
+    // Back goes back, to the Projects screen too (which puts the example away),
+    // and the end of the tour closes the example.
+    while rig.app.tour.as_ref().unwrap().step > 1 {
+        rig.click("Back");
+    }
+    assert!(rig.app.project.is_none() && rig.app.tour.as_ref().unwrap().scratch.is_none());
+    assert!(!dir.exists(), "put away with the project");
+    assert!(rig.app.settings.recent_projects.is_empty());
+    while !rig.app.tour.as_ref().unwrap().last() {
+        rig.click("Next");
+    }
+    let dir = rig.app.tour.as_ref().unwrap().scratch.clone().unwrap();
+    rig.click("Back");
+    assert_eq!(
+        rig.app.tour.as_ref().unwrap().step,
+        crate::tour::STEPS.len() - 2
+    );
+    rig.click("Next");
+    rig.click("Done");
+    assert!(rig.app.tour.is_none() && rig.app.project.is_none());
+    assert!(
+        rig.app.settings.recent_projects.is_empty(),
+        "not remembered"
+    );
+    assert!(!dir.exists(), "deleted");
+}
+
+#[test]
+fn escape_leaves_the_welcome_tour_wherever_it_is() {
+    let escape = || {
+        vec![egui::Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]
+    };
+    // On the first card, before any example is made.
+    let mut rig = bare_rig();
+    rig.app.begin_tour();
+    rig.settle();
+    rig.frame(escape());
+    assert!(rig.app.tour.is_none());
+    // And with the example open.
+    rig.app.begin_tour();
+    rig.settle();
+    rig.click("Next");
+    rig.click("Next");
+    let dir = rig.app.tour.as_ref().unwrap().scratch.clone().unwrap();
+    rig.frame(escape());
+    rig.settle();
+    assert!(rig.app.tour.is_none() && rig.app.project.is_none() && !dir.exists());
+    assert!(rig.app.settings.recent_projects.is_empty());
+}
+
+#[test]
+fn the_welcome_tour_can_be_asked_for_from_preferences_and_help() {
+    let mut rig = bare_rig();
+    // Preferences: the button, and the choice for the next start.
+    rig.app.settings_dialog.open();
+    rig.app.settings.tour_seen = Some(true);
+    rig.settle();
+    rig.click("General");
+    rig.click("Show the welcome tour when Dunbrec starts");
+    assert_eq!(rig.app.settings.tour_seen, Some(false));
+    rig.click("Show the welcome tour now");
+    assert!(rig.app.tour.is_some() && !rig.app.settings_dialog.open);
+    rig.frame(vec![]);
+    assert!(rig.app.tour.as_ref().is_some_and(|t| t.step == 0));
+}
+
+#[test]
+fn the_welcome_tour_from_help_asks_about_unsaved_changes_first() {
+    let mut f = fixture("tour");
+    f.open_both();
+    f.add_a_resistor();
+    f.rig.app.request(Pending::Tour);
+    f.rig.settle();
+    assert!(f.rig.app.pending.is_some() && f.rig.app.tour.is_none());
+    f.rig.click("Keep editing");
+    assert!(f.rig.app.pending.is_none() && f.rig.app.tour.is_none());
+    assert!(f.rig.app.project.is_some());
+    f.rig.app.request(Pending::Tour);
+    f.rig.settle();
+    f.rig.click("Discard changes");
+    assert!(f.rig.app.tour.is_some() && f.rig.app.project.is_none());
 }

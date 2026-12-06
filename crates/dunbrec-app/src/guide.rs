@@ -61,6 +61,12 @@ const GUIDE: &[Section] = &[
             "To try a circuit that already works, open a project and choose File > Open \
              example…. The examples are grouped by category, and each has a short description. \
              Open one, press Run, and experiment with it.",
+            "The first time Dunbrec starts it offers a short welcome tour: the window is dimmed \
+             except for one part at a time, with a card that says what that part is for. The \
+             tour opens a small example to point at, and removes it again when it ends. Use \
+             Next and Back, or the arrow keys, and press Esc to leave it. To see it again, \
+             choose Help > Welcome tour, or open File > Preferences… > General, where you can \
+             also choose to have it shown the next time Dunbrec starts.",
         ],
         pictures: &[],
     },
