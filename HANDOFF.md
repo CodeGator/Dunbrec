@@ -106,7 +106,7 @@ cargo fmt --all
 - Nothing is reopened at startup: no project, no circuits.
 - The welcome tour is shown by itself once, to someone new. Settings from before it that list
   projects count as seen, and a user who has projects is never shown it unasked (6 December).
-- Adua (`Products\Aduapp`) is the reference for how the interface looks. Item spacing stays
+- Adua (`Products/Adua/app`) is the reference for how the interface looks. Item spacing stays
   egui's, and the palette keeps compact buttons (6 December).
 - Work a crash left is offered when its project is opened, not at startup (3 December).
 - Windows ties only project files to Dunbrec, not circuit files (3 December). So a circuit
