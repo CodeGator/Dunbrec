@@ -13,6 +13,9 @@ quotes; git has those.
   from a 0.14.99 test installer and it works (7 December); the update window was then restyled
   after Adua's. The released 0.15.0 can't reopen files, so reopening after a successful update
   shows for real only after the release following 0.16.0.
+- Also in 0.16.0: Run or Build without the Arduino tools offers to install them
+  (`arduino/setup.rs` with `winget`, `app/tools.rs`). The user did a real install and it works
+  (7 December). Tests use a stand-in installer.
 - In 0.15.0, released (6 December): the welcome tour and a look shared with Adua. The user
   liked how both look. Not confirmed by the user: that the tour starts by itself at a first
   start (tests, and a cleared setting, only).
@@ -57,7 +60,7 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 964 tests pass (4 ignored); clippy and fmt clean.
+- 970 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing

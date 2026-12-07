@@ -699,6 +699,7 @@ impl DunbrecApp {
         }
 
         self.update_dialogs(ctx);
+        self.tools_dialog(ctx);
 
         if let Some(ask) = &mut self.new_project_box
             && let Some(answer) = ask.show(ctx)

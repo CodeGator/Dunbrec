@@ -318,9 +318,12 @@ const GUIDE: &[Section] = &[
              “with_bootloader” in its name.",
             "Program files open alongside the circuit. They are built when you press Run or \
              Build.",
-            "Sketches need the Arduino command-line tool and its AVR core. To install them, run \
-             “winget install ArduinoSA.CLI” and then “arduino-cli core install arduino:avr”. \
-             Assembly files need no extra software.",
+            "Sketches need the Arduino command-line tool and its AVR core. When you press Run or \
+             Build without them, Dunbrec offers to install them: press Install, allow Windows to \
+             make changes if it asks, and wait. This needs an internet connection and can take \
+             several minutes; Dunbrec then carries on with what you asked for. To install them \
+             yourself, run “winget install ArduinoSA.CLI” and then “arduino-cli core install \
+             arduino:avr”. Assembly files need no extra software.",
             "A pin is meant for 20 mA at most. If one carries more while the circuit runs, a \
              warning appears beside the speed in the toolbar and in the Values panel.",
             "Not simulated: SPI, I²C, EEPROM, the watchdog timer and serial input.",

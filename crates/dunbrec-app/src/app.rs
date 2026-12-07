@@ -45,6 +45,7 @@ mod run;
 mod simulation;
 #[cfg(test)]
 mod tests;
+mod tools;
 mod update;
 mod viewers;
 mod welcome;
@@ -250,6 +251,10 @@ pub(crate) struct DunbrecApp {
     guide: Guide,
     /// A check for a newer Dunbrec, and the box that says how it went.
     update_check: Option<UpdateCheck>,
+    /// The offer to install the Arduino tools, while it is open.
+    tools_window: Option<tools::ToolsWindow>,
+    /// How they are installed.
+    installer: tools::Installer,
     /// Where updates come from and how they are installed.
     updater: updates::Setup,
     /// A downloaded update waiting for the app to be ready to close.
@@ -527,6 +532,8 @@ impl DunbrecApp {
             parts_list: None,
             guide: Guide::default(),
             update_check: None,
+            tools_window: None,
+            installer: Default::default(),
             updater: Default::default(),
             update_ready: None,
             update_blocked: false,
@@ -1040,6 +1047,7 @@ impl eframe::App for DunbrecApp {
 
     /// Closing as it should: what was not saved was discarded by choice.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop_installing();
         self.recovery.end();
         self.remove_tour_example();
     }
@@ -1111,6 +1119,7 @@ impl eframe::App for DunbrecApp {
         let live_dc = self.live_dc && !self.program_in_front();
         self.active_mut().refresh_netlist(live_dc);
         self.continue_run(ctx);
+        self.offer_tools_for_a_build();
         self.refresh_signals();
         self.sync_live();
         if self.simulation.sim().is_some_and(|l| !l.paused) {

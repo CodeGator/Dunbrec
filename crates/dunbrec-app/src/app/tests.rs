@@ -2878,6 +2878,7 @@ fn updates_are_checked_for_from_the_help_menu_even_with_no_project() {
     assert!(f.rig.app.update_check.is_none() && !f.rig.app.asking());
 }
 
+mod tools;
 mod updating;
 
 #[test]
