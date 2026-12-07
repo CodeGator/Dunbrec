@@ -251,8 +251,20 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 ## Updates
 
 - `updates.rs` asks GitHub's latest-release address, sending only the name "Dunbrec", and builds
-  the page to open from the version's numbers. Releases must keep tags of the form `v1.2.3`.
-- Tests never reach GitHub: set `update_source` to `updates::stand_in`.
+  every address from the version's numbers. Releases must keep tags of the form `v1.2.3`, an
+  installer named `Dunbrec-<version>-x64.msi` and its line in `SHA256SUMS.txt`: installed copies
+  depend on all three.
+- Only a copy in `Program Files\Dunbrec` updates itself (`installed_here`). Redirects are followed
+  only to the servers in `FILE_SERVERS` (`updates/download.rs`).
+- `updates/install.rs`: a copy of the program in the temporary files (`--install-update`) waits for
+  the app to close, checks the installer again while holding it against changes, runs
+  `msiexec /passive`, and starts the app with `--after-update` and a report. The older version
+  writes the report and the newer one reads it: keep the argument, and give new fields a serde
+  default.
+- The checksum guards the download, not the release: both files come from the same place, and
+  nothing is code-signed.
+- Tests never reach GitHub or run an installer: set the app's `updater` (`updates::Setup`) to
+  `updates::stand_in`, `stand_in_files` and stand-in functions.
 
 ## Examples
 

@@ -51,7 +51,8 @@ impl DunbrecApp {
             | Pending::CloseAll
             | Pending::SwitchProject(_)
             | Pending::Tour
-            | Pending::Quit => self.dirty_circuits(),
+            | Pending::Quit
+            | Pending::Update => self.dirty_circuits(),
             Pending::CloseOthers(keep) => {
                 let mut dirty = self.dirty_circuits();
                 dirty.retain(|&i| self.circuits[i].id != *keep);
@@ -113,6 +114,7 @@ impl DunbrecApp {
             Pending::Quit => {
                 self.allow_close = true;
             }
+            Pending::Update => self.install_update(),
         }
     }
 

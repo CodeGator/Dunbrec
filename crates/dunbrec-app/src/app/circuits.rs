@@ -437,6 +437,7 @@ impl DunbrecApp {
             || self.examples_window.is_some()
             || self.parts_list.is_some()
             || self.update_check.is_some()
+            || self.update_blocked
             || self.shared_ask.is_some()
             || self.overwrite_ask.is_some()
             || self.shared_edit.is_some()

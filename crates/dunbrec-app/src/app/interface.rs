@@ -359,7 +359,7 @@ impl DunbrecApp {
                             .clicked()
                         {
                             self.update_check =
-                                Some(UpdateCheck::start(ui.ctx(), &self.update_source));
+                                Some(UpdateCheck::start(ui.ctx(), &self.updater.latest));
                             ui.close();
                         }
                     });
@@ -494,6 +494,7 @@ impl DunbrecApp {
             self.recovery_dialog(ctx);
             return;
         }
+        self.drop_unwanted_update();
         if let Some(action) = self.pending.clone() {
             let at_risk = self.at_risk(&action);
             let answer = match at_risk.as_slice() {
@@ -511,12 +512,23 @@ impl DunbrecApp {
                 Some(Unsaved::Save) if at_risk.iter().all(|&i| self.save_circuit(i, false)) => {
                     self.pending = None;
                     self.perform(action);
+                    ctx.request_repaint();
+                }
+                // An update is not left waiting for a save that did not
+                // happen.
+                Some(Unsaved::Save) if action == Pending::Update => {
+                    self.pending = None;
+                    self.cancel_update();
                 }
                 Some(Unsaved::Discard) => {
                     self.pending = None;
                     self.perform(action);
+                    ctx.request_repaint();
                 }
-                Some(Unsaved::KeepEditing) => self.pending = None,
+                Some(Unsaved::KeepEditing) => {
+                    self.pending = None;
+                    self.drop_unwanted_update();
+                }
                 _ => {}
             }
         }
@@ -686,11 +698,7 @@ impl DunbrecApp {
             self.message = Some(said.with_detail(why));
         }
 
-        if let Some(check) = &mut self.update_check
-            && check.show(ctx)
-        {
-            self.update_check = None;
-        }
+        self.update_dialogs(ctx);
 
         if let Some(ask) = &mut self.new_project_box
             && let Some(answer) = ask.show(ctx)

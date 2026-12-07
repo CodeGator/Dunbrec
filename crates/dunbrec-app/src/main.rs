@@ -63,13 +63,15 @@ use std::path::PathBuf;
 use dunbrec_core::files::{MOST_CIRCUIT, read_text};
 
 /// What the command line asks the app to open.
-pub enum Startup {
+pub(crate) enum Startup {
     Nothing,
     /// A project file (given, or double-clicked).
     Project(PathBuf),
     /// A circuit, and the file it is saved in: none for one imported, or an
     /// example.
     Circuit(Box<(dunbrec_core::Schematic, Option<PathBuf>)>),
+    /// Started again by an update: what was open, and how it went.
+    Updated(Box<updates::install::Report>),
     /// A file that could not be opened, to be explained once the app is up.
     Failed {
         path: PathBuf,
@@ -88,6 +90,12 @@ fn startup(args: &[OsString]) -> Startup {
                 .and_then(|n| examples::examples().get(n));
             match example {
                 Some(ex) => Startup::Circuit(Box::new(((ex.build)(), None))),
+                None => Startup::Nothing,
+            }
+        }
+        [flag, report] if flag == updates::install::AFTER => {
+            match updates::install::take_report(report.as_ref()) {
+                Some(report) => Startup::Updated(Box::new(report)),
                 None => Startup::Nothing,
             }
         }
@@ -125,6 +133,13 @@ fn open(path: PathBuf) -> Startup {
 
 fn main() -> eframe::Result {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // The copy of Dunbrec that installs an update has no window of its own.
+    if let [flag, job] = args.as_slice()
+        && flag == updates::install::INSTALL
+    {
+        updates::install::run_helper(job.as_ref());
+        return Ok(());
+    }
     let initial = startup(&args);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -138,6 +153,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     std::thread::spawn(ai::claude_code::tidy);
+    std::thread::spawn(updates::install::tidy);
     let ran = eframe::run_native(
         "Dunbrec",
         options,
