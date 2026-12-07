@@ -8,8 +8,8 @@ quotes; git has those.
 
 ## Status (2026-12-07)
 
-- **0.15.0** is released and published. **0.16.0** is on branch `0.16.0`.
-- In 0.16.0: one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
+- **0.16.0** is released and published. **0.17.0** is on branch `0.17.0`.
+- In 0.16.0, released (7 December): one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
   from a 0.14.99 test installer and it works (7 December); the update window was then restyled
   after Adua's. The released 0.15.0 can't reopen files, so reopening after a successful update
   shows for real only after the release following 0.16.0.
