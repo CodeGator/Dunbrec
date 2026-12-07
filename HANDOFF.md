@@ -13,8 +13,6 @@ quotes; git has those.
   from a 0.14.99 test installer and it works (7 December); the update window was then restyled
   after Adua's. The released 0.15.0 can't reopen files, so reopening after a successful update
   shows for real only after the release following 0.16.0.
-- `cargo deny` reports RUSTSEC-2026-0649 and -0650 against `serde_json` 1.0.154 (7 December);
-  not changed.
 - In 0.15.0, released (6 December): the welcome tour and a look shared with Adua. The user
   liked how both look. Not confirmed by the user: that the tour starts by itself at a first
   start (tests, and a cleared setting, only).
