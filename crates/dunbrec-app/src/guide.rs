@@ -448,6 +448,8 @@ const GUIDE: &[Section] = &[
              arrived as it was published. It then asks about unsaved work, closes, installs and \
              starts again with your project and open files. Windows asks for an \
              administrator's permission, and names the publisher as unknown.",
+            "The installer asks which folder to put Dunbrec in. A newer version goes into the \
+             same folder, and Update now does not ask again.",
             "Choosing Keep editing or Cancel at the question about unsaved work, or a save that \
              fails, cancels the update. Close any other copy of Dunbrec when asked to. Anything \
              never saved to a file cannot be opened again.",

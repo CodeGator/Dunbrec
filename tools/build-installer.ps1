@@ -3,7 +3,9 @@
   Build the Dunbrec release executable and its Windows installer (.msi).
 
 .DESCRIPTION
-  Requires the WiX Toolset v4 or later on PATH (`dotnet tool install --global wix`).
+  Requires the WiX Toolset v5 on PATH, with its UI extension:
+    dotnet tool install --global wix --version 5.0.2
+    wix extension add -g WixToolset.UI.wixext/5.0.2
   Output: target\installer\Dunbrec-<version>-x64.msi
 
 .PARAMETER Manufacturer
@@ -29,7 +31,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $msi = Join-Path $out "Dunbrec-$version-x64.msi"
 
 Write-Host "Building installer $msi ..."
-wix build installer\dunbrec.wxs -arch x64 `
+wix build installer\dunbrec.wxs -arch x64 -ext WixToolset.UI.wixext `
     -d "Version=$version" `
     -d "Manufacturer=$Manufacturer" `
     -d "BinDir=$(Join-Path $root 'target\release')" `
