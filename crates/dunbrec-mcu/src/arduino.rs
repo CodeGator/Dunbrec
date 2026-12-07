@@ -28,6 +28,8 @@ use std::time::Duration;
 
 use crate::process;
 
+pub mod setup;
+
 /// The board a sketch for `chip` is built for.
 pub fn fqbn(chip: Chip) -> &'static str {
     match chip {

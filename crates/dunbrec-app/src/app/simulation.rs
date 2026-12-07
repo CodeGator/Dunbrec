@@ -307,6 +307,7 @@ impl DunbrecApp {
         let circuit = self.active_mut();
         let chip = crate::code_ui::chip_of(circuit.doc.schematic(), name);
         if let Some(file) = circuit.doc.schematic().sources.get(name) {
+            circuit.code.build_asked(name);
             circuit.code.build_sketch(ctx, name, &file.text, chip);
         }
     }
@@ -420,6 +421,10 @@ impl DunbrecApp {
             .iter()
             .find_map(|(name, text, chip)| Some((name, code.build_failure(name, text, *chip)?)));
         match failed {
+            // Nothing is wrong with the sketch: offer what it takes to build it.
+            Some((name, _)) if code.lacks_tools(name) => {
+                self.offer_tools(tools::Then::Run { paused });
+            }
             Some((name, why)) => {
                 self.simulation =
                     Simulation::failed(format!("Not started: {name} did not build.\n{why}"));

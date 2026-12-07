@@ -447,6 +447,11 @@ pub(crate) struct CodeEditor {
     wanted: Option<String>,
     /// The last finished build of each sketch.
     cpp: BTreeMap<String, CppBuild>,
+    /// The sketch whose Build button was pressed and whose build has yet to
+    /// end: if that is for want of the tools, they are offered.
+    asked: Option<String>,
+    /// A sketch the app is to offer the Arduino tools for.
+    tools_wanted: Option<String>,
     /// A place (file, line, column) to move the cursor to on the next frame.
     jump: Option<(String, usize, usize)>,
 }
@@ -472,27 +477,59 @@ impl CodeEditor {
             arduino::remember(b.chip, &b.text, out.image);
             bytes
         });
-        self.cpp.insert(
-            b.name,
-            CppBuild {
-                hash: hash_of(&b.text),
-                chip: b.chip,
-                result,
-            },
-        );
+        self.record(&b.name, &b.text, b.chip, result);
+    }
+
+    /// Keep how a build of sketch `name` ended.
+    pub(crate) fn record(
+        &mut self,
+        name: &str,
+        text: &str,
+        chip: Chip,
+        result: Result<usize, BuildError>,
+    ) {
+        let asked = self.asked.take_if(|a| a == name).is_some();
+        if asked && matches!(result, Err(BuildError::NoToolchain(_))) {
+            self.tools_wanted = Some(name.to_string());
+        }
+        let hash = hash_of(text);
+        self.cpp
+            .insert(name.to_string(), CppBuild { hash, chip, result });
+    }
+
+    /// The user pressed Build for sketch `name`.
+    pub(crate) fn build_asked(&mut self, name: &str) {
+        self.asked = Some(name.to_string());
+    }
+
+    /// The sketch to offer the tools for, once.
+    pub(crate) fn take_tools_request(&mut self) -> Option<String> {
+        self.tools_wanted.take()
+    }
+
+    /// Whether sketch `name` was last not built for want of the tools.
+    pub(crate) fn lacks_tools(&self, name: &str) -> bool {
+        matches!(
+            self.cpp.get(name),
+            Some(CppBuild {
+                result: Err(BuildError::NoToolchain(_)),
+                ..
+            })
+        )
+    }
+
+    /// Forget the builds that wanted the tools, now that they are installed.
+    pub(crate) fn forget_missing_tools(&mut self) {
+        self.cpp
+            .retain(|_, c| !matches!(c.result, Err(BuildError::NoToolchain(_))));
+        self.tools_wanted = None;
     }
 
     /// Compile sketch `name` on a worker thread.
     fn start_build(&mut self, ctx: &egui::Context, name: &str, text: &str, chip: Chip) {
         let Some(cli) = arduino::find_cli() else {
-            self.cpp.insert(
-                name.to_string(),
-                CppBuild {
-                    hash: hash_of(text),
-                    chip,
-                    result: Err(BuildError::NoToolchain(arduino::SETUP_HELP.into())),
-                },
-            );
+            let missing = BuildError::NoToolchain(arduino::SETUP_HELP.into());
+            self.record(name, text, chip, Err(missing));
             return;
         };
         let (tx, rx) = std::sync::mpsc::channel();

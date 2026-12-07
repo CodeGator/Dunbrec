@@ -2852,7 +2852,7 @@ fn a_relay_is_shown_pulled_in_while_its_coil_holds_it() {
 fn updates_are_checked_for_from_the_help_menu_even_with_no_project() {
     let mut f = fixture("updates");
     let (url, server) = crate::updates::stand_in("200 OK", r#"{"tag_name":"v999.0.0"}"#);
-    f.rig.app.update_source = url;
+    f.rig.app.updater.latest = url;
     f.rig.app.close_project();
     f.rig.settle();
     assert!(f.rig.app.project.is_none());
@@ -2862,7 +2862,7 @@ fn updates_are_checked_for_from_the_help_menu_even_with_no_project() {
     f.rig.click("Check for updates…");
     assert!(f.rig.app.asking());
     let started = std::time::Instant::now();
-    while f.rig.app.update_check.as_ref().is_some_and(|c| c.asking()) {
+    while f.rig.app.update_check.as_ref().is_some_and(|c| c.busy()) {
         assert!(started.elapsed().as_secs() < 30, "no answer");
         std::thread::sleep(std::time::Duration::from_millis(20));
         f.rig.frame(vec![]);
@@ -2870,13 +2870,16 @@ fn updates_are_checked_for_from_the_help_menu_even_with_no_project() {
     server.join().unwrap();
     f.rig.settle();
     assert!(
-        shows_part(&f, "Dunbrec 999.0.0 has been released"),
+        shows_part(&f, "A new version is available: Dunbrec 999.0.0."),
         "{:?}",
         f.rig.seen
     );
-    f.rig.click("Not now");
+    f.rig.click("Close");
     assert!(f.rig.app.update_check.is_none() && !f.rig.app.asking());
 }
+
+mod tools;
+mod updating;
 
 #[test]
 fn the_about_box_lists_the_contributors() {

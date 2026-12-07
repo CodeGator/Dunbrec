@@ -6,10 +6,17 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-06)
+## Status (2026-12-07)
 
-- **0.14.0** is released and published. **0.15.0** is on branch `0.15.0`.
-- In 0.15.0, committed (6 December): the welcome tour and a look shared with Adua. The user
+- **0.15.0** is released and published. **0.16.0** is on branch `0.16.0`.
+- In 0.16.0: one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
+  from a 0.14.99 test installer and it works (7 December); the update window was then restyled
+  after Adua's. The released 0.15.0 can't reopen files, so reopening after a successful update
+  shows for real only after the release following 0.16.0.
+- Also in 0.16.0: Run or Build without the Arduino tools offers to install them
+  (`arduino/setup.rs` with `winget`, `app/tools.rs`). The user did a real install and it works
+  (7 December). Tests use a stand-in installer.
+- In 0.15.0, released (6 December): the welcome tour and a look shared with Adua. The user
   liked how both look. Not confirmed by the user: that the tour starts by itself at a first
   start (tests, and a cleared setting, only).
 - The tour (`tour.rs`, `app/welcome.rs`): dimmed window, a card beside one highlighted part at a
@@ -53,7 +60,7 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 944 tests pass (4 ignored); clippy and fmt clean.
+- 970 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -103,7 +110,7 @@ cargo fmt --all
 - The user has poor eyesight: questions are large message boxes (`dialog.rs`), never small inline
   forms; one text-size setting scales everything.
 - Destructive questions highlight the safe button. There is one unsaved-changes question.
-- Nothing is reopened at startup: no project, no circuits.
+- Nothing is reopened at startup: no project, no circuits (except after an update).
 - The welcome tour is shown by itself once, to someone new. Settings from before it that list
   projects count as seen, and a user who has projects is never shown it unasked (6 December).
 - Adua (`Products/Adua/app`) is the reference for how the interface looks. Item spacing stays
@@ -113,8 +120,12 @@ cargo fmt --all
   given with Open with that no project lists is left unopened if another project is opened:
   accepted.
 - Add a person to `CONTRIBUTORS.md` only with their agreement.
-- Updates are checked for only from Help > Check for updates, never at startup. It opens the
-  release's download page; Dunbrec downloads and installs nothing.
+- Updates are checked for only from Help > Check for updates, never at startup. Nothing is
+  installed without the user's click. An installed copy has "Update now"; portable and
+  development copies open the download page. What was open is reopened after an update only.
+- The update window is laid out as Adua's is (title, close button, status line, actions in the
+  window), not as a message box; Enter does nothing in it.
+- The installer is all-users only; a per-user choice was turned down for now (7 December).
 - Examples are chosen in a large window, categories on the left, not from a submenu.
 - People mustn't have to hunt for parts: palette groups say what a part is, never what circuit it
   is for (examples may be grouped that way); each part is listed once, and other names and uses

@@ -318,9 +318,12 @@ const GUIDE: &[Section] = &[
              “with_bootloader” in its name.",
             "Program files open alongside the circuit. They are built when you press Run or \
              Build.",
-            "Sketches need the Arduino command-line tool and its AVR core. To install them, run \
-             “winget install ArduinoSA.CLI” and then “arduino-cli core install arduino:avr”. \
-             Assembly files need no extra software.",
+            "Sketches need the Arduino command-line tool and its AVR core. When you press Run or \
+             Build without them, Dunbrec offers to install them: press Install, allow Windows to \
+             make changes if it asks, and wait. This needs an internet connection and can take \
+             several minutes; Dunbrec then carries on with what you asked for. To install them \
+             yourself, run “winget install ArduinoSA.CLI” and then “arduino-cli core install \
+             arduino:avr”. Assembly files need no extra software.",
             "A pin is meant for 20 mA at most. If one carries more while the circuit runs, a \
              warning appears beside the speed in the toolbar and in the Values panel.",
             "Not simulated: SPI, I²C, EEPROM, the watchdog timer and serial input.",
@@ -439,9 +442,18 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Updates",
         text: &[
-            "Help > Check for updates… checks for a newer version of Dunbrec and offers a link \
-             to its download page. Dunbrec checks only when you ask, and never installs \
-             anything itself.",
+            "Help > Check for updates… checks for a newer version of Dunbrec. Dunbrec checks \
+             only when you ask, and installs nothing unless you choose Update now.",
+            "Update now downloads the new version, with a Cancel button, and checks that it \
+             arrived as it was published. It then asks about unsaved work, closes, installs and \
+             starts again with your project and open files. Windows asks for an \
+             administrator's permission, and names the publisher as unknown.",
+            "Choosing Keep editing or Cancel at the question about unsaved work, or a save that \
+             fails, cancels the update. Close any other copy of Dunbrec when asked to. Anything \
+             never saved to a file cannot be opened again.",
+            "If the installation is cancelled or fails, the version you had starts again and \
+             says why.",
+            "A portable copy, or one you built yourself, offers the download page instead.",
         ],
         pictures: &[],
     },

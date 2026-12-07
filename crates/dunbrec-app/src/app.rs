@@ -45,6 +45,8 @@ mod run;
 mod simulation;
 #[cfg(test)]
 mod tests;
+mod tools;
+mod update;
 mod viewers;
 mod welcome;
 
@@ -144,6 +146,8 @@ enum Pending {
     /// Close the project, and with it every open circuit, for the welcome tour.
     Tour,
     Quit,
+    /// Quit, and install the update that has been downloaded.
+    Update,
 }
 
 /// A file or folder the user asked to delete, waiting for their answer.
@@ -247,8 +251,16 @@ pub(crate) struct DunbrecApp {
     guide: Guide,
     /// A check for a newer Dunbrec, and the box that says how it went.
     update_check: Option<UpdateCheck>,
-    /// Where that asks; tests ask a stand-in.
-    update_source: String,
+    /// The offer to install the Arduino tools, while it is open.
+    tools_window: Option<tools::ToolsWindow>,
+    /// How they are installed.
+    installer: tools::Installer,
+    /// Where updates come from and how they are installed.
+    updater: updates::Setup,
+    /// A downloaded update waiting for the app to be ready to close.
+    update_ready: Option<updates::Ready>,
+    /// It waits for other copies of Dunbrec to be closed.
+    update_blocked: bool,
     /// The screen shown while no project is open.
     projects_screen: crate::projects_screen::ProjectsScreen,
     /// A circuit is open (opened, made, or imported). With none open the
@@ -397,17 +409,25 @@ impl DunbrecApp {
     /// The app as the command line asks for it.
     pub(crate) fn start(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
         let nothing_asked = matches!(startup, Startup::Nothing);
+        let (startup, report) = match startup {
+            Startup::Updated(report) => (Startup::Nothing, Some(*report)),
+            other => (other, None),
+        };
         let mut app = Self::opened(cc, startup);
         let copies = eframe::storage_dir("Dunbrec").map(|d| d.join("recovery"));
         app.recovery = crate::recovery::Recovery::new(copies);
         app.offer_recovery();
+        if let Some(report) = report {
+            app.after_update(report);
+        }
         app.start_tour_if_new(nothing_asked);
         app
     }
 
     fn opened(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
         match startup {
-            Startup::Nothing => Self::new(cc, None, None),
+            // `start` has taken the report out of an update's.
+            Startup::Nothing | Startup::Updated(_) => Self::new(cc, None, None),
             Startup::Project(path) => Self::new(cc, None, Some(path)),
             Startup::Circuit(circuit) => Self::new(cc, Some(*circuit), None),
             Startup::Failed { path, why } => {
@@ -512,7 +532,11 @@ impl DunbrecApp {
             parts_list: None,
             guide: Guide::default(),
             update_check: None,
-            update_source: updates::LATEST.to_string(),
+            tools_window: None,
+            installer: Default::default(),
+            updater: Default::default(),
+            update_ready: None,
+            update_blocked: false,
             projects_screen: Default::default(),
             circuit_open,
             waiting_circuit,
@@ -1023,6 +1047,7 @@ impl eframe::App for DunbrecApp {
 
     /// Closing as it should: what was not saved was discarded by choice.
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop_installing();
         self.recovery.end();
         self.remove_tour_example();
     }
@@ -1094,6 +1119,7 @@ impl eframe::App for DunbrecApp {
         let live_dc = self.live_dc && !self.program_in_front();
         self.active_mut().refresh_netlist(live_dc);
         self.continue_run(ctx);
+        self.offer_tools_for_a_build();
         self.refresh_signals();
         self.sync_live();
         if self.simulation.sim().is_some_and(|l| !l.paused) {
