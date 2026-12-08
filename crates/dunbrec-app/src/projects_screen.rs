@@ -49,6 +49,8 @@ pub(crate) enum Command {
     /// Make a project for the circuit file that was waiting for one.
     ProjectForWaiting,
     DismissWaiting,
+    /// Drop the circuit that has no circuit file yet.
+    DismissUnsaved,
 }
 
 /// What the screen shows.
@@ -57,6 +59,9 @@ pub(crate) struct View<'a> {
     /// A circuit file the program was started with, which belongs to no
     /// project yet.
     pub waiting: Option<&'a Path>,
+    /// The name of an imported circuit or example the program was started
+    /// with, shown once a project is open.
+    pub unsaved: Option<&'a str>,
 }
 
 /// Projects on one page of the list.
@@ -239,6 +244,22 @@ impl ProjectsScreen {
                         out = Some(Command::DismissWaiting);
                     }
                 });
+            });
+            ui.add_space(14.0);
+        }
+
+        if let Some(name) = view.unsaved {
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(width - 20.0);
+                ui.label(RichText::new(format!("“{name}” is waiting")).strong());
+                ui.label(
+                    "Open or create a project to see it. Dunbrec will then ask you to save \
+                     it there.",
+                );
+                ui.add_space(4.0);
+                if ui.button("Dismiss").clicked() {
+                    out = Some(Command::DismissUnsaved);
+                }
             });
             ui.add_space(14.0);
         }
@@ -614,6 +635,7 @@ mod tests {
                 let view = View {
                     recent,
                     waiting: None,
+                    unsaved: None,
                 };
                 asked.extend(screen.show(ctx, &view));
             });

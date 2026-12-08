@@ -429,7 +429,17 @@ impl DunbrecApp {
             // `start` has taken the report out of an update's.
             Startup::Nothing | Startup::Updated(_) => Self::new(cc, None, None),
             Startup::Project(path) => Self::new(cc, None, Some(path)),
-            Startup::Circuit(circuit) => Self::new(cc, Some(*circuit), None),
+            Startup::Circuit(circuit) => {
+                let (schematic, path) = *circuit;
+                Self::new(cc, Some((schematic, Some(path))), None)
+            }
+            // It waits behind the Projects screen, which says so.
+            Startup::Unsaved(circuit) => {
+                let (schematic, name) = *circuit;
+                let mut app = Self::new(cc, Some((schematic, None)), None);
+                app.active_mut().title = Some(name);
+                app
+            }
             Startup::Failed { path, why } => {
                 let mut app = Self::new(cc, None, None);
                 app.message = Some(Message::file_error("Could not open the file", &path, why));
@@ -1090,9 +1100,11 @@ impl eframe::App for DunbrecApp {
                 self.title = "Dunbrec".into();
             }
             self.menu_bar(ctx);
+            let unsaved = self.circuit_open.then(|| self.active().name());
             let view = crate::projects_screen::View {
                 recent: &self.settings.recent_projects,
                 waiting: self.waiting_circuit.as_deref(),
+                unsaved: unsaved.as_deref(),
             };
             if let Some(command) = self.projects_screen.show(ctx, &view) {
                 self.run_screen_command(command);

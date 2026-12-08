@@ -14,6 +14,8 @@ quotes; git has those.
   keeping the folder through an update is not yet tried.
 - Also in 0.17.0: equations in the assistant (`math.rs`: our own reader of common LaTeX; text
   within a sentence, drawn on their own lines). Not yet tried by the user with a real answer.
+- Also in 0.17.0: an example or import given on the command line is said to be waiting on the
+  Projects screen (it was silently held there before).
 - In 0.16.0, released (7 December): one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
   from a 0.14.99 test installer and it works (7 December); the update window was then restyled
   after Adua's. The released 0.15.0 can't reopen files, so reopening after a successful update
@@ -65,13 +67,13 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 977 tests pass (4 ignored); clippy and fmt clean.
+- 978 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–27
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–27; shown once a project is open
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all

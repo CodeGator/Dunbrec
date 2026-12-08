@@ -57,10 +57,11 @@ const GUIDE: &[Section] = &[
              not tied to Dunbrec: open their project, then pick the circuit in the project \
              panel. If you give Dunbrec a circuit file with Open with, it opens the project \
              that lists it, if that is in the file's folder or a folder above it, and \
-             otherwise offers to make a project for it.",
-            "To try a circuit that already works, open a project and choose File > Open \
+             otherwise offers to make a project for it. A SPICE netlist or KiCad schematic \
+             given that way waits on the Projects screen until you open or create a project.",
+            "To try a circuit that already works, open a project and choose File > Add \
              example…. The examples are grouped by category, and each has a short description. \
-             Open one, press Run, and experiment with it.",
+             Add one, press Run, and experiment with it.",
             "The first time Dunbrec starts it offers a short welcome tour: the window is dimmed \
              except for one part at a time, with a card that says what that part is for. The \
              tour opens a small example to point at, and removes it again when it ends. Use \

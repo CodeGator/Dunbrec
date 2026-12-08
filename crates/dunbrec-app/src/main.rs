@@ -68,9 +68,11 @@ pub(crate) enum Startup {
     Nothing,
     /// A project file (given, or double-clicked).
     Project(PathBuf),
-    /// A circuit, and the file it is saved in: none for one imported, or an
-    /// example.
-    Circuit(Box<(dunbrec_core::Schematic, Option<PathBuf>)>),
+    /// A circuit file, and what it holds.
+    Circuit(Box<(dunbrec_core::Schematic, PathBuf)>),
+    /// A circuit with no circuit file yet, imported or an example, and what
+    /// to call it.
+    Unsaved(Box<(dunbrec_core::Schematic, String)>),
     /// Started again by an update: what was open, and how it went.
     Updated(Box<updates::install::Report>),
     /// A file that could not be opened, to be explained once the app is up.
@@ -90,7 +92,7 @@ fn startup(args: &[OsString]) -> Startup {
                 .and_then(|n| n.checked_sub(1))
                 .and_then(|n| examples::examples().get(n));
             match example {
-                Some(ex) => Startup::Circuit(Box::new(((ex.build)(), None))),
+                Some(ex) => Startup::Unsaved(Box::new(((ex.build)(), ex.name.to_string()))),
                 None => Startup::Nothing,
             }
         }
@@ -115,21 +117,22 @@ fn open(path: PathBuf) -> Startup {
     }
     // SPICE and KiCad files are imported as new, unsaved documents.
     let text = || read_text(&path, MOST_CIRCUIT).map_err(|e| e.to_string());
+    let name = || {
+        path.file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
+    };
     let result = match ext.as_str() {
         "dbr" => dunbrec_io::dbr::load(&path)
-            .map(|s| (s, Some(path.clone())))
+            .map(|s| Startup::Circuit(Box::new((s, path.clone()))))
             .map_err(|e| e.to_string()),
         "kicad_sch" => text()
             .and_then(|t| dunbrec_io::kicad::import(&t).map_err(|e| e.to_string()))
-            .map(|imp| (imp.to_schematic(), None)),
+            .map(|imp| Startup::Unsaved(Box::new((imp.to_schematic(), name())))),
         _ => text()
             .and_then(|t| dunbrec_io::spice::import(&t).map_err(|e| e.to_string()))
-            .map(|imp| (imp.to_schematic(), None)),
+            .map(|imp| Startup::Unsaved(Box::new((imp.to_schematic(), name())))),
     };
-    match result {
-        Ok(circuit) => Startup::Circuit(Box::new(circuit)),
-        Err(why) => Startup::Failed { path, why },
-    }
+    result.unwrap_or_else(|why| Startup::Failed { path, why })
 }
 
 fn main() -> eframe::Result {
@@ -177,7 +180,10 @@ mod startup_tests {
     #[test]
     fn the_command_line_says_what_to_open() {
         assert!(matches!(asked(&[]), Startup::Nothing));
-        assert!(matches!(asked(&["--example", "1"]), Startup::Circuit(_)));
+        assert!(matches!(
+            asked(&["--example", "1"]),
+            Startup::Unsaved(c) if c.1 == examples::examples()[0].name
+        ));
         for bad in ["0", "999", "one"] {
             assert!(matches!(asked(&["--example", bad]), Startup::Nothing));
         }

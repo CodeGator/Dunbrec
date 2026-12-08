@@ -22,6 +22,9 @@ cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
 ```
 
+Nothing is shown without a project. An example or import waits on the Projects screen until one
+is opened or created; a circuit file opens in the project that lists it, if one is found.
+
 ## Workspace
 
 | Crate | Purpose |

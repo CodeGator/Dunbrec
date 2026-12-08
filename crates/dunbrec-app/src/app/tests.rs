@@ -3344,3 +3344,42 @@ fn the_welcome_tour_from_help_asks_about_unsaved_changes_first() {
     f.rig.click("Discard changes");
     assert!(f.rig.app.tour.is_some() && f.rig.app.project.is_none());
 }
+
+#[test]
+fn an_example_given_at_start_waits_and_is_said_to_until_a_project_is_open() {
+    let f = fixture("waiting-example");
+    let project = f.root.join("P").with_extension(crate::project::EXTENSION);
+    let start = || {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let given = (
+            example("RC low-pass filter"),
+            "RC low-pass filter".to_string(),
+        );
+        let app = DunbrecApp::opened(&cc, Startup::Unsaved(Box::new(given)));
+        let mut rig = Rig {
+            ctx,
+            app,
+            time: 0.0,
+            seen: Vec::new(),
+        };
+        rig.settle();
+        rig
+    };
+    let said = "“RC low-pass filter” is waiting";
+    let says = |rig: &Rig| rig.seen.iter().any(|(text, _)| text == said);
+
+    let mut rig = start();
+    assert!(says(&rig), "{:?}", rig.seen);
+    rig.app.open_project(&project);
+    rig.settle();
+    assert!(!says(&rig));
+    assert_eq!(rig.app.active().name(), "RC low-pass filter");
+    assert!(rig.app.name_prompt.is_some(), "asked to save it");
+
+    let mut rig = start();
+    rig.click("Dismiss");
+    assert!(!says(&rig));
+    assert!(!rig.app.circuit_open);
+}
