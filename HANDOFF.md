@@ -12,6 +12,8 @@ quotes; git has those.
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
   reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
   keeping the folder through an update is not yet tried.
+- Also in 0.17.0: equations in the assistant (`math.rs`: our own reader of common LaTeX; text
+  within a sentence, drawn on their own lines). Not yet tried by the user with a real answer.
 - In 0.16.0, released (7 December): one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
   from a 0.14.99 test installer and it works (7 December); the update window was then restyled
   after Adua's. The released 0.15.0 can't reopen files, so reopening after a successful update
@@ -63,7 +65,7 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 970 tests pass (4 ignored); clippy and fmt clean.
+- 977 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing

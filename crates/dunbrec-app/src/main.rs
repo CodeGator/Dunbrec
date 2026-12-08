@@ -35,6 +35,7 @@ mod library;
 mod live;
 mod logic_ui;
 mod markdown;
+mod math;
 mod new_project;
 #[cfg(test)]
 mod ngspice_tests;

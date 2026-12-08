@@ -424,6 +424,9 @@ const GUIDE: &[Section] = &[
              show. It is not sent the spectrum analyser's readings.",
             "Press Enter to send, or Shift+Enter for a new line. A suggested change is made \
              only when you press Apply, and you can reverse it with Undo.",
+            "Equations are set out as in a textbook. Right-click one that is on its own line \
+             and choose Copy equation to get it as LaTeX. Anything Dunbrec cannot draw, such \
+             as a matrix, is shown as it was written.",
             "Parts it adds are drawn beside what they join, with wires, where there is room. \
              Chips and displays with more than eight pins, and parts it cannot place tidily, \
              go below the drawing and are joined by net labels.",
