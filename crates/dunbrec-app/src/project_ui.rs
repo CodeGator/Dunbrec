@@ -305,34 +305,53 @@ impl ProjectPanel {
             if !openable {
                 label = label.weak();
             }
-            let row = ui.selectable_label(selected, label);
-            let row = if openable {
-                row.on_hover_text("Double-click to open")
-            } else {
-                row
-            };
             let open = openable.then(|| Command::OpenSchematic(e.path.clone()));
-            if row.double_clicked()
-                && let Some(command) = open.clone()
-            {
-                out = Some(command);
-            }
-            row.context_menu(|ui| {
-                if let Some(command) = item_menu(ui, &project.root, &e.path, open.clone(), true) {
+            // Only a circuit with source files has anything under it, and an
+            // arrow to hide them.
+            let code = view
+                .code
+                .iter()
+                .find(|c| same(&c.circuit, &e.path))
+                .filter(|c| !c.uses.is_empty());
+            let circuit_row = |ui: &mut Ui| {
+                let row = ui.selectable_label(selected, label);
+                let row = if openable {
+                    row.on_hover_text("Double-click to open")
+                } else {
+                    row
+                };
+                if row.double_clicked()
+                    && let Some(command) = open.clone()
+                {
                     out = Some(command);
                 }
-            });
-            // Only a circuit with source files has anything under it.
-            if let Some(code) = view.code.iter().find(|c| same(&c.circuit, &e.path))
-                && !code.uses.is_empty()
-            {
-                ui.indent(("code", &e.path), |ui| {
+                row.context_menu(|ui| {
+                    if let Some(command) = item_menu(ui, &project.root, &e.path, open.clone(), true)
+                    {
+                        out = Some(command);
+                    }
+                });
+            };
+            if let Some(code) = code {
+                let id = ui.make_persistent_id(("code", &e.path));
+                let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                    ui.ctx(),
+                    id,
+                    true,
+                );
+                let mut command = None;
+                state.show_header(ui, circuit_row).body(|ui| {
                     for u in by_chip(&code.uses) {
-                        if let Some(command) = self.used_row(ui, &project.root, code, u, view) {
-                            out = Some(command);
+                        if let Some(c) = self.used_row(ui, &project.root, code, u, view) {
+                            command = Some(c);
                         }
                     }
                 });
+                if command.is_some() {
+                    out = command;
+                }
+            } else {
+                circuit_row(ui);
             }
         }
         out
