@@ -118,7 +118,12 @@ impl ChipCircuit {
                 } => writeln!(text, "{name} {} {} DC {v:e}", n[0], n[1]),
                 K::Diode { model } => writeln!(text, "{name} {} {} {model}", n[0], n[1]),
                 K::Bjt { model, .. } => {
-                    writeln!(text, "{name} {} {} {} {model}", n[0], n[1], n[2])
+                    let off = self
+                        .models
+                        .iter()
+                        .any(|m| m.name == *model && m.params.contains_key("OFF"));
+                    let off = if off { " OFF" } else { "" };
+                    writeln!(text, "{name} {} {} {} {model}{off}", n[0], n[1], n[2])
                 }
                 K::Vcvs { gain: v }
                 | K::Vccs {
@@ -143,6 +148,7 @@ impl ChipCircuit {
             let params: Vec<String> = model
                 .params
                 .iter()
+                .filter(|(k, _)| k.as_str() != "OFF")
                 .map(|(k, v)| format!("{k}={v:e}"))
                 .collect();
             let _ = writeln!(text, ".model {} {kind}({})", model.name, params.join(" "));
@@ -857,6 +863,45 @@ pub fn uln2003_circuit() -> ChipCircuit {
         c.diode(clamp, out, "vc", "DULN");
         c.diode(substrate, "e", out, "DULN");
     }
+    c
+}
+
+/// A silicon controlled rectifier as the two transistors it is made of: an
+/// NPN whose collector drives the base of a PNP, which in turn feeds the
+/// NPN's base, so that once on each holds the other on. The gate is the NPN's
+/// base, behind a small resistor, and the resistor from there to the cathode
+/// sets how much current it takes to start (about 0.7 V over it, and the
+/// current that holds it on is the same again). About 1 V is left across it
+/// when on. Ports: A, K, G.
+pub fn scr_circuit() -> ChipCircuit {
+    let mut c = ChipCircuit {
+        name: "SCR",
+        title: "Silicon controlled rectifier (Dunbrec's model)",
+        ports: &["a", "k", "g"],
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new("QSCRN", ModelKind::Npn)
+                .with("IS", 1e-14)
+                .with("BF", 100.0)
+                .with("OFF", 1.0)
+                .with("CJE", 20e-12)
+                .with("CJC", 20e-12)
+                .with("TF", 0.3e-6)
+                .with("RC", 0.05),
+            DeviceModel::new("QSCRP", ModelKind::Pnp)
+                .with("IS", 1e-14)
+                .with("BF", 30.0)
+                .with("OFF", 1.0)
+                .with("CJE", 20e-12)
+                .with("CJC", 20e-12)
+                .with("TF", 0.3e-6)
+                .with("RC", 0.05),
+        ],
+    };
+    c.r("RG", "g", "b", 50.0);
+    c.r("RGK", "b", "k", 1e3);
+    c.bjt("QN", Polarity::N, ["m", "b", "k"], "QSCRN");
+    c.bjt("QP", Polarity::P, ["b", "m", "a"], "QSCRP");
     c
 }
 

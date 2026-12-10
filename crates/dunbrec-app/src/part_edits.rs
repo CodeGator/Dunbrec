@@ -317,6 +317,7 @@ const KINDS: &[(&str, &str, &str)] = &[
         "default, or the peak segment current in amps such as 20m",
     ),
     ("uln2003", "default", "the word default"),
+    ("scr", "default", "the word default"),
     ("74hc4051", "default", "the word default"),
     ("led", "red", COLOURS),
     ("ledbar", "red", COLOURS),
@@ -491,6 +492,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             )
         }
         "uln2003" => (K::Uln2003, "ULN2003 Darlington array".to_string()),
+        "scr" => (K::Scr, "SCR (thyristor)".to_string()),
         "74hc4051" => (
             K::Hc4051 {
                 r_on: HC4051_DEFAULT_R_ON,

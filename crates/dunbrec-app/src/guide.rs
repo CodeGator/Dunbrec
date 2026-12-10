@@ -170,8 +170,10 @@ const GUIDE: &[Section] = &[
             "• Switches and relays: Switches, push buttons, relays, the CD4066 analog \
              switch and the 74HC4051 multiplexer. Double-click a switch to change it, even while the circuit is running. A \
              push button stays pressed while you hold the mouse button on it.",
-            "• Diodes: General-purpose and zener diodes, and specific part numbers such as the \
-             1N4148, 1N4001, 1N4007 and 1N5819.",
+            "• Diodes: General-purpose and zener diodes, specific part numbers such as the \
+             1N4148, 1N4001, 1N4007 and 1N5819, and an SCR (thyristor). An SCR blocks until a \
+             pulse of about 1 mA into its gate (G) turns it on, then stays on until the current \
+             through it stops. See the Latching SCR alarm example.",
             "• Transistors: General-purpose bipolar transistors and MOSFETs, the 2N3904 and \
              2N3906, the BC547B and BC557B, the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
              (see below).",

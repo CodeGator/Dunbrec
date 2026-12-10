@@ -1182,6 +1182,7 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Cd4066 { .. } => "CD4066B".into(),
         ComponentKind::Hc4051 { .. } => "74HC4051".into(),
         ComponentKind::Uln2003 => "ULN2003".into(),
+        ComponentKind::Scr => "SCR".into(),
         ComponentKind::Max7219 { .. } => "MAX7219".into(),
         ComponentKind::Hc595 => "74HC595".into(),
     }

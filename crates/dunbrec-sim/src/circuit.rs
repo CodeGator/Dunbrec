@@ -851,6 +851,10 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             let model = dunbrec_core::uln2003_circuit().into();
             Box::new(Composite::new(name, model, &e.nodes)?)
         }
+        ComponentKind::Scr => {
+            let model = dunbrec_core::scr_circuit().into();
+            Box::new(Composite::new(name, model, &e.nodes)?)
+        }
         &ComponentKind::Hc4051 { r_on } => {
             check_positive(e, "on resistance", r_on)?;
             Box::new(Composite::new(name, hc4051(), &e.nodes)?)

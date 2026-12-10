@@ -606,6 +606,10 @@ pub(crate) struct BjtParams {
     /// Forward and reverse transit times.
     pub tf: f64,
     pub tr: f64,
+    /// Starts the first DC iteration with the junctions off rather than just
+    /// on (SPICE's `OFF`), for a transistor in a latch, so that it is found
+    /// off and not half on.
+    pub off: bool,
 }
 
 impl BjtParams {
@@ -642,6 +646,7 @@ impl BjtParams {
             },
             tf: m.get_or("TF", 0.0),
             tr: m.get_or("TR", 0.0),
+            off: m.get_or("OFF", 0.0) != 0.0,
         }
     }
 
@@ -879,6 +884,7 @@ impl Device for Bjt {
         }
         let (raw_be, raw_bc) = self.junctions(|n| s.iterate_voltage(n));
         let (vbe, vbc) = match self.v_last.get() {
+            None if self.p.off => (0.0, 0.0),
             None => (self.vcrit_be, 0.0),
             Some((old_be, old_bc)) => (
                 pnjlim(raw_be, old_be, self.p.nf * VT, self.vcrit_be),
@@ -1332,6 +1338,7 @@ mod tests {
             cjc: no_caps(),
             tf: 0.0,
             tr: 0.0,
+            off: false,
         };
         for (vbe, vbc) in [(0.65, -5.0), (0.75, 0.3), (0.5, 0.6), (0.7, -0.1)] {
             let op = bjt_eval(&p, vbe, vbc);

@@ -79,6 +79,7 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Hc595
                     | ComponentKind::Max7219 { .. }
                     | ComponentKind::Uln2003
+                    | ComponentKind::Scr
                     | ComponentKind::Hc4051 { .. }
             )
         })

@@ -295,6 +295,7 @@ impl Properties {
                 changed
             }
             ComponentKind::Uln2003 => description(ui, ABOUT_ULN2003),
+            ComponentKind::Scr => description(ui, ABOUT_SCR),
             ComponentKind::Max7219 { segment_current } => {
                 let changed = self.value(ui, id, "Segment current", "A", segment_current);
                 help_row(ui, ABOUT_MAX7219);
@@ -1279,6 +1280,11 @@ const ABOUT_ULN2003: &str = "Seven switches to ground. 5 V on IN1 lets OUT1 pull
     lamp or a display digit down, up to 500 mA, leaving about 1 V across the switch. Join \
     COM to the supply of a relay or motor, for the diodes that take what a coil gives back.";
 
+const ABOUT_SCR: &str = "Blocks current from A to K until a pulse of about 1 mA into G turns \
+    it on. It then stays on, with about 1 V across it, however the gate changes, until the \
+    current through it falls below about 1 mA. Blocks current the other way. Use it with a \
+    resistor in series, so that it is not asked to carry more than a real one could.";
+
 const ABOUT_HC4051: &str = "While /E is low, joins Z to one of Y0 to Y7: S0, S1 and S2 give \
     its number in binary. Signals pass either way. Connect VCC and GND; VEE usually goes to \
     ground. That the real chip passes only signals between VEE and VCC is not simulated.";
@@ -1539,6 +1545,7 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::VoltageSource { .. } => "Voltage source",
         ComponentKind::CurrentSource { .. } => "Current source",
         ComponentKind::Diode { .. } => "Diode",
+        ComponentKind::Scr => "SCR (thyristor)",
         ComponentKind::Bjt {
             polarity: Polarity::N,
             ..

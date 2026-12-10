@@ -421,6 +421,7 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::VoltageSource { waveform } => voltage_source(&mut p, waveform),
         ComponentKind::CurrentSource { .. } => current_source(&mut p),
         ComponentKind::Diode { .. } => diode(&mut p, zener),
+        ComponentKind::Scr => scr(&mut p),
         ComponentKind::Led { .. } => led(&mut p),
         ComponentKind::LedBar { .. } => led_bar(&mut p),
         // The digit itself is drawn from `segment_area`.
@@ -691,6 +692,16 @@ fn diode(p: &mut Vec<Prim>, zener: bool) -> Pos2 {
     } else {
         p.push(line(&[(0.6, -0.6), (0.6, 0.6)]));
     }
+    pos2(0.0, -1.1)
+}
+
+/// An SCR: a diode with a gate coming in at its cathode.
+fn scr(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-0.6, 0.0)]));
+    p.push(line(&[(0.6, 0.0), (2.0, 0.0)]));
+    p.push(filled(&[(-0.6, -0.6), (-0.6, 0.6), (0.6, 0.0)]));
+    p.push(line(&[(0.6, -0.6), (0.6, 0.6)]));
+    p.push(line(&[(0.6, 0.6), (1.0, 1.0), (1.0, 2.0)]));
     pos2(0.0, -1.1)
 }
 

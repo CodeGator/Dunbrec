@@ -135,6 +135,7 @@ const VOLTAGE_SOURCE: &[PinDef] = &[pin("+", 0, -2), pin("-", 0, 2)];
 /// from `in` to `out`). Matches SPICE `I<name> in out <value>`.
 const CURRENT_SOURCE: &[PinDef] = &[pin("in", 0, 2), pin("out", 0, -2)];
 const DIODE: &[PinDef] = &[pin("A", -2, 0), pin("K", 2, 0)];
+const SCR: &[PinDef] = &[pin("A", -2, 0), pin("K", 2, 0), pin("G", 1, 2)];
 const BJT: &[PinDef] = &[pin("C", 2, -2), pin("B", -2, 0), pin("E", 2, 2)];
 const MOSFET: &[PinDef] = &[pin("D", 2, -2), pin("G", -2, 0), pin("S", 2, 2)];
 const JUNCTION: &[PinDef] = &[pin("j", 0, 0)];
@@ -1201,6 +1202,12 @@ pub enum ComponentKind {
         ratio: f64,
     },
 
+    /// A silicon controlled rectifier (thyristor): blocks both ways until a
+    /// pulse of current into the gate turns it on from anode to cathode, and
+    /// then conducts until its current falls below the holding current.
+    /// Pins A, K, G.
+    Scr,
+
     // ---- Lights ----
     /// A light-emitting diode: a real one, which needs a resistor in series
     /// and shines according to its current.
@@ -1434,6 +1441,10 @@ pub fn chip_subckt(kind: &ComponentKind) -> Option<(&'static str, &'static str)>
             static ULN2003: LazyLock<String> =
                 LazyLock::new(|| crate::chips::uln2003_circuit().spice());
             Some(("ULN2003", ULN2003.as_str()))
+        }
+        ComponentKind::Scr => {
+            static SCR: LazyLock<String> = LazyLock::new(|| crate::chips::scr_circuit().spice());
+            Some(("SCR", SCR.as_str()))
         }
         _ => None,
     }
@@ -1669,6 +1680,7 @@ impl ComponentKind {
             ComponentKind::VoltageSource { .. } => VOLTAGE_SOURCE,
             ComponentKind::CurrentSource { .. } => CURRENT_SOURCE,
             ComponentKind::Diode { .. } | ComponentKind::Led { .. } => DIODE,
+            ComponentKind::Scr => SCR,
             ComponentKind::Bjt { .. } => BJT,
             ComponentKind::Mosfet { .. } => MOSFET,
             ComponentKind::MultiSwitch { form, .. } => match form {
@@ -1747,6 +1759,7 @@ impl ComponentKind {
             ComponentKind::VoltageSource { .. } => "V",
             ComponentKind::CurrentSource { .. } => "I",
             ComponentKind::Diode { .. } => "D",
+            ComponentKind::Scr => "Q",
             ComponentKind::Bjt { .. } => "Q",
             ComponentKind::Mosfet { .. } => "M",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",

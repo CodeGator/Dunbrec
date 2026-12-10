@@ -292,6 +292,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "SCR (thyristor)",
+            group: "Diodes",
+            make: || ComponentKind::Scr,
+        },
+        PaletteEntry {
             name: "NPN transistor",
             group: "Transistors",
             make: || ComponentKind::Bjt {
@@ -762,6 +767,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::CurrentSource { .. } => "",
         K::Diode { model } if model == "1N34A" => "radio detector",
         K::Diode { .. } => "",
+        K::Scr => "thyristor silicon controlled rectifier latch dimmer",
         K::Bjt { .. } => "bjt",
         K::Mosfet { .. } => "transistor fet",
         K::Switch { momentary, .. } => {

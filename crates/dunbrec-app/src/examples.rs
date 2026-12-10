@@ -210,6 +210,12 @@ pub(crate) fn examples() -> &'static [Example] {
             build: opto_coupler,
         },
         Example {
+            name: "Latching SCR alarm",
+            category: Category::Timers,
+            about: "Press START and the LED stays on until RESET: an SCR holds itself on",
+            build: scr_latch,
+        },
+        Example {
             name: "Split ±15 V power supply",
             category: Category::Power,
             about: "A centre-tapped transformer, a bridge, a 7815 and a 7915",
@@ -1000,6 +1006,54 @@ pub(crate) fn square_wave_harmonics() -> Schematic {
     )
 }
 
+/// A 12 V supply lights an LED through an SCR. A short press of START puts a
+/// little current into the gate, which turns the SCR on, and it stays on after
+/// the button is let go. RESET shorts the SCR for a moment, which stops its
+/// current and turns it off.
+pub(crate) fn scr_latch() -> Schematic {
+    let mut s = Schematic::new();
+    let button = || K::Switch {
+        closed: false,
+        r_on: SWITCH_R_ON,
+        r_off: SWITCH_R_OFF,
+        momentary: true,
+    };
+    place(
+        &mut s,
+        K::VoltageSource {
+            waveform: Waveform::Dc(12.0),
+        },
+        0,
+        0,
+        Rotation::R0,
+    ); // (0,-2) (0,2)
+    wire(&mut s, &[(0, 2), (0, 5), (30, 5), (30, -8)]);
+    place(&mut s, K::Ground, 0, 5, Rotation::R0);
+    // The supply, a resistor and the LED, anode first, to the SCR.
+    place(&mut s, r(470.0), 10, -8, Rotation::R0); // (8,-8) (12,-8)
+    let red = K::Led {
+        colour: LedColour::Red,
+    };
+    place(&mut s, red, 16, -8, Rotation::R0); // A (14,-8) K (18,-8)
+    place(&mut s, K::Scr, 24, -8, Rotation::R0); // A (22,-8) K (26,-8) G (25,-6)
+    wire(&mut s, &[(0, -2), (0, -8), (8, -8)]);
+    wire(&mut s, &[(12, -8), (14, -8)]);
+    wire(&mut s, &[(18, -8), (22, -8)]);
+    wire(&mut s, &[(26, -8), (30, -8)]);
+    // RESET across the SCR.
+    place(&mut s, button(), 24, -13, Rotation::R0); // (22,-13) (26,-13)
+    wire(&mut s, &[(22, -8), (22, -13)]);
+    wire(&mut s, &[(26, -13), (30, -13), (30, -8)]);
+    s.add_label("ANODE", Point::new(22, -10));
+    // START: from the supply through a resistor to the gate.
+    place(&mut s, button(), 10, -2, Rotation::R0); // (8,-2) (12,-2)
+    place(&mut s, r(4.7e3), 16, -2, Rotation::R0); // (14,-2) (18,-2)
+    wire(&mut s, &[(0, -2), (8, -2)]);
+    wire(&mut s, &[(12, -2), (14, -2)]);
+    wire(&mut s, &[(18, -2), (25, -2), (25, -6)]);
+    s
+}
+
 /// The closed switch puts 11 mA through the opto-coupler's LED, which turns
 /// on its transistor to light an LED from a 12 V supply of its own. Open the
 /// switch to put it out.
@@ -1532,6 +1586,11 @@ mod tests {
                     assert!(op.voltage_by_name("OUT").unwrap().abs() < 0.05);
                     continue;
                 }
+                // Waiting for START: the SCR blocks and the LED is dark.
+                "Latching SCR alarm" => {
+                    assert!(op.voltage_by_name("ANODE").unwrap() > 10.0);
+                    continue;
+                }
                 "Binary counter" => {
                     assert!(
                         ["Q0", "Q1", "Q2", "Q3"].iter().all(|q| !high(q)),
@@ -1601,6 +1660,37 @@ mod tests {
                 .iter()
                 .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)))
         })
+    }
+
+    #[test]
+    fn the_scr_example_stays_on_after_start_is_let_go_until_reset() {
+        use dunbrec_sim::{Transient, TransientOptions};
+        let s = scr_latch();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        let mut sim = Transient::new(circuit, TransientOptions::free_running(10e-6)).unwrap();
+        // RESET is placed before START.
+        let switches: Vec<usize> = (0..netlist.elements.len())
+            .filter(|&i| matches!(netlist.elements[i].kind, K::Switch { .. }))
+            .collect();
+        let (reset, start) = (switches[0], switches[1]);
+        let anode = netlist.node_by_name("ANODE").unwrap().0;
+        let press = |sim: &mut Transient, which: usize, closed: bool, until: f64| {
+            let mut element = netlist.elements[which].clone();
+            if let K::Switch { closed: c, .. } = &mut element.kind {
+                *c = closed;
+            }
+            assert!(sim.update_element(which, &element, &s.models).unwrap());
+            while sim.time() < until {
+                sim.step().unwrap();
+            }
+            sim.sample().voltages[anode]
+        };
+        assert!(press(&mut sim, start, false, 1e-3) > 10.0, "waiting");
+        assert!(press(&mut sim, start, true, 2e-3) < 2.0, "started");
+        assert!(press(&mut sim, start, false, 3e-3) < 2.0, "latched");
+        assert!(press(&mut sim, reset, true, 4e-3) < 0.1, "shorted");
+        assert!(press(&mut sim, reset, false, 5e-3) > 10.0, "reset");
     }
 
     #[test]

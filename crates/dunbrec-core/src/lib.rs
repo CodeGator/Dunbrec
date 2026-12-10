@@ -18,7 +18,7 @@ pub mod units;
 
 pub use chips::{
     ChipCircuit, ChipElement, connector_circuit, lm317_circuit, lm386_circuit, lm7805_circuit,
-    opamp_circuit, regulator_circuit, uln2003_circuit,
+    opamp_circuit, regulator_circuit, scr_circuit, uln2003_circuit,
 };
 pub use models::{DeviceModel, ModelKind, ModelLibrary, OPTO_BETA, opto_models};
 pub use netlist::{
