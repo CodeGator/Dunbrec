@@ -7,7 +7,7 @@ Suggested first three: tidy a selection only, "why isn't this working?" checks, 
 
 ## Layout and editing
 
-- [x] Tidy circuit (Edit menu): redraw the whole circuit with rails, columns and new wires; Undo
+- [x] Layout circuit (Edit menu): redraw the whole circuit with rails, columns and new wires; Undo
   takes it back, and instrument probes follow their nets.
 - [ ] Tidy selection only: redraw just the selected parts and leave the rest alone.
 - [ ] Tidy options: signal flow left to right or top to bottom, keep or drop labels.

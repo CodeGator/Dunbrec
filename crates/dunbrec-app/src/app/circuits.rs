@@ -17,7 +17,7 @@ impl DunbrecApp {
                 circuit.canvas.centre_again();
                 if lost > 0 {
                     self.message = Some(Message::info(
-                        "Circuit tidied",
+                        "Circuit laid out",
                         format!(
                             "{lost} instrument probe(s) were on nets with no pin to move them                              to, so they were taken off."
                         ),
@@ -26,7 +26,7 @@ impl DunbrecApp {
             }
             Err(why) => {
                 self.message = Some(Message::info(
-                    "Could not tidy the circuit",
+                    "Could not lay out the circuit",
                     format!("The circuit was left as it is: {why}."),
                 ));
             }
