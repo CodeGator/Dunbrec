@@ -6,7 +6,7 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-07)
+## Status (2026-12-12)
 
 - **0.16.0** is released and published. **0.17.0** is on branch `0.17.0`.
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
@@ -14,6 +14,12 @@ quotes; git has those.
   keeping the folder through an update is not yet tried.
 - Also in 0.17.0: equations in the assistant (`math.rs`: our own reader of common LaTeX; text
   within a sentence, drawn on their own lines). Not yet tried by the user with a real answer.
+- Also in 0.17.0 (12 December, not yet tried by the user): Edit > Layout circuit (redraws rails, columns and
+  wires; Undo restores; probes follow their nets); the DC transfer window sweeps a resistor or
+  potentiometer, or the temperature; a circuit temperature (Simulate > Temperature window, saved
+  with the circuit, shown in Celsius or Fahrenheit by a setting) used by the operating point, scope,
+  Bode plotter and sweeps. Diodes, LEDs, BJTs and MOSFETs follow it; resistors and capacitors don't.
+  Not in SPICE import/export (`.TEMP`).
 - Also in 0.17.0: an example or import given on the command line is said to be waiting on the
   Projects screen (it was silently held there before).
 - In 0.16.0, released (7 December): one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
@@ -67,7 +73,7 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 978 tests pass (4 ignored); clippy and fmt clean.
+- 995 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
