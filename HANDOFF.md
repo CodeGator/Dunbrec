@@ -6,10 +6,34 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-07)
+## Status (2026-12-12)
 
-- **0.15.0** is released and published. **0.16.0** is on branch `0.16.0`.
-- In 0.16.0: one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
+- **0.16.0** is released and published. **0.17.0** is on branch `0.17.0`.
+- In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
+  reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
+  keeping the folder through an update is not yet tried.
+- Also in 0.17.0: equations in the assistant (`math.rs`: our own reader of common LaTeX; text
+  within a sentence, drawn on their own lines). Not yet tried by the user with a real answer.
+- Also in 0.17.0 (12 December, not yet tried by the user): Edit > Layout circuit (redraws rails, columns and
+  wires; Undo restores; probes follow their nets); the DC transfer window sweeps a resistor or
+  potentiometer, or the temperature; a circuit temperature (Simulate > Temperature window, saved
+  with the circuit, shown in Celsius or Fahrenheit by a setting) used by the operating point, scope,
+  Bode plotter and sweeps. Diodes, LEDs, BJTs and MOSFETs follow it; resistors and capacitors don't.
+  Not in SPICE import/export (`.TEMP`).
+- Also in 0.17.0 (12 December, not yet tried by the user): the 74HC165, 74HC138, CD4511, 74HC151,
+  74HC157 and 74HC14 (`ComponentKind::LogicIc`). The CD4511's 6 and 9 without tails and the 74HC14's
+  2.2 V / 1.4 V switching points are from memory, not checked against data sheets. Six examples
+  use them (29 to 34; two use a bus). Their layouts have not been looked at in the app.
+- Also in 0.17.0 (12 December, not yet tried by the user): the TIP120 (a library transistor), the bridge
+  rectifier (`BridgeRectifier`) and the TL431 (`Tl431`), the last two made from a chip circuit as the SCR
+  is. Their figures are fits to typical data sheet values. Examples 35 to 37 use them; example 38 is a TIP120 motor driver with a flyback diode (the motor is the held-still `DcMotor`). Not looked at
+  in the app.
+- Also (12 December, not tried in the app, no examples yet): `Ldr`, `Thermistor`, `Lamp`, `Buzzer` and
+  `DcMotor`. The LDR and thermistor are resistors set at build time (lux slider; the circuit temperature).
+  The lamp and buzzer are fixed resistors; the motor is a winding (R + L) with no back-EMF. No servo.
+- Also in 0.17.0: an example or import given on the command line is said to be waiting on the
+  Projects screen (it was silently held there before).
+- In 0.16.0, released (7 December): one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
   from a 0.14.99 test installer and it works (7 December); the update window was then restyled
   after Adua's. The released 0.15.0 can't reopen files, so reopening after a successful update
   shows for real only after the release following 0.16.0.
@@ -60,13 +84,13 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 970 tests pass (4 ignored); clippy and fmt clean.
+- 1027 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–27
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–38; shown once a project is open
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all

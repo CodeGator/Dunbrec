@@ -44,7 +44,7 @@ use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
     CD4066_DEFAULT_R_ON, Chip, CommonPin, ComponentId, ComponentKind as K, ConnectorForm,
     DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, HC4051_DEFAULT_R_ON,
-    LedColour, MAX7219_DEFAULT_CURRENT, MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind,
+    LedColour, LogicIc, MAX7219_DEFAULT_CURRENT, MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind,
     ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Plug, Point, Polarity, RegulatorPart, RelayForm,
     Rotation, Schematic, SwitchForm, Waveform, build_netlist,
 };
@@ -209,6 +209,15 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("capacitor", "100n", "farads"),
     ("inductor", "1m", "henries"),
     ("potentiometer", "10k", "total ohms"),
+    ("lamp", "6@0.2", "volts@amps rated, such as 6@0.2"),
+    ("buzzer", "5", "its rated volts"),
+    ("motor", "10@2m", "winding ohms@henries"),
+    ("ldr", "100", "the light on it in lux: 0.1 to 100000"),
+    (
+        "thermistor",
+        "10k",
+        "ohms at 25 C, or ohms@beta such as 10k@3950",
+    ),
     ("speaker", "8", "its impedance in ohms: 4, 8 or 16"),
     (
         "microphone",
@@ -261,7 +270,7 @@ const KINDS: &[(&str, &str, &str)] = &[
         "generic",
         "generic, zener (5.1 V), or a model such as 1N4148, 1N4001 or 1N5819",
     ),
-    ("npn", "generic", "generic, 2N3904 or BC547B"),
+    ("npn", "generic", "generic, 2N3904, BC547B or TIP120"),
     ("pnp", "generic", "generic, 2N3906 or BC557B"),
     ("nmos", "generic", "generic, 2N7000 or IRF540N"),
     ("pmos", "generic", "generic"),
@@ -311,12 +320,21 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("logicled", "default", "the word default"),
     ("cd4066", "default", "the word default"),
     ("74hc595", "default", "the word default"),
+    ("74hc165", "default", "the word default"),
+    ("74hc138", "default", "the word default"),
+    ("cd4511", "default", "the word default"),
+    ("74hc151", "default", "the word default"),
+    ("74hc157", "default", "the word default"),
+    ("74hc14", "default", "the word default"),
     (
         "max7219",
         "default",
         "default, or the peak segment current in amps such as 20m",
     ),
     ("uln2003", "default", "the word default"),
+    ("scr", "default", "the word default"),
+    ("bridge", "default", "the word default"),
+    ("tl431", "default", "the word default"),
     ("74hc4051", "default", "the word default"),
     ("led", "red", COLOURS),
     ("ledbar", "red", COLOURS),
@@ -383,6 +401,11 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "capacitor" => capacitor(value)?,
         "inductor" => inductor(value)?,
         "potentiometer" => potentiometer(value)?,
+        "ldr" => ldr(value)?,
+        "lamp" => lamp(value)?,
+        "buzzer" => buzzer(value)?,
+        "motor" => motor(value)?,
+        "thermistor" => thermistor(value)?,
         "microphone" => microphone(value)?,
         "speaker" => speaker(value)?,
         "transformer" | "transformer-ct" => transformer(word, value)?,
@@ -479,6 +502,12 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "spdt" | "dpst" | "dpdt" => multi_switch(word, value)?,
         "button" => push_button(value)?,
         "74hc595" => (K::Hc595, "74HC595 shift register".to_string()),
+        "74hc165" => logic_ic(LogicIc::Hc165),
+        "74hc138" => logic_ic(LogicIc::Hc138),
+        "cd4511" => logic_ic(LogicIc::Cd4511),
+        "74hc151" => logic_ic(LogicIc::Hc151),
+        "74hc157" => logic_ic(LogicIc::Hc157),
+        "74hc14" => logic_ic(LogicIc::Hc14),
         "max7219" => {
             let segment_current = if value.eq_ignore_ascii_case("default") {
                 MAX7219_DEFAULT_CURRENT
@@ -491,6 +520,9 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             )
         }
         "uln2003" => (K::Uln2003, "ULN2003 Darlington array".to_string()),
+        "scr" => (K::Scr, "SCR (thyristor)".to_string()),
+        "bridge" => (K::BridgeRectifier, "Bridge rectifier".to_string()),
+        "tl431" => (K::Tl431, "TL431 shunt regulator".to_string()),
         "74hc4051" => (
             K::Hc4051 {
                 r_on: HC4051_DEFAULT_R_ON,
@@ -555,11 +587,23 @@ fn usual_word(word: &str) -> &str {
         "res" => "resistor",
         "ind" => "inductor",
         "pot" => "potentiometer",
+        "photoresistor" | "photocell" | "light-dependent-resistor" => "ldr",
+        "ntc" | "ntc-thermistor" => "thermistor",
+        "bulb" => "lamp",
+        "dc-motor" => "motor",
         "loudspeaker" => "speaker",
         "mic" | "electret" => "microphone",
         "7805" => "lm7805",
         "317" => "lm317",
         "595" | "hc595" => "74hc595",
+        "bridge-rectifier" | "bridgerectifier" | "rectifier-bridge" => "bridge",
+        "431" => "tl431",
+        "165" | "hc165" => "74hc165",
+        "138" | "hc138" => "74hc138",
+        "4511" | "cd4511b" | "hc4511" => "cd4511",
+        "151" | "hc151" => "74hc151",
+        "157" | "hc157" => "74hc157",
+        "14" | "hc14" | "7414" | "74hct14" => "74hc14",
         "4051" | "cd4051" | "hc4051" => "74hc4051",
         "7812" => "lm7812",
         "7815" => "lm7815",
@@ -591,6 +635,10 @@ fn usual_word(word: &str) -> &str {
 }
 
 /// A regulator of the later kinds.
+fn logic_ic(part: LogicIc) -> (K, String) {
+    (K::LogicIc { part }, part.name().to_string())
+}
+
 fn regulator(part: RegulatorPart) -> (K, String) {
     (K::Regulator { part }, format!("{} regulator", part.name()))
 }
@@ -712,6 +760,92 @@ fn potentiometer(value: &str) -> Result<(K, String), String> {
             wiper: 0.5,
         },
         format!("potentiometer {}", format_value(v, "Ω")),
+    ))
+}
+
+/// A filament lamp, by its rated volts and amps.
+fn lamp(value: &str) -> Result<(K, String), String> {
+    let (v, i) = if value.eq_ignore_ascii_case("default") {
+        ("6", "0.2")
+    } else {
+        value
+            .split_once('@')
+            .ok_or("write the value as volts@amps, such as 6@0.2.")?
+    };
+    let (voltage, current) = (positive(v)?, positive(i)?);
+    Ok((
+        K::Lamp { voltage, current },
+        format!(
+            "{} {} lamp",
+            format_value(voltage, "V"),
+            format_value(current, "A")
+        ),
+    ))
+}
+
+/// A buzzer, by its rated voltage.
+fn buzzer(value: &str) -> Result<(K, String), String> {
+    let voltage = if value.eq_ignore_ascii_case("default") {
+        5.0
+    } else {
+        positive(value)?
+    };
+    Ok((
+        K::Buzzer { voltage },
+        format!("{} buzzer", format_value(voltage, "V")),
+    ))
+}
+
+/// A DC motor, by its winding.
+fn motor(value: &str) -> Result<(K, String), String> {
+    let (r, l) = if value.eq_ignore_ascii_case("default") {
+        ("10", "2m")
+    } else {
+        value
+            .split_once('@')
+            .ok_or("write the value as ohms@henries, such as 10@2m.")?
+    };
+    let (resistance, inductance) = (positive(r)?, positive(l)?);
+    Ok((
+        K::DcMotor {
+            resistance,
+            inductance,
+        },
+        format!("{} DC motor", format_value(resistance, "Ω")),
+    ))
+}
+
+/// A light-dependent resistor, by the light on it.
+fn ldr(value: &str) -> Result<(K, String), String> {
+    let (least, most) = dunbrec_core::LDR_LUX_RANGE;
+    let lux = if value.eq_ignore_ascii_case("default") {
+        100.0
+    } else {
+        positive(value)?
+    };
+    if !(least..=most).contains(&lux) {
+        return Err(format!("the light is {least} to {most} lux."));
+    }
+    Ok((
+        K::Ldr { lux },
+        format!("light-dependent resistor, {lux} lux"),
+    ))
+}
+
+/// An NTC thermistor, by its resistance at 25 degrees and perhaps its beta.
+fn thermistor(value: &str) -> Result<(K, String), String> {
+    let (ohms, beta) = match value.split_once('@') {
+        Some((ohms, beta)) => (ohms, positive(beta)?),
+        None => (value, 3950.0),
+    };
+    let r25 = if ohms.eq_ignore_ascii_case("default") {
+        10e3
+    } else {
+        positive(ohms)?
+    };
+    Ok((
+        K::Thermistor { r25, beta },
+        format!("{} NTC thermistor, B {beta}", format_value(r25, "Ω")),
     ))
 }
 

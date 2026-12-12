@@ -159,6 +159,7 @@ impl DunbrecApp {
                 }
             }
             S::DismissWaiting => self.waiting_circuit = None,
+            S::DismissUnsaved => self.close_all_circuits(),
         }
     }
 

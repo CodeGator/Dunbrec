@@ -237,6 +237,7 @@ fn write_netlist(
             | K::Cd4066 { .. }
             | K::Hc4051 { .. }
             | K::Hc595
+            | K::LogicIc { .. }
             | K::Max7219 { .. } => continue,
             K::OpAmp { part } => match dunbrec_core::schematic::opamp_subckt(part) {
                 Some((name, text)) => {
@@ -262,7 +263,14 @@ fn write_netlist(
                 )
             }
             &K::Connector { form, plug } => connector(d, &n, form, plug),
-            K::Lm386 | K::Lm7805 | K::Lm317 | K::Regulator { .. } | K::Uln2003 => {
+            K::Lm386
+            | K::Lm7805
+            | K::Lm317
+            | K::Regulator { .. }
+            | K::Uln2003
+            | K::Scr
+            | K::BridgeRectifier
+            | K::Tl431 => {
                 let (name, text) =
                     dunbrec_core::schematic::chip_subckt(&e.kind).expect("a chip with a model");
                 if !subckts.contains(&text) {
@@ -277,6 +285,59 @@ fn write_netlist(
                     n[0],
                     n[1],
                     num(*resistance)
+                )
+            }
+            K::Ldr { lux } => {
+                let ohms = e.kind.sensor_resistance(0.0).unwrap_or_default();
+                format!(
+                    "* light-dependent resistor {d}, at {} lux
+{} {} {} {}",
+                    num(*lux),
+                    element_name('R', d),
+                    n[0],
+                    n[1],
+                    num(ohms)
+                )
+            }
+            K::Lamp { .. } | K::Buzzer { .. } => {
+                let ohms = e.kind.load_resistance().unwrap_or_default();
+                format!(
+                    "* {d}, a load of fixed resistance
+{} {} {} {}",
+                    element_name('R', d),
+                    n[0],
+                    n[1],
+                    num(ohms)
+                )
+            }
+            &K::DcMotor {
+                resistance,
+                inductance,
+            } => {
+                let inner = unused_net(&names, format!("{}_x", sanitize(d)));
+                format!(
+                    "* motor {d}, held still
+{} {} {inner} {}
+{} {inner} {} {}",
+                    element_name('R', d),
+                    n[0],
+                    num(resistance),
+                    element_name('L', d),
+                    n[1],
+                    num(inductance)
+                )
+            }
+            K::Thermistor { .. } => {
+                let celsius = netlist.temperature.unwrap_or(27.0);
+                let ohms = e.kind.sensor_resistance(celsius).unwrap_or_default();
+                format!(
+                    "* thermistor {d}, at {} degrees C
+{} {} {} {}",
+                    num(celsius),
+                    element_name('R', d),
+                    n[0],
+                    n[1],
+                    num(ohms)
                 )
             }
             K::Capacitor {

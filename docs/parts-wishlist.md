@@ -14,19 +14,25 @@ Also built in 0.14.0: the 74HC595, MAX7219 (its segment current is a setting, no
 resistor), ULN2003 and 74HC4051 (the signal range set by VEE is not simulated). The 74HC595 and
 MAX7219 have no supply pins, like the other logic parts.
 
+Built since: the light-dependent resistor (a lux slider), NTC thermistor (follows the circuit temperature), lamp, buzzer (shows sound waves like a speaker) and DC motor (winding only) (12 December 2026); the SCR (thyristor), with a latching example (10 December 2026); and the 74HC165, 74HC138,
+CD4511, 74HC151, 74HC157 and 74HC14 (12 December 2026). They have no supply pins, like the other logic
+parts. The CD4511's 6 and 9 are drawn without tails, and the 74HC14's switching points are typical
+figures, both from memory of the data sheets, so worth checking. Each has an example (Digital logic,
+or Timers and switches for the 74HC14); the 74HC165 and 74HC138 ones run their data lines along a bus.
+The CD4511 example puts one resistor on the digit's common pin, not one for each segment.
+
+Also built since (12 December 2026): the TIP120 power Darlington (a transistor model with no diode across it,
+as the real one has, and a Vce(sat) and base voltage fitted to typical figures), the bridge rectifier (four
+1 A rectifier diodes) and the TL431 shunt regulator (about 2 V needed across it, up to 100 mA, no
+temperature drift). Each has an example (Power supplies, and Timers and switches for the TIP120, which also drives a motor in the Power examples).
+
 | Group | Parts | Notes |
 |---|---|---|
-| Capacitors | Electrolytic capacitor | A + side; warns if reversed or over its voltage; perhaps series resistance |
-| Display drivers | MAX7219, 74HC595 | For the 4-digit displays; both work with `shiftOut` |
-| Logic and multiplexing | 74HC165, 74HC138, CD4511, 74HC4051, 74HC151, 74HC157, 74HC14 | A natural use for buses |
-| Switching loads | ULN2003, TIP120, 2N7000, IRF540N | Relays, digits, motors |
-| Semiconductors | 1N4001, 1N4007, 1N5819, bridge rectifier, BC547, BC557, TL431 | Mostly new model figures |
-| Sensors | Light-dependent resistor, thermistor | A slider for light or temperature |
-| Outputs | DC motor, buzzer, lamp, RGB LED, servo | |
+| Outputs | RGB LED, servo | The motor is held still (no back-EMF, no speed); a servo needs that mechanics |
 | Inputs | Keypad, rotary encoder, DIP switch | |
-| Regulators, positive | 7812, 7815, 3.3 V | The 7805 and LM317 are already there |
-| Regulators, negative | 7905, 7912, 7915, LM337 | For ± supplies; 79xx pins are not in the 78xx order |
-| Other | Fuse, JFET, SCR, triac | |
+| Regulators, positive | 3.3 V | The 7805, 7812, 7815 and LM317 are already there |
+| Other | Fuse, JFET, triac | |
+| Gaps in built parts | TIP120 diode across C-E; electrolytic series resistance; TL431 and 74HC14 figures checked against data sheets; 74HC4051 signal range | See the paragraphs above |
 | Bigger job | 16×2 character LCD (HD44780) | Much more work than the rest |
 
 ## Connectors

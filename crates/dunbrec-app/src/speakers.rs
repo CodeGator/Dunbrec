@@ -47,14 +47,19 @@ impl SpeakerMeter {
             .elements
             .iter()
             .enumerate()
-            .filter_map(|(element, e)| match e.kind {
-                ComponentKind::Speaker { impedance } => Some(Cone {
+            .filter_map(|(element, e)| {
+                // A buzzer sounds like a speaker, and is a resistor.
+                let impedance = match e.kind {
+                    ComponentKind::Speaker { impedance } => impedance,
+                    ComponentKind::Buzzer { .. } => e.kind.load_resistance()?,
+                    _ => return None,
+                };
+                Some(Cone {
                     element,
                     component: e.component,
                     impedance,
                     trace: Trace::default(),
-                }),
-                _ => None,
+                })
             })
             .collect();
         Self { cones }

@@ -15,7 +15,7 @@
 
 use dunbrec_core::{
     ComponentKind, ConnectorForm, DEFAULT_LOGIC_DELAY, DeviceModel, EARPHONE_CAPACITANCE, GateOp,
-    ModelKind, Plug, Polarity, RegulatorPart, RelayForm, Schematic, SwitchForm, Waveform,
+    LogicIc, ModelKind, Plug, Polarity, RegulatorPart, RelayForm, Schematic, SwitchForm, Waveform,
 };
 
 pub(crate) struct PaletteEntry {
@@ -118,6 +118,35 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
                 capacitance: 100e-6,
                 rating: 25.0,
                 initial_voltage: None,
+            },
+        },
+        PaletteEntry {
+            name: "Light-dependent resistor",
+            group: "Passive",
+            make: || ComponentKind::Ldr { lux: 100.0 },
+        },
+        PaletteEntry {
+            name: "NTC thermistor (10 kΩ)",
+            group: "Passive",
+            make: || ComponentKind::Thermistor {
+                r25: 10e3,
+                beta: 3950.0,
+            },
+        },
+        PaletteEntry {
+            name: "Lamp (6 V)",
+            group: "Passive",
+            make: || ComponentKind::Lamp {
+                voltage: 6.0,
+                current: 0.2,
+            },
+        },
+        PaletteEntry {
+            name: "DC motor",
+            group: "Passive",
+            make: || ComponentKind::DcMotor {
+                resistance: 10.0,
+                inductance: 2e-3,
             },
         },
         PaletteEntry {
@@ -292,6 +321,16 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "SCR (thyristor)",
+            group: "Diodes",
+            make: || ComponentKind::Scr,
+        },
+        PaletteEntry {
+            name: "Bridge rectifier",
+            group: "Diodes",
+            make: || ComponentKind::BridgeRectifier,
+        },
+        PaletteEntry {
             name: "NPN transistor",
             group: "Transistors",
             make: || ComponentKind::Bjt {
@@ -353,6 +392,14 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Bjt {
                 polarity: Polarity::P,
                 model: "BC557B".into(),
+            },
+        },
+        PaletteEntry {
+            name: "TIP120 power Darlington",
+            group: "Transistors",
+            make: || ComponentKind::Bjt {
+                polarity: Polarity::N,
+                model: "TIP120".into(),
             },
         },
         PaletteEntry {
@@ -440,6 +487,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Speaker { impedance: 8.0 },
         },
         PaletteEntry {
+            name: "Buzzer (5 V)",
+            group: "Sound",
+            make: || ComponentKind::Buzzer { voltage: 5.0 },
+        },
+        PaletteEntry {
             name: "Microphone (electret)",
             group: "Sound",
             make: || ComponentKind::Microphone {
@@ -496,6 +548,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "7805 regulator (5 V)",
             group: "Voltage regulators",
             make: || ComponentKind::Lm7805,
+        },
+        PaletteEntry {
+            name: "TL431 shunt regulator",
+            group: "Voltage regulators",
+            make: || ComponentKind::Tl431,
         },
         PaletteEntry {
             name: "LM317 adjustable regulator",
@@ -637,6 +694,48 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Hc595,
         },
         PaletteEntry {
+            name: "74HC165 shift register (parallel in)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc165,
+            },
+        },
+        PaletteEntry {
+            name: "74HC138 decoder (3 to 8)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc138,
+            },
+        },
+        PaletteEntry {
+            name: "CD4511 seven-segment decoder",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Cd4511,
+            },
+        },
+        PaletteEntry {
+            name: "74HC151 multiplexer (8 to 1)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc151,
+            },
+        },
+        PaletteEntry {
+            name: "74HC157 multiplexer (quad 2 to 1)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc157,
+            },
+        },
+        PaletteEntry {
+            name: "74HC14 Schmitt inverters (hex)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc14,
+            },
+        },
+        PaletteEntry {
             name: "Logic switch",
             group: "Digital",
             make: || ComponentKind::LogicSwitch { high: false },
@@ -762,6 +861,9 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::CurrentSource { .. } => "",
         K::Diode { model } if model == "1N34A" => "radio detector",
         K::Diode { .. } => "",
+        K::Scr => "thyristor silicon controlled rectifier latch dimmer",
+        K::BridgeRectifier => "diode rectifier full wave ac dc db107 kbpc w04",
+        K::Tl431 => "tl431 reference zener shunt regulator voltage reference adjustable",
         K::Bjt { .. } => "bjt",
         K::Mosfet { .. } => "transistor fet",
         K::Switch { momentary, .. } => {
@@ -785,8 +887,21 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Uln2003 => "darlington driver motor stepper coil chip ic",
         K::Max7219 { .. } => "led display driver digit matrix multiplex spi chip ic",
         K::Hc595 => "595 shift register output expander shiftout chip ic",
+        K::LogicIc { part } => match part {
+            LogicIc::Hc165 => "165 shift register input expander shiftin parallel serial chip ic",
+            LogicIc::Hc138 => "138 decoder demultiplexer address select chip ic",
+            LogicIc::Cd4511 => "4511 bcd seven segment display decoder driver latch chip ic",
+            LogicIc::Hc151 => "151 multiplexer mux data selector chip ic",
+            LogicIc::Hc157 => "157 multiplexer mux data selector chip ic",
+            LogicIc::Hc14 => "14 inverter not schmitt trigger hex chip ic",
+        },
         K::Lm7805 | K::Lm317 | K::Regulator { .. } => "power supply chip ic",
         K::Electrolytic { .. } => "polarised polarized",
+        K::Lamp { .. } => "bulb light filament incandescent",
+        K::Buzzer { .. } => "piezo beeper alarm",
+        K::DcMotor { .. } => "motor fan actuator",
+        K::Ldr { .. } => "ldr photoresistor photocell light sensor",
+        K::Thermistor { .. } => "ntc ptc temperature sensor thermometer",
         K::Connector { form, .. } => crate::connectors::search_words(*form),
         K::Timer555 => "ne555 oscillator chip ic",
         K::Tlc555 => "lmc555 icm7555 7555 oscillator chip ic",
@@ -1027,7 +1142,12 @@ mod tests {
     fn a_group_name_finds_its_parts_only_if_no_part_matches() {
         assert_eq!(
             names(&palette_groups("sound")),
-            ["Speaker", "Microphone (electret)", "Crystal earphone"]
+            [
+                "Speaker",
+                "Buzzer (5 V)",
+                "Microphone (electret)",
+                "Crystal earphone"
+            ]
         );
         // "Switches and relays" does not bring every switch with it.
         assert_eq!(

@@ -52,7 +52,7 @@ pub use mcu::{
     HaltReason, MCU_PIN_RATING, McuHalt, McuIndex, McuInfo, SerialByte, load_firmware,
     unbuilt_sketch,
 };
-pub use sweep::{DcSweeper, dc_sweep, linear_steps};
+pub use sweep::{DcSweeper, Swept, dc_sweep, linear_steps, log_steps, swept, temperature_sweep};
 pub use transient::{
     Crossing, Edge, Sample, StepResult, Transient, TransientOptions, TransientResult, Watch,
     WatchId, transient,
@@ -63,11 +63,15 @@ mod ac_tests;
 #[cfg(test)]
 mod audio_ic_tests;
 #[cfg(test)]
+mod bridge_shunt_tests;
+#[cfg(test)]
 mod digital_tests;
 #[cfg(test)]
 mod driver_chip_tests;
 #[cfg(test)]
 mod ic_tests;
+#[cfg(test)]
+mod logic_ic_tests;
 #[cfg(test)]
 mod mcu_tests;
 #[cfg(test)]
@@ -80,6 +84,10 @@ mod radio_tests;
 mod regulator_tests;
 #[cfg(test)]
 mod relay_tests;
+#[cfg(test)]
+mod scr_tests;
+#[cfg(test)]
+mod sensor_tests;
 #[cfg(test)]
 mod single_supply_tests;
 #[cfg(test)]

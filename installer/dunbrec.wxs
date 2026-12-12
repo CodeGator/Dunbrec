@@ -6,7 +6,8 @@
   UpgradeCode must never change: it is how Windows recognises a newer
   Dunbrec as an upgrade of an installed one.
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Dunbrec"
            Manufacturer="$(var.Manufacturer)"
            Version="$(var.Version)"
@@ -20,6 +21,29 @@
     <Icon Id="dunbrec.ico" SourceFile="$(var.AssetsDir)\dunbrec.ico" />
     <Property Id="ARPPRODUCTICON" Value="dunbrec.ico" />
 
+    <!-- The screens: welcome, folder, confirm. WiX's set also has a licence
+         page, which is stepped over: the GPL asks nobody to accept it in order
+         to install. An update from inside Dunbrec shows none of them. -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
+               Order="5" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg"
+               Order="5" />
+    </UI>
+
+    <!-- A newer version goes where the installed one is: the folder is written
+         to the registry (below) and read back here, unless one is given on the
+         command line. Dunbrec reads it too, to tell whether it was installed
+         (updates/install.rs). -->
+    <Property Id="PREVIOUSFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousFolder" Root="HKLM" Key="Software\CodeGator\Dunbrec"
+                      Name="InstallFolder" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[PREVIOUSFOLDER]" After="AppSearch"
+                 Sequence="both" Condition="PREVIOUSFOLDER AND NOT INSTALLFOLDER" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Dunbrec">
         <Component Id="MainExecutable" Guid="C945FEC3-1D22-4944-A2EB-0BD54BD94FC4">
@@ -27,6 +51,8 @@
           <!-- The file association's icon must be an installed file in the
                same component. -->
           <File Id="DunbrecIconFile" Source="$(var.AssetsDir)\dunbrec.ico" />
+          <RegistryValue Root="HKLM" Key="Software\CodeGator\Dunbrec" Name="InstallFolder"
+                         Type="string" Value="[INSTALLFOLDER]" />
           <!-- Double-clicking a .dbrproj project file opens the project. Circuit
                files are deliberately not associated: they are opened from
                inside a project. -->

@@ -88,14 +88,29 @@ pub(crate) fn installed_here() -> bool {
     let Ok(program) = std::env::current_exe() else {
         return false;
     };
-    let files = std::env::var_os("ProgramW6432").or_else(|| std::env::var_os("ProgramFiles"));
-    cfg!(windows) && files.is_some_and(|files| is_installed(&program, Path::new(&files)))
+    install_folder().is_some_and(|folder| is_installed(&program, &folder))
 }
 
-/// Whether `program` is where the installer puts it, under `program_files`.
-fn is_installed(program: &Path, program_files: &Path) -> bool {
-    let installed = program_files.join("Dunbrec").join(PROGRAM);
-    crate::project::path_eq(program, &installed)
+/// Where the installer last put Dunbrec, which it writes to the registry
+/// (`installer/dunbrec.wxs`).
+#[cfg(windows)]
+fn install_folder() -> Option<PathBuf> {
+    windows_registry::LOCAL_MACHINE
+        .open(r"Software\CodeGator\Dunbrec")
+        .and_then(|key| key.get_string("InstallFolder"))
+        .ok()
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+}
+
+#[cfg(not(windows))]
+fn install_folder() -> Option<PathBuf> {
+    None
+}
+
+/// Whether `program` is the one the installer put in `folder`.
+fn is_installed(program: &Path, folder: &Path) -> bool {
+    crate::project::path_eq(program, &folder.join(PROGRAM))
 }
 
 /// A program that comes with Windows.
@@ -425,17 +440,18 @@ mod tests {
 
     #[test]
     fn only_the_installed_program_is_updated() {
-        let files = Path::new(r"C:\Program Files");
+        // As the installer writes it, with the backslash at the end.
+        let folder = Path::new("D:\\Apps\\Dunbrec\\");
         assert!(is_installed(
-            Path::new(r"C:\Program Files\Dunbrec\dunbrec.exe"),
-            files
+            Path::new(r"D:\Apps\Dunbrec\dunbrec.exe"),
+            folder
         ));
         for elsewhere in [
-            r"C:\Tools\Dunbrec\dunbrec.exe",
-            r"C:\Program Files\Dunbrec-portable\dunbrec.exe",
+            r"C:\Program Files\Dunbrec\dunbrec.exe",
+            r"D:\Apps\Dunbrec-portable\dunbrec.exe",
             r"D:\src\Dunbrec\target\release\dunbrec.exe",
         ] {
-            assert!(!is_installed(Path::new(elsewhere), files), "{elsewhere}");
+            assert!(!is_installed(Path::new(elsewhere), folder), "{elsewhere}");
         }
         // The tests are a development copy.
         assert!(!installed_here());

@@ -1128,6 +1128,19 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
                 if *thrown { "thrown" } else { "rest" }
             )
         }
+        ComponentKind::Lamp { voltage, current } => {
+            format!(
+                "{} {}",
+                format_value(*voltage, "V"),
+                format_value(*current, "A")
+            )
+        }
+        ComponentKind::Buzzer { voltage } => format_value(*voltage, "V"),
+        ComponentKind::DcMotor { resistance, .. } => format_value(*resistance, "Ω"),
+        ComponentKind::Ldr { lux } => format!("{} lx", format_value(*lux, "")),
+        ComponentKind::Thermistor { r25, beta } => {
+            format!("{} B{}", format_value(*r25, "Ω"), format_value(*beta, ""))
+        }
         ComponentKind::Potentiometer { resistance, wiper } => {
             format!("{} @{:.0}%", format_value(*resistance, "Ω"), wiper * 100.0)
         }
@@ -1182,8 +1195,12 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Cd4066 { .. } => "CD4066B".into(),
         ComponentKind::Hc4051 { .. } => "74HC4051".into(),
         ComponentKind::Uln2003 => "ULN2003".into(),
+        ComponentKind::Scr => "SCR".into(),
+        ComponentKind::BridgeRectifier => "Bridge".into(),
+        ComponentKind::Tl431 => "TL431".into(),
         ComponentKind::Max7219 { .. } => "MAX7219".into(),
         ComponentKind::Hc595 => "74HC595".into(),
+        ComponentKind::LogicIc { part } => part.name().into(),
     }
 }
 
@@ -1519,6 +1536,12 @@ impl Canvas {
         self.camera.offset = offset.round();
         self.centring = (view != last).then_some(view);
         self.centring.is_some()
+    }
+
+    /// Put the drawing in the middle of the view again, as when it was first
+    /// shown.
+    pub(crate) fn centre_again(&mut self) {
+        self.centring = Some(Vec2::ZERO);
     }
 
     /// Zoom about the middle of the view.
@@ -2228,7 +2251,16 @@ impl Canvas {
         // Dragging on the map keeps it until the button is let go.
         let id = ui.id().with("schematic overview");
         let held = ui.ctx().is_being_dragged(id);
+        // The map is a guide while the view is being moved, not a fixture: it
+        // goes away when the drag stops, unless the pointer is over it.
+        let moving = held || ui.ctx().is_being_dragged(ui.id().with("schematic"));
+        let over = ui
+            .input(|i| i.pointer.hover_pos())
+            .is_some_and(|p| map.area.contains(p));
         if visible.contains_rect(drawing) && !held {
+            return None;
+        }
+        if !moving && !over {
             return None;
         }
         let response = ui.interact(map.area, id, Sense::click_and_drag());

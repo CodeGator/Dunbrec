@@ -135,6 +135,15 @@ const VOLTAGE_SOURCE: &[PinDef] = &[pin("+", 0, -2), pin("-", 0, 2)];
 /// from `in` to `out`). Matches SPICE `I<name> in out <value>`.
 const CURRENT_SOURCE: &[PinDef] = &[pin("in", 0, 2), pin("out", 0, -2)];
 const DIODE: &[PinDef] = &[pin("A", -2, 0), pin("K", 2, 0)];
+const SCR: &[PinDef] = &[pin("A", -2, 0), pin("K", 2, 0), pin("G", 1, 2)];
+const BRIDGE: &[PinDef] = &[
+    pin("AC1", -3, 0),
+    pin("AC2", 3, 0),
+    pin("+", 0, -3),
+    pin("-", 0, 3),
+];
+/// TL431 pins in package order: the reference, anode and cathode.
+const TL431: &[PinDef] = &[pin("REF", -2, 0), pin("A", 0, 2), pin("K", 0, -2)];
 const BJT: &[PinDef] = &[pin("C", 2, -2), pin("B", -2, 0), pin("E", 2, 2)];
 const MOSFET: &[PinDef] = &[pin("D", 2, -2), pin("G", -2, 0), pin("S", 2, 2)];
 const JUNCTION: &[PinDef] = &[pin("j", 0, 0)];
@@ -228,6 +237,118 @@ const COUNTER4: &[PinDef] = &[
     dout("Q3", 3, 3),
 ];
 const LOGIC_SOURCE: &[PinDef] = &[dout("Y", 3, 0)];
+
+/// 74HC165 pins: the controls, serial input and eight parallel inputs on the
+/// left, the last stage and its complement on the right.
+const HC165: &[PinDef] = &[
+    din("/PL", -5, -11),
+    din("CP", -5, -9),
+    din("/CE", -5, -7),
+    din("DS", -5, -5),
+    din("D0", -5, -3),
+    din("D1", -5, -1),
+    din("D2", -5, 1),
+    din("D3", -5, 3),
+    din("D4", -5, 5),
+    din("D5", -5, 7),
+    din("D6", -5, 9),
+    din("D7", -5, 11),
+    dout("Q7", 5, -1),
+    dout("/Q7", 5, 1),
+];
+
+/// 74HC138 pins: the address and three enables on the left, the eight active-low
+/// outputs on the right.
+const HC138: &[PinDef] = &[
+    din("A0", -5, -5),
+    din("A1", -5, -3),
+    din("A2", -5, -1),
+    din("/E1", -5, 1),
+    din("/E2", -5, 3),
+    din("E3", -5, 5),
+    dout("/Y0", 5, -7),
+    dout("/Y1", 5, -5),
+    dout("/Y2", 5, -3),
+    dout("/Y3", 5, -1),
+    dout("/Y4", 5, 1),
+    dout("/Y5", 5, 3),
+    dout("/Y6", 5, 5),
+    dout("/Y7", 5, 7),
+];
+
+/// CD4511 pins: the BCD code (A the lowest bit) and the three controls on the
+/// left, the seven segments on the right.
+const CD4511: &[PinDef] = &[
+    din("A", -5, -7),
+    din("B", -5, -5),
+    din("C", -5, -3),
+    din("D", -5, -1),
+    din("/LT", -5, 1),
+    din("/BI", -5, 3),
+    din("LE", -5, 5),
+    dout("a", 5, -7),
+    dout("b", 5, -5),
+    dout("c", 5, -3),
+    dout("d", 5, -1),
+    dout("e", 5, 1),
+    dout("f", 5, 3),
+    dout("g", 5, 5),
+];
+
+/// 74HC151 pins: select, enable and eight data inputs on the left, the output
+/// and its complement on the right.
+const HC151: &[PinDef] = &[
+    din("S0", -5, -11),
+    din("S1", -5, -9),
+    din("S2", -5, -7),
+    din("/E", -5, -5),
+    din("D0", -5, -3),
+    din("D1", -5, -1),
+    din("D2", -5, 1),
+    din("D3", -5, 3),
+    din("D4", -5, 5),
+    din("D5", -5, 7),
+    din("D6", -5, 9),
+    din("D7", -5, 11),
+    dout("Y", 5, -1),
+    dout("/Y", 5, 1),
+];
+
+/// 74HC157 pins: select, enable and the two inputs of each of four switches on
+/// the left, the four outputs on the right.
+const HC157: &[PinDef] = &[
+    din("S", -5, -9),
+    din("/E", -5, -7),
+    din("1A", -5, -5),
+    din("1B", -5, -3),
+    din("2A", -5, -1),
+    din("2B", -5, 1),
+    din("3A", -5, 3),
+    din("3B", -5, 5),
+    din("4A", -5, 7),
+    din("4B", -5, 9),
+    dout("1Y", 5, -3),
+    dout("2Y", 5, -1),
+    dout("3Y", 5, 1),
+    dout("4Y", 5, 3),
+];
+
+/// 74HC14 pins: six Schmitt-trigger inverters, input on the left and output
+/// on the right, side by side.
+const HC14: &[PinDef] = &[
+    din("1A", -5, -5),
+    din("2A", -5, -3),
+    din("3A", -5, -1),
+    din("4A", -5, 1),
+    din("5A", -5, 3),
+    din("6A", -5, 5),
+    dout("1Y", 5, -5),
+    dout("2Y", 5, -3),
+    dout("3Y", 5, -1),
+    dout("4Y", 5, 1),
+    dout("5Y", 5, 3),
+    dout("6Y", 5, 5),
+];
 
 /// 74HC595 pins by what they do. The latch clock comes before the shift
 /// clock, so that when one wire drives both, the latch takes what was there
@@ -545,6 +666,101 @@ static HEADERS: LazyLock<Vec<Vec<PinDef>>> = LazyLock::new(|| {
         })
         .collect()
 });
+
+/// A logic chip of the kind that comes six or eight to a family, as opposed to
+/// a gate: decoders, multiplexers and a parallel-in shift register.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LogicIc {
+    /// 74HC165 8-bit parallel-load shift register.
+    Hc165,
+    /// 74HC138 3-to-8 line decoder.
+    Hc138,
+    /// CD4511 BCD to seven-segment latch and decoder.
+    Cd4511,
+    /// 74HC151 8-to-1 multiplexer.
+    Hc151,
+    /// 74HC157 quad 2-to-1 multiplexer.
+    Hc157,
+    /// 74HC14 hex Schmitt-trigger inverter.
+    Hc14,
+}
+
+impl LogicIc {
+    pub const ALL: [LogicIc; 6] = [
+        Self::Hc165,
+        Self::Hc138,
+        Self::Cd4511,
+        Self::Hc151,
+        Self::Hc157,
+        Self::Hc14,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hc165 => "74HC165",
+            Self::Hc138 => "74HC138",
+            Self::Cd4511 => "CD4511",
+            Self::Hc151 => "74HC151",
+            Self::Hc157 => "74HC157",
+            Self::Hc14 => "74HC14",
+        }
+    }
+
+    /// What is printed on the symbol.
+    pub fn marking(self) -> &'static str {
+        match self {
+            Self::Cd4511 => "4511",
+            other => &other.name()[4..],
+        }
+    }
+
+    pub fn pins(self) -> &'static [PinDef] {
+        match self {
+            Self::Hc165 => HC165,
+            Self::Hc138 => HC138,
+            Self::Cd4511 => CD4511,
+            Self::Hc151 => HC151,
+            Self::Hc157 => HC157,
+            Self::Hc14 => HC14,
+        }
+    }
+
+    /// Pins that are often left alone.
+    pub fn optional_pins(self) -> &'static [usize] {
+        match self {
+            Self::Hc165 | Self::Hc151 => &[13],
+            Self::Hc14 => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+            _ => &[],
+        }
+    }
+}
+
+/// What a buzzer draws at its rated voltage (A).
+pub const BUZZER_CURRENT: f64 = 0.03;
+
+/// The resistance of a light-dependent resistor of the GL5528 kind at 10 lux
+/// (Ω).
+pub const LDR_R10: f64 = 20e3;
+/// How fast it falls with light: a tenth of the light doubles to five times
+/// the resistance.
+pub const LDR_GAMMA: f64 = 0.7;
+/// The least and most it is, in bright sun and in the dark (Ω).
+pub const LDR_RANGE: (f64, f64) = (100.0, 2e6);
+/// The least and most light it is given (lux): moonlight to bright sun.
+pub const LDR_LUX_RANGE: (f64, f64) = (0.1, 1e5);
+
+/// The resistance of a light-dependent resistor in `lux` lux (Ω): 20 kΩ at
+/// 10 lux, falling with the 0.7 power of the light, between 100 Ω and 2 MΩ.
+pub fn ldr_resistance(lux: f64) -> f64 {
+    let lux = if lux.is_finite() { lux.max(1e-3) } else { 10.0 };
+    (LDR_R10 * (10.0 / lux).powf(LDR_GAMMA)).clamp(LDR_RANGE.0, LDR_RANGE.1)
+}
+
+/// The resistance of an NTC thermistor of `r25` ohms at 25 °C at `celsius`
+/// degrees (Ω), with the material constant `beta`.
+pub fn thermistor_resistance(r25: f64, beta: f64, celsius: f64) -> f64 {
+    r25 * (beta * (1.0 / (celsius + 273.15) - 1.0 / 298.15)).exp()
+}
 
 /// A regulator other than the 7805 and the LM317, which have kinds of their
 /// own.
@@ -1143,6 +1359,10 @@ pub enum ComponentKind {
     // ---- Digital parts (5 V CMOS-style logic) ----
     /// 74HC595 8-bit shift register with an output latch.
     Hc595,
+    /// A decoder, multiplexer or shift register of the 74HC family.
+    LogicIc {
+        part: LogicIc,
+    },
     /// Two-input gate; output Y changes `delay` seconds after an input.
     Gate {
         op: GateOp,
@@ -1200,6 +1420,46 @@ pub enum ComponentKind {
         /// transistor is not saturated; 1.0 is 100 %.
         ratio: f64,
     },
+
+    /// A light-dependent resistor: its resistance falls as the light on it,
+    /// `lux`, rises. See [`ldr_resistance`].
+    Ldr {
+        lux: f64,
+    },
+    /// A filament lamp rated `voltage` volts at `current` amps: a resistor
+    /// of its hot resistance.
+    Lamp {
+        voltage: f64,
+        current: f64,
+    },
+    /// A buzzer rated `voltage` volts, drawing [`BUZZER_CURRENT`] there.
+    Buzzer {
+        voltage: f64,
+    },
+    /// A brushed DC motor, held still: its winding's resistance and inductance.
+    DcMotor {
+        resistance: f64,
+        inductance: f64,
+    },
+    /// An NTC thermistor: `r25` ohms at 25 °C, falling as it warms with the
+    /// material constant `beta` (K). It is as warm as the circuit is; see
+    /// [`thermistor_resistance`].
+    Thermistor {
+        r25: f64,
+        beta: f64,
+    },
+
+    /// A silicon controlled rectifier (thyristor): blocks both ways until a
+    /// pulse of current into the gate turns it on from anode to cathode, and
+    /// then conducts until its current falls below the holding current.
+    /// Pins A, K, G.
+    Scr,
+    /// Four diodes in a bridge: AC1 and AC2 take the alternating current,
+    /// + and - give the rectified one.
+    BridgeRectifier,
+    /// TL431 adjustable shunt regulator: current flows from K to A as needed
+    /// to hold REF at 2.495 V. Pins REF, A, K.
+    Tl431,
 
     // ---- Lights ----
     /// A light-emitting diode: a real one, which needs a resistor in series
@@ -1435,6 +1695,20 @@ pub fn chip_subckt(kind: &ComponentKind) -> Option<(&'static str, &'static str)>
                 LazyLock::new(|| crate::chips::uln2003_circuit().spice());
             Some(("ULN2003", ULN2003.as_str()))
         }
+        ComponentKind::Scr => {
+            static SCR: LazyLock<String> = LazyLock::new(|| crate::chips::scr_circuit().spice());
+            Some(("SCR", SCR.as_str()))
+        }
+        ComponentKind::BridgeRectifier => {
+            static BRIDGE: LazyLock<String> =
+                LazyLock::new(|| crate::chips::bridge_circuit().spice());
+            Some(("BRIDGE", BRIDGE.as_str()))
+        }
+        ComponentKind::Tl431 => {
+            static TL431: LazyLock<String> =
+                LazyLock::new(|| crate::chips::tl431_circuit().spice());
+            Some(("TL431", TL431.as_str()))
+        }
         _ => None,
     }
 }
@@ -1613,6 +1887,29 @@ impl ComponentKind {
         }
     }
 
+    /// The resistance of a lamp or a buzzer as it is lit or sounding (Ω);
+    /// `None` for any other part.
+    pub fn load_resistance(&self) -> Option<f64> {
+        match *self {
+            ComponentKind::Lamp { voltage, current } => Some(voltage / current),
+            ComponentKind::Buzzer { voltage } => Some(voltage / BUZZER_CURRENT),
+            _ => None,
+        }
+    }
+
+    /// The resistance of a light-dependent resistor or thermistor, as it is in
+    /// the light or at the temperature `celsius` given (Ω); `None` for any
+    /// other part.
+    pub fn sensor_resistance(&self, celsius: f64) -> Option<f64> {
+        match *self {
+            ComponentKind::Ldr { lux } => Some(ldr_resistance(lux)),
+            ComponentKind::Thermistor { r25, beta } => {
+                Some(thermistor_resistance(r25, beta, celsius))
+            }
+            _ => None,
+        }
+    }
+
     /// The capacitance of a variable capacitor where its knob is (F); `None`
     /// for any other part.
     pub fn variable_capacitance(&self) -> Option<f64> {
@@ -1663,12 +1960,20 @@ impl ComponentKind {
             | ComponentKind::Capacitor { .. }
             | ComponentKind::Inductor { .. }
             | ComponentKind::VariableCapacitor { .. }
+            | ComponentKind::Ldr { .. }
+            | ComponentKind::Thermistor { .. }
+            | ComponentKind::Lamp { .. }
+            | ComponentKind::Buzzer { .. }
+            | ComponentKind::DcMotor { .. }
             | ComponentKind::Switch { .. } => TWO_TERMINAL,
             ComponentKind::Antenna { .. } => ANTENNA,
             ComponentKind::Earphone { .. } => EARPHONE,
             ComponentKind::VoltageSource { .. } => VOLTAGE_SOURCE,
             ComponentKind::CurrentSource { .. } => CURRENT_SOURCE,
             ComponentKind::Diode { .. } | ComponentKind::Led { .. } => DIODE,
+            ComponentKind::Scr => SCR,
+            ComponentKind::BridgeRectifier => BRIDGE,
+            ComponentKind::Tl431 => TL431,
             ComponentKind::Bjt { .. } => BJT,
             ComponentKind::Mosfet { .. } => MOSFET,
             ComponentKind::MultiSwitch { form, .. } => match form {
@@ -1696,6 +2001,7 @@ impl ComponentKind {
             ComponentKind::DFlipFlop { .. } => DFF,
             ComponentKind::Counter4 { .. } => COUNTER4,
             ComponentKind::Hc595 => HC595,
+            ComponentKind::LogicIc { part } => part.pins(),
             ComponentKind::Max7219 { .. } => MAX7219,
             ComponentKind::Uln2003 => ULN2003,
             ComponentKind::Hc4051 { .. } => HC4051_PINS,
@@ -1737,6 +2043,11 @@ impl ComponentKind {
         match self {
             ComponentKind::Ground | ComponentKind::Junction => "",
             ComponentKind::Resistor { .. } => "R",
+            ComponentKind::Ldr { .. } => "LDR",
+            ComponentKind::Lamp { .. } => "LA",
+            ComponentKind::Buzzer { .. } => "BZ",
+            ComponentKind::DcMotor { .. } => "M",
+            ComponentKind::Thermistor { .. } => "RT",
             ComponentKind::Capacitor { .. }
             | ComponentKind::VariableCapacitor { .. }
             | ComponentKind::Electrolytic { .. } => "C",
@@ -1747,6 +2058,9 @@ impl ComponentKind {
             ComponentKind::VoltageSource { .. } => "V",
             ComponentKind::CurrentSource { .. } => "I",
             ComponentKind::Diode { .. } => "D",
+            ComponentKind::Scr => "Q",
+            ComponentKind::BridgeRectifier => "BR",
+            ComponentKind::Tl431 => "U",
             ComponentKind::Bjt { .. } => "Q",
             ComponentKind::Mosfet { .. } => "M",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",
@@ -1775,6 +2089,7 @@ impl ComponentKind {
             | ComponentKind::Regulator { .. }
             | ComponentKind::Cd4066 { .. }
             | ComponentKind::Hc595
+            | ComponentKind::LogicIc { .. }
             | ComponentKind::Max7219 { .. }
             | ComponentKind::Uln2003
             | ComponentKind::Hc4051 { .. } => "U",
@@ -1847,6 +2162,7 @@ impl ComponentKind {
             // The feed to a next chip, a diodes' common that only coils
             // need, and the digits a 4-digit display leaves over.
             ComponentKind::Hc595 => &[13],
+            ComponentKind::LogicIc { part } => part.optional_pins(),
             ComponentKind::Max7219 { .. } => &[3, 8, 9, 10, 11],
             ComponentKind::Uln2003 => &[8],
             ComponentKind::Transformer {
@@ -1924,6 +2240,7 @@ impl ComponentKind {
                 | ComponentKind::LogicLed
                 | ComponentKind::Mcu { .. }
                 | ComponentKind::Hc595
+                | ComponentKind::LogicIc { .. }
                 | ComponentKind::Max7219 { .. }
         )
     }
@@ -2068,6 +2385,11 @@ pub fn source_language_of(name: &str) -> Option<SourceLanguage> {
     }
 }
 
+/// The coldest and the hottest a circuit can be set to (°C): past what
+/// silicon parts are made for, but where the equations stay sane.
+pub const MIN_CELSIUS: f64 = -100.0;
+pub const MAX_CELSIUS: f64 = 300.0;
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Schematic {
     #[serde(default)]
@@ -2088,6 +2410,10 @@ pub struct Schematic {
     /// per real second; none leaves it to the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<f64>,
+    /// The temperature the circuit is simulated at (°C); none leaves it at
+    /// 27 °C, the one models are given for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
     /// Next id to hand out; shared by components, wires and labels.
     #[serde(default)]
     next_id: u32,
@@ -2113,6 +2439,12 @@ impl Schematic {
             .is_some_and(|s| !(s.is_finite() && s > 0.0 && s <= 1e3))
         {
             return Err("the simulation speed is out of range");
+        }
+        if self
+            .temperature
+            .is_some_and(|t| !(t.is_finite() && (MIN_CELSIUS..=MAX_CELSIUS).contains(&t)))
+        {
+            return Err("the temperature is out of range");
         }
         let mut seen = HashSet::new();
         let ids = self

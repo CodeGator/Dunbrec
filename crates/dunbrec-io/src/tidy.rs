@@ -823,6 +823,105 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
     Some(s)
 }
 
+/// Redraw a whole circuit the way [`tidy`] draws a new one: the parts keep
+/// their designators, values and settings, but are moved and turned, and every
+/// wire, junction, ground symbol and label is drawn again. Nets keep the names
+/// that were put on them; the others get none. The circuit's models, firmware
+/// and speed stay as they were. The reason is the error when the circuit
+/// cannot be redrawn, or when the redrawing would not join what the original
+/// does; the circuit is then left as it was.
+///
+/// # Errors
+///
+/// The reason, as text, when the circuit cannot be redrawn.
+pub fn tidy_schematic(s: &Schematic) -> Result<Schematic, String> {
+    if !s.buses.is_empty() {
+        return Err("it has buses".into());
+    }
+    if s.components.len() > MOST_WIRED * 4 {
+        return Err("it is too big".into());
+    }
+    let netlist = build_netlist(s);
+    let drawn = |c: &&dunbrec_core::Component| {
+        !matches!(c.kind, ComponentKind::Ground | ComponentKind::Junction)
+    };
+    let mut parts = Vec::new();
+    for c in s.components.iter().filter(drawn) {
+        let mut found = netlist.elements.iter().filter(|e| e.component == c.id);
+        let (Some(e), None) = (found.next(), found.next()) else {
+            return Err(format!("{} cannot be drawn on its own", c.designator));
+        };
+        if c.designator.is_empty() || parts.iter().any(|p: &Part| p.designator == c.designator) {
+            return Err("its parts do not all have their own designators".into());
+        }
+        parts.push(Part {
+            designator: c.designator.clone(),
+            kind: c.kind.clone(),
+            nets: e
+                .nodes
+                .iter()
+                .map(|n| netlist.nodes[n.0].name.clone())
+                .collect(),
+            position: None,
+            rotation: Rotation::R0,
+        });
+    }
+    if parts.is_empty() {
+        return Err("it has no parts".into());
+    }
+    if parts.len() > MOST_WIRED {
+        return Err(format!("it has more than {MOST_WIRED} parts"));
+    }
+    let Some(fresh) = tidy(&parts, s.models.clone()) else {
+        return Err("its parts do not fit the way circuits are drawn here".into());
+    };
+
+    // Keep the circuit itself, and take only the drawing from the new one.
+    let mut out = s.clone();
+    out.wires.clear();
+    out.labels.clear();
+    out.components
+        .retain(|c| !matches!(c.kind, ComponentKind::Ground | ComponentKind::Junction));
+    for c in &mut out.components {
+        let at = fresh
+            .components
+            .iter()
+            .find(|f| f.designator == c.designator)
+            .ok_or("a part was lost")?;
+        c.position = at.position;
+        c.rotation = at.rotation;
+        c.mirrored = at.mirrored;
+    }
+    for w in &fresh.wires {
+        out.add_wire(w.a, w.b);
+    }
+    for c in fresh
+        .components
+        .iter()
+        .filter(|c| matches!(c.kind, ComponentKind::Ground))
+    {
+        let id = out.add_component(ComponentKind::Ground, c.position);
+        if let Some(g) = out.component_mut(id) {
+            g.rotation = c.rotation;
+        }
+    }
+    for l in &fresh.labels {
+        out.add_label(l.name.clone(), l.position);
+    }
+    if !joins_as(&out, &parts) {
+        return Err("the new drawing would not join the parts as they are joined now".into());
+    }
+    // Names that only stood for a net, not ones put on it, are not kept.
+    let kept: HashSet<&str> = netlist
+        .nodes
+        .iter()
+        .filter(|n| n.labelled)
+        .map(|n| n.name.as_str())
+        .collect();
+    out.labels.retain(|l| kept.contains(l.name.as_str()));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -879,5 +978,31 @@ mod tests {
         let shorted = parts("R1 a a 1k\nR2 a 0 1k\n");
         let (s, wired) = draw(&shorted, ModelLibrary::new());
         assert!(!wired && joins_as(&s, &shorted));
+    }
+
+    #[test]
+    fn a_whole_circuit_can_be_tidied_in_place() {
+        let list = parts(
+            "V1 vcc 0 12
+R1 vcc b 47k
+R2 b 0 10k
+C1 b out 1u
+RL out 0 100k
+",
+        );
+        // The labelled drawing is the untidy one.
+        let mut s = layout(&list, ModelLibrary::new());
+        s.speed = Some(2.0);
+        let tidy = tidy_schematic(&s).expect("tidied");
+        assert!(joins_as(&tidy, &list));
+        assert_eq!(tidy.speed, Some(2.0));
+        assert_eq!(
+            tidy.components
+                .iter()
+                .filter(|c| c.designator == "R1")
+                .count(),
+            1
+        );
+        assert!(tidy.labels.len() < s.labels.len());
     }
 }

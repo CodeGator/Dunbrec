@@ -57,10 +57,11 @@ const GUIDE: &[Section] = &[
              not tied to Dunbrec: open their project, then pick the circuit in the project \
              panel. If you give Dunbrec a circuit file with Open with, it opens the project \
              that lists it, if that is in the file's folder or a folder above it, and \
-             otherwise offers to make a project for it.",
-            "To try a circuit that already works, open a project and choose File > Open \
+             otherwise offers to make a project for it. A SPICE netlist or KiCad schematic \
+             given that way waits on the Projects screen until you open or create a project.",
+            "To try a circuit that already works, open a project and choose File > Add \
              example…. The examples are grouped by category, and each has a short description. \
-             Open one, press Run, and experiment with it.",
+             Add one, press Run, and experiment with it.",
             "The first time Dunbrec starts it offers a short welcome tour: the window is dimmed \
              except for one part at a time, with a card that says what that part is for. The \
              tour opens a small example to point at, and removes it again when it ends. Use \
@@ -169,10 +170,14 @@ const GUIDE: &[Section] = &[
             "• Switches and relays: Switches, push buttons, relays, the CD4066 analog \
              switch and the 74HC4051 multiplexer. Double-click a switch to change it, even while the circuit is running. A \
              push button stays pressed while you hold the mouse button on it.",
-            "• Diodes: General-purpose and zener diodes, and specific part numbers such as the \
-             1N4148, 1N4001, 1N4007 and 1N5819.",
+            "• Diodes: General-purpose and zener diodes, specific part numbers such as the \
+             1N4148, 1N4001, 1N4007 and 1N5819, a bridge rectifier and an SCR (thyristor). An \
+             SCR blocks until a \
+             pulse of about 1 mA into its gate (G) turns it on, then stays on until the current \
+             through it stops. See the Latching SCR alarm example.",
             "• Transistors: General-purpose bipolar transistors and MOSFETs, the 2N3904 and \
-             2N3906, the BC547B and BC557B, the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
+             2N3906, the BC547B and BC557B, the TIP120 power Darlington (no diode across it, so \
+             add one for a coil), the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
              (see below).",
             "• LEDs and displays: Single LEDs, a 10-segment bar, and 7-segment and 4-digit \
              displays. Always put a resistor in series with an LED.",
@@ -186,7 +191,7 @@ const GUIDE: &[Section] = &[
             "• Comparators: The LM393, one of the two in the chip. Its output only pulls \
              down, so it needs a resistor to a positive voltage.",
             "• Voltage regulators: The 7805, 7812 and 7815, the negative 7905, 7912 and 7915, \
-             and the adjustable LM317 and LM337. A positive one needs about 2 V more at IN than \
+             the adjustable LM317 and LM337, and the TL431 shunt regulator. A positive one needs about 2 V more at IN than \
              it gives out; a negative one needs IN that much further below zero. The pins of the \
              negative ones are not in the order of the positive ones.",
             "• Timers and clocks: The NE555 timer, its CMOS version the TLC555, and a clock \
@@ -195,6 +200,12 @@ const GUIDE: &[Section] = &[
              shift register, logic switches and logic LEDs. The 74HC595 turns three pins of a \
              microcontroller into eight or more outputs, with shiftOut: tie /SRCLR to 5 V and \
              /OE to ground.",
+            "• More logic chips: The 74HC165 (eight inputs read in at once and sent out one at a \
+             time), 74HC138 (a 3-bit address picks one of eight outputs, low), CD4511 (a 4-bit \
+             code to the segments of a digit), 74HC151 and 74HC157 (multiplexers) and the 74HC14 \
+             (six Schmitt-trigger inverters). Enables that are active low read as asserted when \
+             left unconnected, so tie them as Properties says. Like the 74HC595, a circuit with \
+             them cannot be exported to SPICE.",
             "• Display driver: The MAX7219 (under LEDs and displays) runs up to eight \
              common-cathode digits from three wires, such as a 4-digit display with DIG0 on D4. \
              Its segments need no resistors. A program wakes it, sets how many digits to scan \
@@ -424,6 +435,9 @@ const GUIDE: &[Section] = &[
              show. It is not sent the spectrum analyser's readings.",
             "Press Enter to send, or Shift+Enter for a new line. A suggested change is made \
              only when you press Apply, and you can reverse it with Undo.",
+            "Equations are set out as in a textbook. Right-click one that is on its own line \
+             and choose Copy equation to get it as LaTeX. Anything Dunbrec cannot draw, such \
+             as a matrix, is shown as it was written.",
             "Parts it adds are drawn beside what they join, with wires, where there is room. \
              Chips and displays with more than eight pins, and parts it cannot place tidily, \
              go below the drawing and are joined by net labels.",
@@ -448,6 +462,8 @@ const GUIDE: &[Section] = &[
              arrived as it was published. It then asks about unsaved work, closes, installs and \
              starts again with your project and open files. Windows asks for an \
              administrator's permission, and names the publisher as unknown.",
+            "The installer asks which folder to put Dunbrec in. A newer version goes into the \
+             same folder, and Update now does not ask again.",
             "Choosing Keep editing or Cancel at the question about unsaved work, or a save that \
              fails, cancels the update. Close any other copy of Dunbrec when asked to. Anything \
              never saved to a file cannot be opened again.",

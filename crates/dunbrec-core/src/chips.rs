@@ -118,7 +118,12 @@ impl ChipCircuit {
                 } => writeln!(text, "{name} {} {} DC {v:e}", n[0], n[1]),
                 K::Diode { model } => writeln!(text, "{name} {} {} {model}", n[0], n[1]),
                 K::Bjt { model, .. } => {
-                    writeln!(text, "{name} {} {} {} {model}", n[0], n[1], n[2])
+                    let off = self
+                        .models
+                        .iter()
+                        .any(|m| m.name == *model && m.params.contains_key("OFF"));
+                    let off = if off { " OFF" } else { "" };
+                    writeln!(text, "{name} {} {} {} {model}{off}", n[0], n[1], n[2])
                 }
                 K::Vcvs { gain: v }
                 | K::Vccs {
@@ -143,6 +148,7 @@ impl ChipCircuit {
             let params: Vec<String> = model
                 .params
                 .iter()
+                .filter(|(k, _)| k.as_str() != "OFF")
                 .map(|(k, v)| format!("{k}={v:e}"))
                 .collect();
             let _ = writeln!(text, ".model {} {kind}({})", model.name, params.join(" "));
@@ -857,6 +863,101 @@ pub fn uln2003_circuit() -> ChipCircuit {
         c.diode(clamp, out, "vc", "DULN");
         c.diode(substrate, "e", out, "DULN");
     }
+    c
+}
+
+/// A silicon controlled rectifier as the two transistors it is made of: an
+/// NPN whose collector drives the base of a PNP, which in turn feeds the
+/// NPN's base, so that once on each holds the other on. The gate is the NPN's
+/// base, behind a small resistor, and the resistor from there to the cathode
+/// sets how much current it takes to start (about 0.7 V over it, and the
+/// current that holds it on is the same again). About 1 V is left across it
+/// when on. Ports: A, K, G.
+pub fn scr_circuit() -> ChipCircuit {
+    let mut c = ChipCircuit {
+        name: "SCR",
+        title: "Silicon controlled rectifier (Dunbrec's model)",
+        ports: &["a", "k", "g"],
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new("QSCRN", ModelKind::Npn)
+                .with("IS", 1e-14)
+                .with("BF", 100.0)
+                .with("OFF", 1.0)
+                .with("CJE", 20e-12)
+                .with("CJC", 20e-12)
+                .with("TF", 0.3e-6)
+                .with("RC", 0.05),
+            DeviceModel::new("QSCRP", ModelKind::Pnp)
+                .with("IS", 1e-14)
+                .with("BF", 30.0)
+                .with("OFF", 1.0)
+                .with("CJE", 20e-12)
+                .with("CJC", 20e-12)
+                .with("TF", 0.3e-6)
+                .with("RC", 0.05),
+        ],
+    };
+    c.r("RG", "g", "b", 50.0);
+    c.r("RGK", "b", "k", 1e3);
+    c.bjt("QN", Polarity::N, ["m", "b", "k"], "QSCRN");
+    c.bjt("QP", Polarity::P, ["b", "m", "a"], "QSCRP");
+    c
+}
+
+/// A bridge rectifier: four rectifier diodes, as in a 1 A part such as the
+/// DB107. Ports: AC1, AC2, +, -.
+pub fn bridge_circuit() -> ChipCircuit {
+    let mut c = ChipCircuit {
+        name: "BRIDGE",
+        title: "Bridge rectifier of four 1 A diodes (Dunbrec's model)",
+        ports: &["ac1", "ac2", "plus", "minus"],
+        elements: Vec::new(),
+        models: vec![crate::parts::rectifier("DBRIDGE", 1000.0)],
+    };
+    c.diode("D1", "ac1", "plus", "DBRIDGE");
+    c.diode("D2", "ac2", "plus", "DBRIDGE");
+    c.diode("D3", "minus", "ac1", "DBRIDGE");
+    c.diode("D4", "minus", "ac2", "DBRIDGE");
+    c
+}
+
+/// The TL431 adjustable shunt regulator: it pulls current from its cathode to
+/// its anode, as much as it takes to hold REF at 2.495 V. An amplifier with a
+/// gain of 1000 compares REF with that reference and drives an NPN
+/// transistor, which stands behind about 2 V of its own, as the real chip's
+/// output stage does. REF takes about 2 uA. Ports: REF, A, K.
+pub fn tl431_circuit() -> ChipCircuit {
+    let mut c = ChipCircuit {
+        name: "TL431",
+        title: "TL431 adjustable shunt regulator (Dunbrec's model)",
+        ports: &["ref", "a", "k"],
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new("DTL431", ModelKind::Diode)
+                .with("IS", 1e-14)
+                .with("RS", 1.0),
+            DeviceModel::new("QTL431", ModelKind::Npn)
+                .with("IS", 1e-14)
+                .with("BF", 100.0)
+                .with("RC", 0.2),
+        ],
+    };
+    c.r("RREF", "ref", "a", 1.25e6);
+    c.v("VREF", "x", "a", 2.495);
+    c.add(
+        "EERR",
+        ComponentKind::Vcvs { gain: 1000.0 },
+        &["g", "a", "ref", "x"],
+    );
+    // The base takes what the amplifier gives, and goes no lower than a
+    // diode drop below the anode.
+    c.r("RB", "g", "b", 100.0);
+    c.diode("DCLAMP", "a", "b", "DTL431");
+    // The output stage needs about 2 V across it before it takes current.
+    c.v("VSER", "k", "m", 1.3);
+    c.diode("DSER", "m", "c", "DTL431");
+    c.bjt("QOUT", Polarity::N, ["c", "b", "a"], "QTL431");
     c
 }
 

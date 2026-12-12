@@ -3,6 +3,38 @@
 use super::*;
 
 impl DunbrecApp {
+    /// Redraw the circuit in front with rails, columns and new wires, as one
+    /// step that Undo takes back. If it cannot be redrawn, or the new drawing
+    /// would join anything differently, it is left alone and the reason shown.
+    pub(super) fn tidy_circuit(&mut self) {
+        match dunbrec_io::tidy::tidy_schematic(self.active().doc.schematic()) {
+            Ok(tidy) => {
+                let old = self.active().doc.schematic().clone();
+                let lost = self.bench.follow_redraw(&old, &tidy);
+                let circuit = self.active_mut();
+                circuit.doc.edit(|s| *s = tidy);
+                circuit.canvas.selection.clear();
+                circuit.canvas.centre_again();
+                if lost > 0 {
+                    self.message = Some(Message::info(
+                        "Circuit laid out",
+                        format!(
+                            "{lost} instrument probe(s) were on nets with no pin to move them                              to, so they were taken off."
+                        ),
+                    ));
+                }
+            }
+            Err(why) => {
+                self.message = Some(Message::info(
+                    "Could not lay out the circuit",
+                    format!("The circuit was left as it is: {why}."),
+                ));
+            }
+        }
+    }
+}
+
+impl DunbrecApp {
     // ------------------------------------------ circuits and their code ---
 
     /// What each of the project's circuits runs: the open ones as they are

@@ -60,6 +60,22 @@ fn item(kind: &K) -> Option<Item> {
         K::Resistor { resistance } | K::Potentiometer { resistance, .. } => {
             (kind_name(kind), ohms(*resistance))
         }
+        // How lit or warm it is is a setting; its size is what is bought.
+        K::Lamp { voltage, current } => (
+            kind_name(kind),
+            format!(
+                "{}, {}",
+                format_value(*voltage, "V"),
+                format_value(*current, "A")
+            ),
+        ),
+        K::Buzzer { voltage } => (kind_name(kind), format_value(*voltage, "V")),
+        K::DcMotor { resistance, .. } => (kind_name(kind), ohms(*resistance) + " winding"),
+        K::Ldr { .. } => (kind_name(kind), ohms(dunbrec_core::LDR_R10) + " at 10 lx"),
+        K::Thermistor { r25, beta } => (
+            kind_name(kind),
+            format!("{} NTC, B {}", ohms(*r25), format_value(*beta, "")),
+        ),
         K::Capacitor { capacitance, .. } | K::Earphone { capacitance } => {
             (kind_name(kind), farads(*capacitance))
         }
@@ -124,10 +140,13 @@ fn item(kind: &K) -> Option<Item> {
         | K::Counter4 { .. }
         | K::Inverter { .. }
         | K::LogicLed
+        | K::Scr
+        | K::BridgeRectifier
+        | K::Tl431
         | K::LogicSwitch { .. } => (kind_name(kind), String::new()),
         K::Mcu { chip, .. } => ("Microcontroller", chip.name().to_string()),
         K::Cd4066 { .. } => ("Quad analog switch", value_text(kind)),
-        K::Hc4051 { .. } | K::Uln2003 | K::Max7219 { .. } | K::Hc595 => {
+        K::Hc4051 { .. } | K::Uln2003 | K::Max7219 { .. } | K::Hc595 | K::LogicIc { .. } => {
             (kind_name(kind), value_text(kind))
         }
         K::Led { .. }

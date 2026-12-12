@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use dunbrec_core::Chip;
 use dunbrec_core::{
-    CommonPin, ComponentId, ComponentKind, ConnectorForm, LedColour, MOST_HEADER_PINS, ModelKind,
-    Plug, Polarity, RegulatorPart, STATIONS, Schematic, SourceLanguage, Station, SwitchForm,
-    Waveform,
+    CommonPin, ComponentId, ComponentKind, ConnectorForm, LedColour, LogicIc, MOST_HEADER_PINS,
+    ModelKind, Plug, Polarity, RegulatorPart, STATIONS, Schematic, SourceLanguage, Station,
+    SwitchForm, Waveform,
     units::{format_ratio, format_value, parse_eng, parse_ratio, parse_spice},
 };
 use egui::{Color32, RichText, Ui};
@@ -261,6 +261,33 @@ impl Properties {
             ComponentKind::Potentiometer { resistance, wiper } => {
                 self.potentiometer(ui, id, resistance, wiper)
             }
+            ComponentKind::Lamp { voltage, current } => {
+                let a = self.value(ui, id, "Rated voltage", "V", voltage);
+                let b = self.value(ui, id, "Rated current", "A", current);
+                help_row(ui, ABOUT_LAMP);
+                a | b
+            }
+            ComponentKind::Buzzer { voltage } => {
+                let a = self.value(ui, id, "Rated voltage", "V", voltage);
+                help_row(ui, ABOUT_BUZZER);
+                a
+            }
+            ComponentKind::DcMotor {
+                resistance,
+                inductance,
+            } => {
+                let a = self.value(ui, id, "Winding resistance", "Ω", resistance);
+                let b = self.value(ui, id, "Winding inductance", "H", inductance);
+                help_row(ui, ABOUT_MOTOR);
+                a | b
+            }
+            ComponentKind::Ldr { lux } => self.ldr(ui, lux),
+            ComponentKind::Thermistor { r25, beta } => {
+                let a = self.value(ui, id, "Resistance at 25 °C", "Ω", r25);
+                let b = self.value(ui, id, "Beta", "K", beta);
+                help_row(ui, ABOUT_THERMISTOR);
+                a | b
+            }
             ComponentKind::Vcvs { gain } => self.value(ui, id, "Gain", "V/V", gain),
             ComponentKind::Vccs { transconductance } => {
                 self.value(ui, id, "Transconductance", "S", transconductance)
@@ -295,12 +322,16 @@ impl Properties {
                 changed
             }
             ComponentKind::Uln2003 => description(ui, ABOUT_ULN2003),
+            ComponentKind::Scr => description(ui, ABOUT_SCR),
+            ComponentKind::BridgeRectifier => description(ui, ABOUT_BRIDGE),
+            ComponentKind::Tl431 => description(ui, ABOUT_TL431),
             ComponentKind::Max7219 { segment_current } => {
                 let changed = self.value(ui, id, "Segment current", "A", segment_current);
                 help_row(ui, ABOUT_MAX7219);
                 changed
             }
             ComponentKind::Hc595 => description(ui, ABOUT_HC595),
+            ComponentKind::LogicIc { part } => description(ui, about_logic_ic(*part)),
             ComponentKind::Microphone {
                 amplitude,
                 frequency,
@@ -483,6 +514,25 @@ impl Properties {
             self.continuous = true;
         }
         a | slider.changed()
+    }
+
+    /// A light-dependent resistor: a slider for the light on it, in steps of
+    /// ten.
+    fn ldr(&mut self, ui: &mut Ui, lux: &mut f64) -> bool {
+        ui.label("Light");
+        let (least, most) = dunbrec_core::LDR_LUX_RANGE;
+        let slider = ui.add(
+            egui::Slider::new(lux, least..=most)
+                .logarithmic(true)
+                .suffix(" lx")
+                .max_decimals(1),
+        );
+        ui.end_row();
+        if slider.dragged() && !slider.drag_started() {
+            self.continuous = true;
+        }
+        help_row(ui, ABOUT_LDR);
+        slider.changed()
     }
 
     /// A logic gate.
@@ -1269,6 +1319,44 @@ const ABOUT_HC595: &str = "Each rise of SRCLK takes SER in and moves the bits al
     to use it: left unconnected, /SRCLR reads low and keeps it cleared. QH' feeds SER of the \
     next chip in a chain. It is powered already, from 5 V.";
 
+fn about_logic_ic(part: LogicIc) -> &'static str {
+    match part {
+        LogicIc::Hc165 => {
+            "Takes eight inputs at once and sends them out one at a time on Q7. /PL low loads D0 \
+             to D7 at once; with /PL high, each rise of CP moves the bits along towards Q7 and \
+             takes DS in at the far end, unless /CE is high. Tie /PL to 5 V to shift and /CE to \
+             ground: left unconnected, /PL reads low and keeps loading. /Q7 is Q7 inverted; \
+             chain Q7 to the next chip's DS. It is powered already, from 5 V."
+        }
+        LogicIc::Hc138 => {
+            "Takes a 3-bit address on A0 to A2 and pulls the one output it names low, the rest \
+             high. It works only while /E1 and /E2 are low and E3 is high: tie E3 to 5 V and the \
+             other two to ground. It is powered already, from 5 V."
+        }
+        LogicIc::Cd4511 => {
+            "Turns a 4-bit code (A the lowest bit) into the segments a to g of a common-cathode \
+             digit: 0 to 9, and blank above 9. Its outputs give current for a segment with a \
+             resistor. /LT low lights every segment, /BI low blanks them, and LE high holds the \
+             code it had. Tie /LT and /BI to 5 V and LE to ground: left unconnected they read \
+             low. It is powered already, from 5 V."
+        }
+        LogicIc::Hc151 => {
+            "Passes the one of D0 to D7 that S0 to S2 name to Y, and its opposite to /Y. With /E \
+             high, Y is low. Tie /E to ground to use it. It is powered already, from 5 V."
+        }
+        LogicIc::Hc157 => {
+            "Four switches in one chip: with S low each output follows its A input, with S high \
+             its B input. With /E high every output is low. Tie /E to ground to use it. It is \
+             powered already, from 5 V."
+        }
+        LogicIc::Hc14 => {
+            "Six inverters. Each input turns over at about 2.2 V going up and 1.4 V coming down, \
+             so a slow or noisy signal gives a clean edge. Unused inputs can be left alone. It \
+             is powered already, from 5 V."
+        }
+    }
+}
+
 const ABOUT_MAX7219: &str = "Drives up to eight common-cathode digits: A to G and DP to the \
     segments, DIG0 onwards to the digits (DIG0 is usually the rightmost). Send it 16 bits on \
     DIN, each taken on a rise of CLK, then raise LOAD. It starts shut down, so a program has \
@@ -1278,6 +1366,39 @@ const ABOUT_MAX7219: &str = "Drives up to eight common-cathode digits: A to G an
 const ABOUT_ULN2003: &str = "Seven switches to ground. 5 V on IN1 lets OUT1 pull a relay, a \
     lamp or a display digit down, up to 500 mA, leaving about 1 V across the switch. Join \
     COM to the supply of a relay or motor, for the diodes that take what a coil gives back.";
+
+const ABOUT_BRIDGE: &str = "Four diodes that turn alternating current into one-way current: \
+    + is the highest of the two AC pins' voltages less two diode drops, and - the lowest. It \
+    is made of 1 A rectifier diodes, with about 1 V across each at 1 A, so about 2 V is lost \
+    in all. Put a smoothing capacitor across + and -, and a ground on one of them.";
+
+const ABOUT_TL431: &str = "Draws as much current from K to A as it takes to hold REF at \
+    2.495 V. With REF joined to K it holds K at 2.5 V; with a divider from K to REF to A it \
+    holds K at 2.495 V times (1 + R1 / R2). It needs about 2 V across it and at least 1 mA \
+    through it, and takes up to 100 mA. Feed K through a resistor from a higher supply.";
+
+const ABOUT_LDR: &str = "Its resistance falls as the light on it rises: about 20 kΩ at 10 lux     (a dim room), 4 kΩ at 100 lux, 0.8 kΩ at 1000 lux (an overcast day), and up to 2 MΩ in the     dark. Drag the slider while the circuit runs. Put it in a divider with a fixed resistor to     turn the light into a voltage.";
+
+const ABOUT_LAMP: &str = "A filament lamp, as a resistor of its hot resistance: rated volts \
+    divided by rated amps. A real filament is about ten times lower when cold, so it takes a \
+    surge at switch-on that this model does not show. Run it from a transistor or relay if \
+    the current is more than a pin can give.";
+
+const ABOUT_BUZZER: &str = "A buzzer, which draws 30 mA at its rated voltage as a resistor. \
+    It sounds when it has most of that voltage; the sound waves beside it show the power it \
+    gets. An active buzzer needs only DC.";
+
+const ABOUT_MOTOR: &str = "A brushed DC motor held still: the resistance and inductance of its \
+    winding. It does not turn, so there is no back-EMF: the current you see is the stall \
+    current, the most it can draw. Put a diode across it, cathode to the positive side, to \
+    catch the spike when a transistor switches it off.";
+
+const ABOUT_THERMISTOR: &str = "An NTC thermistor: its resistance falls as it warms, from     its value at 25 °C by exp(B (1/T - 1/298 K)). It is as warm as the circuit is: set that     under Simulate > Temperature, or sweep it in the DC transfer window. A 10 kΩ one with     B 3950 is 32 kΩ at 0 °C and 3.6 kΩ at 50 °C.";
+
+const ABOUT_SCR: &str = "Blocks current from A to K until a pulse of about 1 mA into G turns \
+    it on. It then stays on, with about 1 V across it, however the gate changes, until the \
+    current through it falls below about 1 mA. Blocks current the other way. Use it with a \
+    resistor in series, so that it is not asked to carry more than a real one could.";
 
 const ABOUT_HC4051: &str = "While /E is low, joins Z to one of Y0 to Y7: S0, S1 and S2 give \
     its number in binary. Signals pass either way. Connect VCC and GND; VEE usually goes to \
@@ -1531,6 +1652,11 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Ground => "Ground",
         ComponentKind::Junction => "Junction",
         ComponentKind::Resistor { .. } => "Resistor",
+        ComponentKind::Lamp { .. } => "Lamp",
+        ComponentKind::Buzzer { .. } => "Buzzer",
+        ComponentKind::DcMotor { .. } => "DC motor",
+        ComponentKind::Ldr { .. } => "Light-dependent resistor",
+        ComponentKind::Thermistor { .. } => "NTC thermistor",
         ComponentKind::Capacitor { .. } => "Capacitor",
         ComponentKind::Inductor { .. } => "Inductor",
         ComponentKind::VariableCapacitor { .. } => "Variable capacitor",
@@ -1539,6 +1665,9 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::VoltageSource { .. } => "Voltage source",
         ComponentKind::CurrentSource { .. } => "Current source",
         ComponentKind::Diode { .. } => "Diode",
+        ComponentKind::Scr => "SCR (thyristor)",
+        ComponentKind::BridgeRectifier => "Bridge rectifier",
+        ComponentKind::Tl431 => "Adjustable shunt regulator",
         ComponentKind::Bjt {
             polarity: Polarity::N,
             ..
@@ -1614,6 +1743,13 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Uln2003 => "Darlington array",
         ComponentKind::Max7219 { .. } => "LED display driver",
         ComponentKind::Hc595 => "Shift register",
+        ComponentKind::LogicIc { part } => match part {
+            LogicIc::Hc165 => "Shift register",
+            LogicIc::Hc138 => "Decoder",
+            LogicIc::Cd4511 => "Seven-segment decoder",
+            LogicIc::Hc151 | LogicIc::Hc157 => "Multiplexer",
+            LogicIc::Hc14 => "Schmitt-trigger inverters",
+        },
     }
 }
 

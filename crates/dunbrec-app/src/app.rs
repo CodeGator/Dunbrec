@@ -33,7 +33,7 @@ use crate::project::{self, CircuitCode, Project};
 use crate::project_ui::{self, ProjectPanel};
 use crate::properties::{DemoRequest, Properties};
 use crate::serial_ui::SerialMonitor;
-use crate::settings::{STORAGE_KEY, Settings};
+use crate::settings::{STORAGE_KEY, Settings, TempUnit};
 use crate::updates::{self, UpdateCheck};
 
 mod circuits;
@@ -234,6 +234,8 @@ pub(crate) struct DunbrecApp {
     show_shortcuts: bool,
     settings: Settings,
     settings_dialog: crate::settings_ui::SettingsDialog,
+    /// The window for the temperature of the circuit in front is up.
+    temperature_open: bool,
     /// The welcome tour, while it is under way.
     tour: Option<crate::tour::Tour>,
     /// A project file or folder waiting for the user to confirm deleting it.
@@ -429,7 +431,17 @@ impl DunbrecApp {
             // `start` has taken the report out of an update's.
             Startup::Nothing | Startup::Updated(_) => Self::new(cc, None, None),
             Startup::Project(path) => Self::new(cc, None, Some(path)),
-            Startup::Circuit(circuit) => Self::new(cc, Some(*circuit), None),
+            Startup::Circuit(circuit) => {
+                let (schematic, path) = *circuit;
+                Self::new(cc, Some((schematic, Some(path))), None)
+            }
+            // It waits behind the Projects screen, which says so.
+            Startup::Unsaved(circuit) => {
+                let (schematic, name) = *circuit;
+                let mut app = Self::new(cc, Some((schematic, None)), None);
+                app.active_mut().title = Some(name);
+                app
+            }
             Startup::Failed { path, why } => {
                 let mut app = Self::new(cc, None, None);
                 app.message = Some(Message::file_error("Could not open the file", &path, why));
@@ -523,6 +535,7 @@ impl DunbrecApp {
             show_shortcuts: false,
             settings,
             settings_dialog: Default::default(),
+            temperature_open: false,
             tour: None,
             confirm_delete: None,
             name_prompt: None,
@@ -1090,9 +1103,11 @@ impl eframe::App for DunbrecApp {
                 self.title = "Dunbrec".into();
             }
             self.menu_bar(ctx);
+            let unsaved = self.circuit_open.then(|| self.active().name());
             let view = crate::projects_screen::View {
                 recent: &self.settings.recent_projects,
                 waiting: self.waiting_circuit.as_deref(),
+                unsaved: unsaved.as_deref(),
             };
             if let Some(command) = self.projects_screen.show(ctx, &view) {
                 self.run_screen_command(command);
@@ -1182,6 +1197,7 @@ impl eframe::App for DunbrecApp {
 
         self.dialogs(ctx);
         self.settings_dialog.show(ctx, &mut self.settings);
+        self.temperature_window(ctx);
         self.show_tour(ctx);
         self.follow_model();
         self.keep_copies(ctx);

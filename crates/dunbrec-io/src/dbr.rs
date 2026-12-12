@@ -77,8 +77,17 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Electrolytic { .. }
                     | ComponentKind::Connector { .. }
                     | ComponentKind::Hc595
+                    | ComponentKind::LogicIc { .. }
                     | ComponentKind::Max7219 { .. }
                     | ComponentKind::Uln2003
+                    | ComponentKind::Scr
+                    | ComponentKind::Ldr { .. }
+                    | ComponentKind::Lamp { .. }
+                    | ComponentKind::Buzzer { .. }
+                    | ComponentKind::DcMotor { .. }
+                    | ComponentKind::Thermistor { .. }
+                    | ComponentKind::BridgeRectifier
+                    | ComponentKind::Tl431
                     | ComponentKind::Hc4051 { .. }
             )
         })
@@ -333,6 +342,24 @@ mod tests {
         let loaded = from_str(&to_string(&s).unwrap()).unwrap();
         assert!(loaded.sources.is_empty(), "{:?}", loaded.sources);
         assert_eq!(loaded.components, s.components);
+    }
+
+    #[test]
+    fn the_temperature_is_saved_only_when_one_was_chosen() {
+        let mut s = Schematic::new();
+        let text = to_string(&s).unwrap();
+        assert!(!text.contains("temperature"), "{text}");
+        assert_eq!(from_str(&text).unwrap().temperature, None);
+        s.temperature = Some(85.0);
+        let text = to_string(&s).unwrap();
+        assert_eq!(from_str(&text).unwrap().temperature, Some(85.0));
+        s.temperature = Some(5000.0);
+        assert!(s.check().is_err());
+        s.temperature = Some(-400.0);
+        assert!(s.check().is_err());
+        s.temperature = Some(-40.0);
+        assert!(s.check().is_ok());
+        assert_eq!(dunbrec_core::build_netlist(&s).temperature, Some(-40.0));
     }
 
     #[test]

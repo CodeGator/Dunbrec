@@ -8,6 +8,8 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, FontFamily, FontId, Label, Layout, TextStyle, Ui, vec2};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
+use crate::math::{self, Equation};
+
 /// A run of text in one style.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Span {
@@ -15,6 +17,11 @@ struct Span {
     bold: bool,
     italic: bool,
     code: bool,
+    /// In an equation: 1 raised, -1 lowered.
+    level: i8,
+    /// This span is an equation to draw on a line of its own, `text` its
+    /// source.
+    display: bool,
 }
 
 type Cell = Vec<Span>;
@@ -52,20 +59,80 @@ struct Reader {
     code: Option<String>,
     /// The address of an open link, and where its text began.
     link: Option<(String, usize)>,
+    /// The equations taken out of the text before it was read.
+    equations: Vec<Equation>,
 }
 
 impl Reader {
+    /// A span in the styles now open.
+    fn span(&self, text: String) -> Span {
+        Span {
+            text,
+            bold: self.bold > 0,
+            italic: self.italic > 0,
+            ..Span::default()
+        }
+    }
+
+    /// Text that may hold the numbers of equations, which are put back.
     fn text(&mut self, text: &str, code: bool) {
+        let mut rest = text;
+        while let Some((before, after)) = rest.split_once(math::BEFORE) {
+            let Some((number, after)) = after.split_once(math::AFTER) else {
+                break;
+            };
+            self.plain(before, code);
+            let found = number
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| self.equations.get(n).cloned());
+            if let Some(equation) = found {
+                self.equation(&equation);
+            }
+            rest = after;
+        }
+        self.plain(rest, code);
+    }
+
+    fn plain(&mut self, text: &str, code: bool) {
+        if text.is_empty() {
+            return;
+        }
         if let Some(block) = &mut self.code {
             block.push_str(&crate::fonts::showable(text));
             return;
         }
-        self.spans.push(Span {
-            text: crate::fonts::showable(text),
-            bold: self.bold > 0,
-            italic: self.italic > 0,
-            code,
-        });
+        let mut span = self.span(crate::fonts::showable(text));
+        span.code = code;
+        self.spans.push(span);
+    }
+
+    fn equation(&mut self, equation: &Equation) {
+        // In a block of code (which only an indented one can reach) and when
+        // not understood, it stands as it was written.
+        if self.code.is_some() {
+            let mark = if equation.display { "$$" } else { "$" };
+            self.plain(&format!("{mark}{}{mark}", equation.source), true);
+            return;
+        }
+        // A table has no room for a line of its own.
+        if equation.display && self.table.is_none() {
+            let mut span = self.span(equation.source.clone());
+            span.display = true;
+            self.spans.push(span);
+            return;
+        }
+        match math::parse(&equation.source) {
+            Some(node) => {
+                for run in math::inline(&node) {
+                    let mut span = self.span(run.text);
+                    span.italic = run.italic;
+                    span.level = run.level;
+                    self.spans.push(span);
+                }
+            }
+            None => self.plain(&equation.source, true),
+        }
     }
 
     /// End the block of text being gathered, if there is any.
@@ -174,8 +241,12 @@ impl Reader {
 }
 
 fn read(text: &str) -> Vec<Block> {
-    let mut reader = Reader::default();
-    for event in Parser::new_ext(text, Options::ENABLE_TABLES) {
+    let (text, equations) = math::extract(text);
+    let mut reader = Reader {
+        equations,
+        ..Reader::default()
+    };
+    for event in Parser::new_ext(&text, Options::ENABLE_TABLES) {
         match event {
             Event::Start(tag) => reader.start(tag),
             Event::End(tag) => reader.end(tag),
@@ -216,6 +287,14 @@ fn job(ui: &Ui, spans: &[Span], scale: f32, strong: bool) -> LayoutJob {
         };
         let mut format = TextFormat::simple(font, color);
         format.italics = span.italic;
+        if span.level != 0 {
+            format.font_id.size = size * 0.72;
+            format.valign = if span.level > 0 {
+                Align::TOP
+            } else {
+                Align::BOTTOM
+            };
+        }
         if span.code {
             format.background = visuals.code_bg_color;
         }
@@ -224,9 +303,32 @@ fn job(ui: &Ui, spans: &[Span], scale: f32, strong: bool) -> LayoutJob {
     job
 }
 
+/// `spans` as text, with each equation of its own drawn between what comes
+/// before and after it.
 fn label(ui: &mut Ui, spans: &[Span], scale: f32, strong: bool) {
-    let job = job(ui, spans, scale, strong);
-    ui.add(Label::new(job).selectable(true).wrap());
+    ui.vertical(|ui| {
+        let size = TextStyle::Body.resolve(ui.style()).size * scale;
+        for piece in spans.chunk_by(|a, b| !a.display && !b.display) {
+            if let [one] = piece
+                && one.display
+            {
+                math::show(ui, &one.text, size * 1.15);
+                continue;
+            }
+            // The line breaks beside an equation are made by its own line.
+            let mut piece = piece.to_vec();
+            while piece.first().is_some_and(|s| s.text.trim().is_empty()) {
+                piece.remove(0);
+            }
+            while piece.last().is_some_and(|s| s.text.trim().is_empty()) {
+                piece.pop();
+            }
+            if !piece.is_empty() {
+                let job = job(ui, &piece, scale, strong);
+                ui.add(Label::new(job).selectable(true).wrap());
+            }
+        }
+    });
 }
 
 /// A table fitted to the width there is, each cell wrapping in its column.
@@ -403,6 +505,31 @@ mod tests {
         // An answer still arriving.
         assert_eq!(outline("**Cha"), ["p **Cha"]);
         assert!(outline("").is_empty());
+    }
+
+    #[test]
+    fn equations_survive_markdown_and_are_shown() {
+        // Underscores, stars and backslashes that Markdown would take.
+        assert_eq!(
+            outline(r"- Gain \(A_{v} = 1 + R_f/R_g\), $a*b*c$"),
+            ["i0 • Gain Av = 1 + Rf/Rg, a * b * c"]
+        );
+        let blocks = read("Cut-off:\n\\[\nf_c = \\frac{1}{2\\pi RC}\n\\]\nwhere");
+        let Block::Paragraph(spans) = &blocks[0] else {
+            panic!("{blocks:?}");
+        };
+        let alone: Vec<&str> = spans
+            .iter()
+            .filter(|s| s.display)
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(alone, [r"f_c = \frac{1}{2\pi RC}"]);
+        // In a table it stays in its cell; what is not understood stays as
+        // written.
+        assert_eq!(
+            outline("|a|\n|-|\n|$$x^2$$|\n\n$\\foo{1}$"),
+            ["t a / x2", "p \\foo{1}"]
+        );
     }
 
     #[test]

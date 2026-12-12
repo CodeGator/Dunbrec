@@ -1,7 +1,7 @@
 //! Example schematics, added from the File menu.
 
 use dunbrec_core::{
-    ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColour, Point, Polarity,
+    ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColour, LogicIc, Point, Polarity,
     RegulatorPart, RelayForm, Rotation, Schematic, Waveform,
 };
 
@@ -210,6 +210,12 @@ pub(crate) fn examples() -> &'static [Example] {
             build: opto_coupler,
         },
         Example {
+            name: "Latching SCR alarm",
+            category: Category::Timers,
+            about: "Press START and the LED stays on until RESET: an SCR holds itself on",
+            build: scr_latch,
+        },
+        Example {
             name: "Split ±15 V power supply",
             category: Category::Power,
             about: "A centre-tapped transformer, a bridge, a 7815 and a 7915",
@@ -220,6 +226,73 @@ pub(crate) fn examples() -> &'static [Example] {
             category: Category::Microcontrollers,
             about: "A MAX7219 drives the digits from three wires: run it to watch it count",
             build: arduino_counter,
+        },
+        Example {
+            name: "74HC165 parallel to serial",
+            category: Category::Digital,
+            about: "Eight switches on a bus, read in at once and shifted out one bit at a \
+                    time: run it, then double-click the PL switch",
+            build: parallel_to_serial,
+        },
+        Example {
+            name: "CD4511 digit counter",
+            category: Category::Digital,
+            about: "A counter and a CD4511 light a digit 0 to 9, blank for 10 to 15: try the \
+                    LT, BI and LE switches",
+            build: decoder_display,
+        },
+        Example {
+            name: "74HC138 chaser",
+            category: Category::Digital,
+            about: "A counter picks one of the decoder's eight outputs: a dark LED walks along \
+                    the row",
+            build: decoder_chaser,
+        },
+        Example {
+            name: "74HC14 Schmitt oscillator",
+            category: Category::Timers,
+            about: "One inverter, a resistor and a capacitor blink an LED about 1.4 times a \
+                    second",
+            build: schmitt_oscillator,
+        },
+        Example {
+            name: "74HC151 serialiser",
+            category: Category::Digital,
+            about: "A counter steps a multiplexer through eight switches: their bits come out \
+                    one after another",
+            build: multiplexer_serialiser,
+        },
+        Example {
+            name: "74HC157 source selector",
+            category: Category::Digital,
+            about: "Four LEDs show a counter or four switches, as the SEL switch says",
+            build: source_selector,
+        },
+        Example {
+            name: "Bridge rectifier supply",
+            category: Category::Power,
+            about: "The transformer supply again, with a bridge rectifier in place of four \
+                    diodes",
+            build: bridge_supply,
+        },
+        Example {
+            name: "TL431 shunt regulator",
+            category: Category::Power,
+            about: "A TL431 and a divider hold 5 V from 12 V: try DC transfer on the supply",
+            build: tl431_regulator,
+        },
+        Example {
+            name: "TIP120 load switch",
+            category: Category::Timers,
+            about: "4 mA from a logic switch turns a 0.9 A load on through a Darlington: \
+                    double-click the switch",
+            build: tip120_switch,
+        },
+        Example {
+            name: "TIP120 motor driver",
+            category: Category::Power,
+            about: "A 100 Hz logic clock at 30% duty drives a DC motor through a TIP120, with                     a flyback diode: scope MOTOR, then take the diode away",
+            build: tip120_motor_driver,
         },
     ]
 }
@@ -933,6 +1006,319 @@ pub(crate) fn binary_counter() -> Schematic {
     s
 }
 
+/// A wire from `a` to `b`, with the net named `name` at `at` on it.
+fn named_wire(s: &mut Schematic, a: (i32, i32), b: (i32, i32), at: (i32, i32), name: &str) {
+    wire(s, &[a, b]);
+    s.add_label(name, Point::new(at.0, at.1));
+}
+
+fn logic_ic(part: LogicIc) -> K {
+    K::LogicIc { part }
+}
+
+/// What the 74HC165 example loads: D7 down to D0 as 1100 1101.
+const PARALLEL_WORD: usize = 0b1100_1101;
+
+/// Eight switches read in at once by a 74HC165 and sent out one bit at a
+/// time at Q7, on a bus. /PL starts low, so the chip holds the switches;
+/// double-click the PL switch to start shifting, and watch the bits go by.
+pub(crate) fn parallel_to_serial() -> Schematic {
+    parallel_to_serial_with(false, 1.0)
+}
+
+fn parallel_to_serial_with(shifting: bool, clock_hz: f64) -> Schematic {
+    let mut s = Schematic::new();
+    // /PL (-5,-11), CP (-5,-9), /CE (-5,-7), DS (-5,-5), D0 to D7 from
+    // (-5,-3), Q7 (5,-1) and /Q7 (5,1).
+    place(&mut s, logic_ic(LogicIc::Hc165), 0, 0, Rotation::R0);
+    for (y, name) in [(-11, "PL"), (-9, "CLK"), (-7, "LOW"), (-5, "LOW")] {
+        named_wire(&mut s, (-5, y), (-9, y), (-7, y), name);
+    }
+    // The controls: nothing shifts in, and /CE is low.
+    place(
+        &mut s,
+        K::LogicSwitch { high: shifting },
+        -24,
+        -30,
+        Rotation::R0,
+    );
+    named_wire(&mut s, (-21, -30), (-17, -30), (-19, -30), "PL");
+    let clock = K::Clock {
+        frequency: clock_hz,
+        duty: 0.5,
+    };
+    place(&mut s, clock, -24, -26, Rotation::R0);
+    named_wire(&mut s, (-21, -26), (-17, -26), (-19, -26), "CLK");
+    place(
+        &mut s,
+        K::LogicSwitch { high: false },
+        -24,
+        -22,
+        Rotation::R0,
+    );
+    named_wire(&mut s, (-21, -22), (-17, -22), (-19, -22), "LOW");
+    // The eight data lines run along one bus: a switch on the left of it and
+    // a pin on the right of it for each.
+    s.add_bus(Point::new(-18, -11), Point::new(-18, 19));
+    for k in 0..8 {
+        let high = PARALLEL_WORD >> k & 1 == 1;
+        let y = -10 + 4 * k;
+        place(&mut s, K::LogicSwitch { high }, -30, y, Rotation::R0); // Y (-27,y)
+        wire(&mut s, &[(-27, y), (-18, y)]);
+        s.add_label(format!("D{k}"), Point::new(-18, y));
+        let pin = -3 + 2 * k;
+        wire(&mut s, &[(-5, pin), (-18, pin)]);
+        s.add_label(format!("D{k}"), Point::new(-18, pin));
+    }
+    place(&mut s, K::LogicLed, 10, -1, Rotation::R0); // input (7,-1)
+    named_wire(&mut s, (5, -1), (7, -1), (6, -1), "Q7");
+    place(&mut s, K::LogicLed, 10, 3, Rotation::R0); // input (7,3)
+    wire(&mut s, &[(5, 1), (6, 1), (6, 3), (7, 3)]);
+    s.add_label("NQ7", Point::new(6, 2));
+    s
+}
+
+/// A counter into a CD4511, which lights a digit: it counts 0 to 9, then
+/// goes blank for 10 to 15. Double-click LT to light every segment, BI to
+/// blank it, or LE to hold the digit while the counter runs on.
+pub(crate) fn decoder_display() -> Schematic {
+    decoder_display_with(2.0)
+}
+
+fn decoder_display_with(clock_hz: f64) -> Schematic {
+    let mut s = Schematic::new();
+    // A to D (-5,-7) to (-5,-1), /LT (-5,1), /BI (-5,3), LE (-5,5), and
+    // segments a to g from (5,-7) down.
+    place(&mut s, logic_ic(LogicIc::Cd4511), 0, 0, Rotation::R0);
+    let clock = K::Clock {
+        frequency: clock_hz,
+        duty: 0.5,
+    };
+    place(&mut s, clock, -28, -4, Rotation::R0); // Y (-25,-4)
+    let counter = K::Counter4 {
+        delay: dunbrec_core::DEFAULT_LOGIC_DELAY,
+    };
+    place(&mut s, counter, -20, -4, Rotation::R0); // CLK (-23,-4), Q0 (-17,-7)
+    wire(&mut s, &[(-25, -4), (-23, -4)]);
+    for k in 0..4 {
+        let y = -7 + 2 * k;
+        wire(&mut s, &[(-17, y), (-5, y)]);
+        s.add_label(format!("Q{k}"), Point::new(-11, y));
+    }
+    // Lamp test and blanking are active low, so they start high.
+    for (k, (y, name, high)) in [(1, "LT", true), (3, "BI", true), (5, "LE", false)]
+        .into_iter()
+        .enumerate()
+    {
+        named_wire(&mut s, (-5, y), (-9, y), (-7, y), name);
+        let source = 8 + 4 * k as i32;
+        place(&mut s, K::LogicSwitch { high }, -20, source, Rotation::R0);
+        named_wire(&mut s, (-17, source), (-13, source), (-15, source), name);
+    }
+    // The digit, with one resistor on its common pin to keep the current
+    // down (a real display takes one for each segment).
+    let display = K::SevenSegment {
+        colour: LedColour::Red,
+        common: dunbrec_core::CommonPin::Cathode,
+    };
+    place(&mut s, display, 18, 0, Rotation::R0); // a at (12,-7), COM (24,0)
+    for (k, name) in "abcdefg".chars().enumerate() {
+        let y = -7 + 2 * k as i32;
+        wire(&mut s, &[(5, y), (12, y)]);
+        s.add_label(name.to_string(), Point::new(8, y));
+    }
+    place(&mut s, r(150.0), 27, 0, Rotation::R0); // (25,0) (29,0)
+    wire(&mut s, &[(24, 0), (25, 0)]);
+    wire(&mut s, &[(29, 0), (29, 2)]);
+    place(&mut s, K::Ground, 29, 2, Rotation::R0);
+    s
+}
+
+/// A counter into a 74HC138: its address picks which of the eight outputs
+/// goes low, so one LED goes dark and walks along the row. The counter's top
+/// bit turns the decoder off for half of every count, lighting them all.
+pub(crate) fn decoder_chaser() -> Schematic {
+    decoder_chaser_with(4.0)
+}
+
+fn decoder_chaser_with(clock_hz: f64) -> Schematic {
+    let mut s = Schematic::new();
+    // A0 (-5,-5), A1 (-5,-3), A2 (-5,-1), /E1 (-5,1), /E2 (-5,3), E3 (-5,5),
+    // /Y0 to /Y7 from (5,-7).
+    place(&mut s, logic_ic(LogicIc::Hc138), 0, 0, Rotation::R0);
+    let clock = K::Clock {
+        frequency: clock_hz,
+        duty: 0.5,
+    };
+    place(&mut s, clock, -28, -2, Rotation::R0); // Y (-25,-2)
+    let counter = K::Counter4 {
+        delay: dunbrec_core::DEFAULT_LOGIC_DELAY,
+    };
+    place(&mut s, counter, -20, -2, Rotation::R0); // CLK (-23,-2), Q0 (-17,-5)
+    wire(&mut s, &[(-25, -2), (-23, -2)]);
+    // Q0 to Q2 are the address; Q3 is /E1, so it is on while Q3 is low.
+    for (k, name) in ["A0", "A1", "A2", "OFF"].into_iter().enumerate() {
+        let y = -5 + 2 * k as i32;
+        wire(&mut s, &[(-17, y), (-5, y)]);
+        s.add_label(name, Point::new(-11, y));
+    }
+    // /E2 low, E3 high: a switch to turn the whole decoder off.
+    wire(&mut s, &[(-5, 3), (-8, 3)]);
+    place(&mut s, K::Ground, -8, 3, Rotation::R0);
+    place(&mut s, K::LogicSwitch { high: true }, -14, 8, Rotation::R0); // Y (-11,8)
+    wire(&mut s, &[(-11, 8), (-7, 8), (-7, 5), (-5, 5)]);
+    s.add_label("EN", Point::new(-9, 8));
+    // The outputs run along a bus to the LEDs.
+    s.add_bus(Point::new(9, -15), Point::new(9, 15));
+    for k in 0..8 {
+        let pin = -7 + 2 * k;
+        wire(&mut s, &[(5, pin), (9, pin)]);
+        s.add_label(format!("Y{k}"), Point::new(9, pin));
+        let led = -14 + 4 * k;
+        place(&mut s, K::LogicLed, 16, led, Rotation::R0); // input (13,led)
+        wire(&mut s, &[(13, led), (9, led)]);
+        s.add_label(format!("Y{k}"), Point::new(9, led));
+    }
+    s
+}
+
+/// A 74HC14 with a resistor and a capacitor: the output charges and
+/// discharges the input through the resistor, and the Schmitt trigger turns
+/// over at each end. It blinks the LED about 1.4 times a second.
+pub(crate) fn schmitt_oscillator() -> Schematic {
+    let mut s = Schematic::new();
+    // 1A (-5,-5), 1Y (5,-5); the other five inverters are not used.
+    place(&mut s, logic_ic(LogicIc::Hc14), 0, 0, Rotation::R0);
+    wire(&mut s, &[(-5, -5), (-9, -5)]);
+    place(&mut s, c(10e-6), -9, -3, Rotation::R90); // (-9,-5) (-9,-1)
+    wire(&mut s, &[(-9, -1), (-9, 1)]);
+    place(&mut s, K::Ground, -9, 1, Rotation::R0);
+    // The way back from the output to the input.
+    place(&mut s, r(100e3), -1, -9, Rotation::R0); // (-3,-9) (1,-9)
+    wire(&mut s, &[(5, -5), (8, -5), (8, -9), (1, -9)]);
+    wire(&mut s, &[(-3, -9), (-9, -9), (-9, -5)]);
+    place(&mut s, K::LogicLed, 14, -5, Rotation::R0); // input (11,-5)
+    named_wire(&mut s, (8, -5), (11, -5), (10, -5), "OUT");
+    s.add_label("IN", Point::new(-7, -5));
+    s
+}
+
+/// What the 74HC151 example's switches hold, D0 first: 1011 0010 read as
+/// D7 down to D0.
+const MULTIPLEXER_WORD: usize = 0b1011_0010;
+
+/// A counter steps a 74HC151 through its eight switches, so they come out
+/// at Y one after another: a parallel-to-serial converter with a gap
+/// between words, because the counter's top bit turns the chip off.
+pub(crate) fn multiplexer_serialiser() -> Schematic {
+    multiplexer_serialiser_with(2.0)
+}
+
+fn multiplexer_serialiser_with(clock_hz: f64) -> Schematic {
+    let mut s = Schematic::new();
+    // S0 (-5,-11), S1 (-5,-9), S2 (-5,-7), /E (-5,-5), D0 to D7 from
+    // (-5,-3), Y (5,-1) and /Y (5,1).
+    place(&mut s, logic_ic(LogicIc::Hc151), 0, 0, Rotation::R0);
+    let clock = K::Clock {
+        frequency: clock_hz,
+        duty: 0.5,
+    };
+    place(&mut s, clock, -28, -8, Rotation::R0); // Y (-25,-8)
+    let counter = K::Counter4 {
+        delay: dunbrec_core::DEFAULT_LOGIC_DELAY,
+    };
+    place(&mut s, counter, -20, -8, Rotation::R0); // CLK (-23,-8), Q0 (-17,-11)
+    wire(&mut s, &[(-25, -8), (-23, -8)]);
+    for (k, name) in ["S0", "S1", "S2", "OFF"].into_iter().enumerate() {
+        let y = -11 + 2 * k as i32;
+        wire(&mut s, &[(-17, y), (-5, y)]);
+        s.add_label(name, Point::new(-11, y));
+    }
+    // The data lines come along a bus from the switches.
+    s.add_bus(Point::new(-9, -4), Point::new(-9, 29));
+    for k in 0..8 {
+        let high = MULTIPLEXER_WORD >> k & 1 == 1;
+        let y = 4 * k;
+        place(&mut s, K::LogicSwitch { high }, -20, y, Rotation::R0); // Y (-17,y)
+        wire(&mut s, &[(-17, y), (-9, y)]);
+        s.add_label(format!("D{k}"), Point::new(-9, y));
+        let pin = -3 + 2 * k;
+        wire(&mut s, &[(-5, pin), (-9, pin)]);
+        s.add_label(format!("D{k}"), Point::new(-9, pin));
+    }
+    place(&mut s, K::LogicLed, 10, -1, Rotation::R0); // input (7,-1)
+    named_wire(&mut s, (5, -1), (7, -1), (6, -1), "Y");
+    place(&mut s, K::LogicLed, 10, 3, Rotation::R0); // input (7,3)
+    wire(&mut s, &[(5, 1), (6, 1), (6, 3), (7, 3)]);
+    s.add_label("NY", Point::new(6, 2));
+    s
+}
+
+/// What the 74HC157 example's switches hold: B1 to B4 as 1, 0, 1, 1.
+const SELECTOR_WORD: [bool; 4] = [true, false, true, true];
+
+/// Four LEDs show either a counter (S low) or four switches (S high): a
+/// 74HC157 is four 2-way switches that move together. Double-click SEL, and
+/// OFF to see /E hold all four low.
+pub(crate) fn source_selector() -> Schematic {
+    source_selector_with(false, 2.0)
+}
+
+fn source_selector_with(select_b: bool, clock_hz: f64) -> Schematic {
+    let mut s = Schematic::new();
+    // S (-5,-9), /E (-5,-7), then 1A, 1B, 2A, 2B... from (-5,-5), and
+    // 1Y to 4Y from (5,-3).
+    place(&mut s, logic_ic(LogicIc::Hc157), 0, 0, Rotation::R0);
+    let clock = K::Clock {
+        frequency: clock_hz,
+        duty: 0.5,
+    };
+    place(&mut s, clock, -42, -12, Rotation::R0); // Y (-39,-12)
+    let counter = K::Counter4 {
+        delay: dunbrec_core::DEFAULT_LOGIC_DELAY,
+    };
+    place(&mut s, counter, -34, -12, Rotation::R0); // CLK (-37,-12), Q0 (-31,-15)
+    wire(&mut s, &[(-39, -12), (-37, -12)]);
+    for k in 0..4 {
+        let y = -15 + 2 * k;
+        named_wire(&mut s, (-31, y), (-27, y), (-29, y), &format!("A{k}"));
+        // Input kA of the chip is on row -5 + 4k.
+        let pin = -5 + 4 * k;
+        named_wire(&mut s, (-5, pin), (-9, pin), (-7, pin), &format!("A{k}"));
+        // And kB, on the row below it, comes from a switch.
+        let high = SELECTOR_WORD[k as usize];
+        place(&mut s, K::LogicSwitch { high }, -14, pin + 2, Rotation::R0);
+        wire(&mut s, &[(-11, pin + 2), (-5, pin + 2)]);
+        s.add_label(format!("B{k}"), Point::new(-8, pin + 2));
+    }
+    place(
+        &mut s,
+        K::LogicSwitch { high: select_b },
+        -14,
+        -14,
+        Rotation::R0,
+    );
+    named_wire(&mut s, (-11, -14), (-7, -14), (-9, -14), "SEL");
+    named_wire(&mut s, (-5, -9), (-9, -9), (-7, -9), "SEL");
+    place(
+        &mut s,
+        K::LogicSwitch { high: false },
+        -14,
+        -18,
+        Rotation::R0,
+    );
+    named_wire(&mut s, (-11, -18), (-7, -18), (-9, -18), "OFF");
+    named_wire(&mut s, (-5, -7), (-9, -7), (-7, -7), "OFF");
+    for k in 0..4 {
+        let pin = -3 + 2 * k;
+        named_wire(&mut s, (5, pin), (9, pin), (7, pin), &format!("Y{k}"));
+        let led = -6 + 4 * k;
+        place(&mut s, K::LogicLed, 16, led, Rotation::R0); // input (13,led)
+        named_wire(&mut s, (13, led), (9, led), (11, led), &format!("Y{k}"));
+    }
+    s
+}
+
 fn sine(amplitude: f64, frequency: f64) -> K {
     K::VoltageSource {
         waveform: Waveform::Sine {
@@ -998,6 +1384,54 @@ pub(crate) fn square_wave_harmonics() -> Schematic {
         vec![c(100e-9)],
         Rotation::R90,
     )
+}
+
+/// A 12 V supply lights an LED through an SCR. A short press of START puts a
+/// little current into the gate, which turns the SCR on, and it stays on after
+/// the button is let go. RESET shorts the SCR for a moment, which stops its
+/// current and turns it off.
+pub(crate) fn scr_latch() -> Schematic {
+    let mut s = Schematic::new();
+    let button = || K::Switch {
+        closed: false,
+        r_on: SWITCH_R_ON,
+        r_off: SWITCH_R_OFF,
+        momentary: true,
+    };
+    place(
+        &mut s,
+        K::VoltageSource {
+            waveform: Waveform::Dc(12.0),
+        },
+        0,
+        0,
+        Rotation::R0,
+    ); // (0,-2) (0,2)
+    wire(&mut s, &[(0, 2), (0, 5), (30, 5), (30, -8)]);
+    place(&mut s, K::Ground, 0, 5, Rotation::R0);
+    // The supply, a resistor and the LED, anode first, to the SCR.
+    place(&mut s, r(470.0), 10, -8, Rotation::R0); // (8,-8) (12,-8)
+    let red = K::Led {
+        colour: LedColour::Red,
+    };
+    place(&mut s, red, 16, -8, Rotation::R0); // A (14,-8) K (18,-8)
+    place(&mut s, K::Scr, 24, -8, Rotation::R0); // A (22,-8) K (26,-8) G (25,-6)
+    wire(&mut s, &[(0, -2), (0, -8), (8, -8)]);
+    wire(&mut s, &[(12, -8), (14, -8)]);
+    wire(&mut s, &[(18, -8), (22, -8)]);
+    wire(&mut s, &[(26, -8), (30, -8)]);
+    // RESET across the SCR.
+    place(&mut s, button(), 24, -13, Rotation::R0); // (22,-13) (26,-13)
+    wire(&mut s, &[(22, -8), (22, -13)]);
+    wire(&mut s, &[(26, -13), (30, -13), (30, -8)]);
+    s.add_label("ANODE", Point::new(22, -10));
+    // START: from the supply through a resistor to the gate.
+    place(&mut s, button(), 10, -2, Rotation::R0); // (8,-2) (12,-2)
+    place(&mut s, r(4.7e3), 16, -2, Rotation::R0); // (14,-2) (18,-2)
+    wire(&mut s, &[(0, -2), (8, -2)]);
+    wire(&mut s, &[(12, -2), (14, -2)]);
+    wire(&mut s, &[(18, -2), (25, -2), (25, -6)]);
+    s
 }
 
 /// The closed switch puts 11 mA through the opto-coupler's LED, which turns
@@ -1092,6 +1526,168 @@ pub(crate) fn transformer_supply() -> Schematic {
     place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
     across_the_rails(&mut s, 22);
     s.add_label("VOUT", Point::new(19, -8));
+    s
+}
+
+/// Mains stepped down 20:1 and rectified by a bridge rectifier part, which
+/// does the work of the four diodes of [`transformer_supply`]: about 14 V
+/// with a little ripple across 470 µF and 1 kΩ. Scope VOUT, and AC1 and AC2.
+pub(crate) fn bridge_supply() -> Schematic {
+    let mut s = Schematic::new();
+    place(&mut s, sine(325.0, 50.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    let mut transformer = K::transformer(false);
+    if let K::Transformer {
+        ratio,
+        primary_resistance,
+        secondary_resistance,
+        ..
+    } = &mut transformer
+    {
+        (*ratio, *primary_resistance, *secondary_resistance) = (20.0, 40.0, 0.2);
+    }
+    // P1 (-8,-2) P2 (-8,2) S1 (-2,-2) S2 (-2,2).
+    place(&mut s, transformer, -5, 0, Rotation::R0);
+    place(&mut s, K::Ground, -13, 2, Rotation::R0);
+    wire(&mut s, &[(-18, -2), (-8, -2)]);
+    wire(&mut s, &[(-18, 2), (-8, 2)]);
+    // AC1 (5,0), AC2 (11,0), + (8,-3), - (8,3). The second end of the
+    // secondary comes round by its name, not by a wire across the outputs.
+    place(&mut s, K::BridgeRectifier, 8, 0, Rotation::R0);
+    wire(&mut s, &[(-2, -2), (2, -2), (2, 0), (5, 0)]);
+    named_wire(&mut s, (-2, 2), (1, 2), (0, 2), "AC2");
+    named_wire(&mut s, (11, 0), (14, 0), (13, 0), "AC2");
+    wire(&mut s, &[(8, -3), (8, -8), (22, -8)]);
+    wire(&mut s, &[(8, 3), (8, 8), (22, 8)]);
+    place(&mut s, K::Ground, 13, 8, Rotation::R0);
+    place(&mut s, c(470e-6), 16, 0, Rotation::R90); // (16,-2) (16,2)
+    place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
+    for x in [16, 22] {
+        across_the_rails(&mut s, x);
+    }
+    s.add_label("VIN", Point::new(-14, -2));
+    s.add_label("AC1", Point::new(0, -2));
+    s.add_label("VOUT", Point::new(19, -8));
+    s
+}
+
+/// 12 V through 1 kΩ to a TL431 with a divider of two 10 kΩ resistors from
+/// its K to REF to A: it takes what current it must to hold K at 2.495 V
+/// times (1 + 10 / 10), 5 V, whatever the supply or the 2.2 kΩ load do. Try
+/// DC transfer on the supply, or change a divider resistor.
+pub(crate) fn tl431_regulator() -> Schematic {
+    let mut s = Schematic::new();
+    let supply = K::VoltageSource {
+        waveform: Waveform::Dc(12.0),
+    };
+    place(&mut s, supply, 0, 0, Rotation::R0); // + (0,-2) - (0,2)
+    wire(&mut s, &[(0, -2), (0, -8), (4, -8)]);
+    place(&mut s, r(1e3), 6, -8, Rotation::R0); // (4,-8) (8,-8)
+    wire(&mut s, &[(8, -8), (26, -8)]);
+    wire(&mut s, &[(0, 2), (0, 8), (26, 8)]);
+    place(&mut s, K::Ground, 4, 8, Rotation::R0);
+    // The load.
+    place(&mut s, r(2.2e3), 14, 0, Rotation::R90); // (14,-2) (14,2)
+    across_the_rails(&mut s, 14);
+    // The divider, and the TL431: REF (24,0), K (26,-2), A (26,2).
+    place(&mut s, r(10e3), 20, -4, Rotation::R90); // (20,-6) (20,-2)
+    place(&mut s, r(10e3), 20, 4, Rotation::R90); // (20,2) (20,6)
+    wire(&mut s, &[(20, -8), (20, -6)]);
+    wire(&mut s, &[(20, -2), (20, 2)]);
+    wire(&mut s, &[(20, 6), (20, 8)]);
+    place(&mut s, K::Tl431, 26, 0, Rotation::R0);
+    wire(&mut s, &[(20, 0), (24, 0)]);
+    wire(&mut s, &[(26, -2), (26, -8)]);
+    wire(&mut s, &[(26, 2), (26, 8)]);
+    s.add_label("VIN", Point::new(2, -8));
+    s.add_label("VOUT", Point::new(17, -8));
+    s.add_label("REF", Point::new(22, 0));
+    s
+}
+
+/// A 5 V logic switch turns a 12 Ω load on and off through a TIP120: 4 mA
+/// into its base is enough for about 0.9 A, with about 0.7 V left across the
+/// transistor. Double-click the switch.
+pub(crate) fn tip120_switch() -> Schematic {
+    tip120_switch_with(true)
+}
+
+fn tip120_switch_with(on: bool) -> Schematic {
+    let mut s = Schematic::new();
+    let supply = K::VoltageSource {
+        waveform: Waveform::Dc(12.0),
+    };
+    place(&mut s, supply, 18, 0, Rotation::R0); // + (18,-2) - (18,2)
+    wire(&mut s, &[(18, -2), (18, -8), (10, -8)]);
+    wire(&mut s, &[(18, 2), (18, 8), (10, 8)]);
+    place(&mut s, K::Ground, 14, 8, Rotation::R0);
+    // The load, and the transistor under it: C (10,0), B (6,2), E (10,4).
+    place(&mut s, r(12.0), 10, -4, Rotation::R90); // (10,-6) (10,-2)
+    wire(&mut s, &[(10, -8), (10, -6)]);
+    wire(&mut s, &[(10, -2), (10, 0)]);
+    let tip120 = K::Bjt {
+        polarity: Polarity::N,
+        model: "TIP120".into(),
+    };
+    place(&mut s, tip120, 8, 2, Rotation::R0);
+    wire(&mut s, &[(10, 4), (10, 8)]);
+    // The logic switch, and 1 kΩ to the base.
+    place(&mut s, K::LogicSwitch { high: on }, -4, 2, Rotation::R0); // Y (-1,2)
+    wire(&mut s, &[(-1, 2), (0, 2)]);
+    place(&mut s, r(1e3), 2, 2, Rotation::R0); // (0,2) (4,2)
+    named_wire(&mut s, (4, 2), (6, 2), (5, 2), "BASE");
+    s.add_label("LOAD", Point::new(10, -1));
+    s
+}
+
+/// A 100 Hz logic clock at 30% duty switches a 12 V DC motor (12 Ω, 5 mH, held
+/// still) through a TIP120, so it gets about a third of the supply. When the
+/// transistor turns off the winding keeps its current going through the
+/// flyback diode, so MOTOR stays within a diode drop of 12 V; without it the
+/// collector would be driven far above the supply. Scope MOTOR.
+pub(crate) fn tip120_motor_driver() -> Schematic {
+    tip120_motor_driver_with(true)
+}
+
+fn tip120_motor_driver_with(flyback: bool) -> Schematic {
+    let mut s = Schematic::new();
+    let supply = K::VoltageSource {
+        waveform: Waveform::Dc(12.0),
+    };
+    place(&mut s, supply, 18, 0, Rotation::R0); // + (18,-2) - (18,2)
+    wire(&mut s, &[(18, -2), (18, -8), (10, -8)]);
+    wire(&mut s, &[(18, 2), (18, 8), (10, 8)]);
+    place(&mut s, K::Ground, 14, 8, Rotation::R0);
+    // The motor, and the transistor under it: C (10,0), B (6,2), E (10,4).
+    let motor = K::DcMotor {
+        resistance: 12.0,
+        inductance: 5e-3,
+    };
+    place(&mut s, motor, 10, -4, Rotation::R90); // (10,-6) (10,-2)
+    wire(&mut s, &[(10, -8), (10, -6)]);
+    wire(&mut s, &[(10, -2), (10, 0)]);
+    let tip120 = K::Bjt {
+        polarity: Polarity::N,
+        model: "TIP120".into(),
+    };
+    place(&mut s, tip120, 8, 2, Rotation::R0);
+    wire(&mut s, &[(10, 4), (10, 8)]);
+    if flyback {
+        let diode = K::Diode {
+            model: "1N4007".into(),
+        };
+        place(&mut s, diode, 14, -4, Rotation::R270); // K (14,-6) A (14,-2)
+        wire(&mut s, &[(14, -6), (14, -8)]);
+        wire(&mut s, &[(14, -2), (14, 0), (10, 0)]);
+    }
+    let clock = K::Clock {
+        frequency: 100.0,
+        duty: 0.3,
+    };
+    place(&mut s, clock, -4, 2, Rotation::R0); // Y (-1,2)
+    wire(&mut s, &[(-1, 2), (0, 2)]);
+    place(&mut s, r(1e3), 2, 2, Rotation::R0); // (0,2) (4,2)
+    wire(&mut s, &[(4, 2), (6, 2)]);
+    s.add_label("MOTOR", Point::new(10, -1));
     s
 }
 
@@ -1532,6 +2128,50 @@ mod tests {
                     assert!(op.voltage_by_name("OUT").unwrap().abs() < 0.05);
                     continue;
                 }
+                // Waiting for START: the SCR blocks and the LED is dark.
+                "Latching SCR alarm" => {
+                    assert!(op.voltage_by_name("ANODE").unwrap() > 10.0);
+                    continue;
+                }
+                // Loaded from the switches: D7 is high.
+                "74HC165 parallel to serial" => {
+                    assert!(high("Q7") && !high("NQ7"));
+                    continue;
+                }
+                // Count 0: a to f.
+                "CD4511 digit counter" => {
+                    assert!("abcdef".chars().all(|c| high(&c.to_string())) && !high("g"));
+                    continue;
+                }
+                // Address 0 is the one that is low.
+                "74HC138 chaser" => {
+                    assert!(!high("Y0") && (1..8).all(|k| high(&format!("Y{k}"))));
+                    continue;
+                }
+                // Astable: see `the_schmitt_oscillator_blinks`.
+                "74HC14 Schmitt oscillator" => continue,
+                // The first switch is low.
+                "74HC151 serialiser" => {
+                    assert!(!high("Y") && high("NY"));
+                    continue;
+                }
+                // The counter is at 0, and SEL picks it.
+                "74HC157 source selector" => {
+                    assert!((0..4).all(|k| !high(&format!("Y{k}"))));
+                    continue;
+                }
+                // The switch is on: the load pulls the collector down.
+                "TIP120 load switch" => {
+                    let load = op.voltage_by_name("LOAD").unwrap();
+                    assert!((0.4..1.2).contains(&load), "{load}");
+                    continue;
+                }
+                // The clock starts low: the transistor is off.
+                "TIP120 motor driver" => {
+                    let motor = op.voltage_by_name("MOTOR").unwrap();
+                    assert!(motor > 11.9, "{motor}");
+                    continue;
+                }
                 "Binary counter" => {
                     assert!(
                         ["Q0", "Q1", "Q2", "Q3"].iter().all(|q| !high(q)),
@@ -1550,6 +2190,7 @@ mod tests {
                 | "Half-wave rectifier"
                 | "Transformer power supply"
                 | "Centre-tapped power supply"
+                | "Bridge rectifier supply"
                 | "Split ±15 V power supply" => {
                     assert!(vout.abs() < 1e-6, "{vout}")
                 }
@@ -1563,6 +2204,7 @@ mod tests {
                     assert!((vout - 6.0).abs() < 0.2, "{vout}");
                     assert!(at("SPK").abs() < 1e-3);
                 }
+                "TL431 shunt regulator" => assert!((4.9..5.1).contains(&vout), "VOUT = {vout}"),
                 "Zener regulator" => assert!(vout > 4.4 && vout < 4.9, "VOUT = {vout}"),
                 "CMOS inverter" => assert!(vout > 0.0 && vout < 5.0, "VOUT = {vout}"),
                 // Sine input at 0 V: only the input offset shows.
@@ -1601,6 +2243,37 @@ mod tests {
                 .iter()
                 .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)))
         })
+    }
+
+    #[test]
+    fn the_scr_example_stays_on_after_start_is_let_go_until_reset() {
+        use dunbrec_sim::{Transient, TransientOptions};
+        let s = scr_latch();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        let mut sim = Transient::new(circuit, TransientOptions::free_running(10e-6)).unwrap();
+        // RESET is placed before START.
+        let switches: Vec<usize> = (0..netlist.elements.len())
+            .filter(|&i| matches!(netlist.elements[i].kind, K::Switch { .. }))
+            .collect();
+        let (reset, start) = (switches[0], switches[1]);
+        let anode = netlist.node_by_name("ANODE").unwrap().0;
+        let press = |sim: &mut Transient, which: usize, closed: bool, until: f64| {
+            let mut element = netlist.elements[which].clone();
+            if let K::Switch { closed: c, .. } = &mut element.kind {
+                *c = closed;
+            }
+            assert!(sim.update_element(which, &element, &s.models).unwrap());
+            while sim.time() < until {
+                sim.step().unwrap();
+            }
+            sim.sample().voltages[anode]
+        };
+        assert!(press(&mut sim, start, false, 1e-3) > 10.0, "waiting");
+        assert!(press(&mut sim, start, true, 2e-3) < 2.0, "started");
+        assert!(press(&mut sim, start, false, 3e-3) < 2.0, "latched");
+        assert!(press(&mut sim, reset, true, 4e-3) < 0.1, "shorted");
+        assert!(press(&mut sim, reset, false, 5e-3) > 10.0, "reset");
     }
 
     #[test]
@@ -1701,6 +2374,190 @@ mod tests {
                 "{rail:?}"
             );
         }
+    }
+
+    /// Run `schematic` for `seconds` and say which of `nets` are high at each
+    /// of the times in `at`.
+    fn levels_at<const N: usize>(
+        schematic: &Schematic,
+        seconds: f64,
+        at: &[f64],
+        nets: [&str; N],
+    ) -> Vec<[bool; N]> {
+        use dunbrec_sim::{TransientOptions, transient};
+        let netlist = build_netlist(schematic);
+        let circuit = Circuit::from_netlist(&netlist, &schematic.models).unwrap();
+        let result = transient(circuit, TransientOptions::new(seconds)).unwrap();
+        at.iter()
+            .map(|&t| {
+                let i = result.times.partition_point(|&x| x <= t) - 1;
+                nets.map(|net| result.voltage(net).unwrap()[i] > 2.5)
+            })
+            .collect()
+    }
+
+    /// A time in the middle of each of the first `n` counts of a 1 kHz clock
+    /// that starts low: the counter is at k from (k - 0.5) ms to (k + 0.5) ms.
+    fn counts(n: usize) -> Vec<f64> {
+        (0..n).map(|k| k as f64 * 1e-3 + 0.1e-3).collect()
+    }
+
+    #[test]
+    fn the_74hc165_example_sends_its_switches_out_last_bit_first() {
+        let mut s = parallel_to_serial_with(false, 1000.0);
+        // Let /PL go high after a millisecond, in place of the switch (they
+        // are both one pin): the clock's first edge, at 0.5 ms, loads nothing.
+        let pl = s
+            .components
+            .iter_mut()
+            .find(|c| matches!(c.kind, K::LogicSwitch { .. }))
+            .unwrap();
+        pl.kind = K::Clock {
+            frequency: 100.0,
+            duty: 0.9,
+        };
+        let mut times = vec![0.9e-3];
+        times.extend((1..=8).map(|n| f64::from(n) * 1e-3 + 0.5e-3 + 0.25e-3));
+        let seen = levels_at(&s, 10e-3, &times, ["Q7", "NQ7"]);
+        // Loaded, then D6 down to D0, then the zeros it shifts in.
+        let bit = |k: i32| k >= 0 && PARALLEL_WORD >> k & 1 == 1;
+        for (n, [q7, nq7]) in seen.into_iter().enumerate() {
+            let wanted = bit(7 - n as i32);
+            assert_eq!((q7, nq7), (wanted, !wanted), "after {n} shifts");
+        }
+    }
+
+    #[test]
+    fn the_cd4511_example_counts_on_its_digit() {
+        let segments = [
+            "abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "cdefg", "abc", "abcdefg", "abcfg",
+        ];
+        let nets = ["a", "b", "c", "d", "e", "f", "g"];
+        let seen = levels_at(&decoder_display_with(1000.0), 17e-3, &counts(16), nets);
+        for (count, lit) in seen.into_iter().enumerate() {
+            let wanted = segments.get(count).copied().unwrap_or("");
+            let wanted: Vec<bool> = "abcdefg".chars().map(|c| wanted.contains(c)).collect();
+            assert_eq!(lit.to_vec(), wanted, "count {count}");
+        }
+    }
+
+    #[test]
+    fn the_74hc138_example_walks_its_dark_led_and_then_lights_them_all() {
+        let nets = ["Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"];
+        let seen = levels_at(&decoder_chaser_with(1000.0), 17e-3, &counts(16), nets);
+        for (count, outputs) in seen.into_iter().enumerate() {
+            let wanted: Vec<bool> = (0..8).map(|k| k != count).collect();
+            assert_eq!(outputs.to_vec(), wanted, "count {count}");
+        }
+    }
+
+    #[test]
+    fn the_74hc151_example_sends_its_switches_one_after_another() {
+        let seen = levels_at(
+            &multiplexer_serialiser_with(1000.0),
+            17e-3,
+            &counts(16),
+            ["Y", "NY"],
+        );
+        for (count, [y, ny]) in seen.into_iter().enumerate() {
+            // Eight bits, then the chip is off for eight counts.
+            let wanted = count < 8 && MULTIPLEXER_WORD >> count & 1 == 1;
+            assert_eq!((y, ny), (wanted, !wanted), "count {count}");
+        }
+    }
+
+    #[test]
+    fn the_74hc157_example_shows_the_counter_or_the_switches() {
+        let nets = ["Y0", "Y1", "Y2", "Y3"];
+        let counting = levels_at(
+            &source_selector_with(false, 1000.0),
+            17e-3,
+            &counts(16),
+            nets,
+        );
+        for (count, outputs) in counting.into_iter().enumerate() {
+            let wanted: Vec<bool> = (0..4).map(|k| count >> k & 1 == 1).collect();
+            assert_eq!(outputs.to_vec(), wanted, "count {count}");
+        }
+        // With SEL high the same count shows nothing of the counter.
+        let switches = levels_at(&source_selector_with(true, 1000.0), 5e-3, &counts(4), nets);
+        for outputs in switches {
+            assert_eq!(outputs, SELECTOR_WORD);
+        }
+    }
+
+    #[test]
+    fn the_schmitt_oscillator_blinks_at_the_rate_its_parts_give() {
+        use dunbrec_sim::{TransientOptions, transient};
+        let s = schmitt_oscillator();
+        let netlist = build_netlist(&s);
+        let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+        let result = transient(circuit, TransientOptions::new(5.0)).unwrap();
+        let edges = rising(&result.times, result.voltage("OUT").unwrap(), 2.5);
+        assert!(edges.len() >= 4, "{edges:?}");
+        // RC (1 s) times ln(3.6 / 2.8) + ln(2.2 / 1.4), from the chip's
+        // switching points.
+        for pair in edges.windows(2) {
+            let period = pair[1] - pair[0];
+            assert!((0.65..0.75).contains(&period), "{period}");
+        }
+    }
+
+    #[test]
+    fn the_bridge_supply_gives_a_smooth_dc_output() {
+        let [out] = swings(&bridge_supply(), 0.12, 0.08, ["VOUT"]);
+        assert!(out.0 > 12.5 && out.1 < 16.0, "{out:?}");
+        assert!(out.1 - out.0 < 1.5, "ripple {out:?}");
+    }
+
+    #[test]
+    fn the_tip120_example_switches_its_load() {
+        let load = |on| {
+            let s = tip120_switch_with(on);
+            let netlist = build_netlist(&s);
+            let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+            let op = operating_point(&circuit).unwrap();
+            (
+                op.voltage_by_name("LOAD").unwrap(),
+                op.voltage_by_name("BASE").unwrap(),
+            )
+        };
+        let (on, base) = load(true);
+        assert!((0.4..1.2).contains(&on), "{on}");
+        assert!((1.5..3.0).contains(&base), "{base}");
+        let (off, _) = load(false);
+        assert!(off > 11.9, "{off}");
+    }
+
+    #[test]
+    fn the_tip120_motor_driver_is_protected_by_its_diode() {
+        use dunbrec_sim::{TransientOptions, transient};
+        let peak = |flyback| {
+            let s = tip120_motor_driver_with(flyback);
+            let netlist = build_netlist(&s);
+            assert!(netlist.diagnostics.is_empty(), "{:?}", netlist.diagnostics);
+            let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+            let res = transient(circuit, TransientOptions::new(0.1).with_max_step(2e-5)).unwrap();
+            let v = res.voltage("MOTOR").unwrap();
+            // After the first few cycles: highest, and lowest while on.
+            let late: Vec<f64> = res
+                .times
+                .iter()
+                .zip(v)
+                .filter(|&(&t, _)| t > 0.05)
+                .map(|(_, &v)| v)
+                .collect();
+            (
+                late.iter().copied().fold(f64::MIN, f64::max),
+                late.iter().copied().fold(f64::MAX, f64::min),
+            )
+        };
+        let (high, low) = peak(true);
+        assert!((12.0..13.5).contains(&high), "{high}");
+        assert!(low < 3.0, "{low}");
+        // Without the diode the collector flies far above the supply.
+        let (bare, _) = peak(false);
+        assert!(bare > 20.0, "{bare}");
     }
 
     /// Times at which `v` crosses `level` upwards.
@@ -1830,6 +2687,10 @@ mod tests {
             ("555 one-shot", true),
             ("Binary counter", true),
             ("Logic gates", true),
+            ("TIP120 load switch", true),
+            ("74HC165 parallel to serial", true),
+            ("CD4511 digit counter", true),
+            ("74HC14 Schmitt oscillator", true),
             ("Relay driver", true),
             ("Arduino blink", true),
             ("Common-emitter amplifier", false),

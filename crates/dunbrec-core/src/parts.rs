@@ -244,6 +244,31 @@ pub fn standard_parts() -> Vec<LibraryPart> {
             ),
         },
         LibraryPart {
+            description: "NPN power Darlington transistor (60 V, 5 A)",
+            // Two junctions to turn on: about 1.7 V with 0.1 mA into the base
+            // and 2.4 V at 3 A with 12 mA, and a gain of 1000 or more. About
+            // 1.5 V is left across it at 3 A. It has no diode across it, as
+            // the real one does.
+            model: m(
+                "TIP120",
+                ModelKind::Npn,
+                &[
+                    ("IS", 4e-16),
+                    ("NF", 2.0),
+                    ("BF", 1500.0),
+                    ("VAF", 100.0),
+                    ("IKF", 6.0),
+                    ("RB", 40.0),
+                    ("RC", 0.3),
+                    ("BR", 0.2),
+                    ("NR", 2.0),
+                    ("CJC", 100e-12),
+                    ("CJE", 300e-12),
+                    ("TF", 1e-7),
+                ],
+            ),
+        },
+        LibraryPart {
             description: "Small N-channel MOSFET (60 V, 200 mA)",
             // Turns on near 2.1 V; about 1.8 ohms with 10 V on the gate.
             model: m(
@@ -284,7 +309,7 @@ pub fn standard_parts() -> Vec<LibraryPart> {
 
 /// A 1 A rectifier of the 1N4000 series, which differ in the voltage they
 /// stand: about 0.93 V at 1 A.
-fn rectifier(name: &str, volts: f64) -> DeviceModel {
+pub(crate) fn rectifier(name: &str, volts: f64) -> DeviceModel {
     m(
         name,
         ModelKind::Diode,

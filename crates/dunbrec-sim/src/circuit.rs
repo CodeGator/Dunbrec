@@ -14,22 +14,24 @@ use crate::device::{
     Potentiometer, Resistor, SwitchContacts, Vccs, Vcvs, VoltageSource,
 };
 use crate::digital::{
-    CMOS_5V, DigitalDriver, InputSense, LogicFamily, NullDevice, PartSpec, SegmentDriver,
-    SwitchDriver,
+    CMOS_5V, DigitalDriver, HC14_FALL, HC14_RISE, InputSense, LogicFamily, NullDevice, PartSpec,
+    SegmentDriver, SwitchDriver,
 };
 use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, LM393_EDGE, LM393_PORTS, LM393_R_ON, TIMER555_EDGE,
-    TIMER555_PORTS, TIMER555_R_OFF, TIMER555_R_ON, TLC555_EDGE, TLC555_R_ON, cd4066, earphone,
-    hc4051, led_display, lm317, lm386, lm393, lm7805, opamp, speaker, timer555, tlc555,
+    TIMER555_PORTS, TIMER555_R_OFF, TIMER555_R_ON, TLC555_EDGE, TLC555_R_ON, cd4066, dc_motor,
+    earphone, hc4051, led_display, lm317, lm386, lm393, lm7805, opamp, speaker, timer555, tlc555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
 use crate::opto::OptoCoupler;
 use crate::radio::Antenna;
 use crate::relay::{COIL_NET, RelayCoil};
-use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
+use crate::semiconductor::{
+    AtTemperature, Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams, NOMINAL_CELSIUS,
+};
 use crate::stamp::{BranchId, Stamper, node_rows};
 
 /// Conductance used to tie DC-floating nodes to ground (1 TΩ).
@@ -57,6 +59,8 @@ pub struct Circuit {
     /// Firmware source files of the schematic (for `source:` firmware).
     pub(crate) sources: std::collections::BTreeMap<String, dunbrec_core::SourceFile>,
     pub(crate) warnings: Vec<SimWarning>,
+    /// The temperature the semiconductors were built for (°C).
+    temperature: f64,
 }
 
 impl Circuit {
@@ -68,6 +72,32 @@ impl Circuit {
     ///
     /// As above.
     pub fn from_netlist(netlist: &Netlist, models: &ModelLibrary) -> Result<Self, SimError> {
+        Self::from_netlist_at(
+            netlist,
+            models,
+            netlist.temperature.unwrap_or(NOMINAL_CELSIUS),
+        )
+    }
+
+    /// As [`Circuit::from_netlist`], with the diodes, transistors and LEDs
+    /// behaving as they do at `celsius` degrees. Models are given for 27 °C;
+    /// resistors, capacitors and the other parts do not change with it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Circuit::from_netlist`], and if the temperature is not above
+    /// absolute zero.
+    pub fn from_netlist_at(
+        netlist: &Netlist,
+        models: &ModelLibrary,
+        celsius: f64,
+    ) -> Result<Self, SimError> {
+        if !celsius.is_finite() || celsius <= -273.15 {
+            return Err(SimError::InvalidOptions(format!(
+                "{celsius} °C is not a temperature"
+            )));
+        }
+        let _built_at = AtTemperature::new(celsius);
         let errors: Vec<_> = netlist
             .diagnostics
             .iter()
@@ -260,9 +290,17 @@ impl Circuit {
             let mut output_nodes = Vec::new();
             for (pin, &node) in element.kind.pins().iter().zip(&element.nodes) {
                 match pin.domain {
-                    dunbrec_core::PinDomain::DigitalIn => {
-                        inputs.push(InputSense::logic(node, &CMOS_5V))
-                    }
+                    dunbrec_core::PinDomain::DigitalIn => inputs.push(match element.kind {
+                        ComponentKind::LogicIc {
+                            part: dunbrec_core::LogicIc::Hc14,
+                        } => InputSense {
+                            p: node,
+                            n: NodeId::GROUND,
+                            rise: HC14_RISE,
+                            fall: HC14_FALL,
+                        },
+                        _ => InputSense::logic(node, &CMOS_5V),
+                    }),
                     dunbrec_core::PinDomain::DigitalOut => {
                         drivers.push(devices.len());
                         output_nodes.push(Some(node));
@@ -299,6 +337,7 @@ impl Circuit {
             branch_owners,
             shunted: Vec::new(),
             warnings: Vec::new(),
+            temperature: celsius,
             slots,
             digital,
             mcus,
@@ -335,6 +374,7 @@ impl Circuit {
         models: &ModelLibrary,
     ) -> Result<bool, SimError> {
         let old = &self.devices[index];
+        let _built_at = AtTemperature::new(self.temperature);
         let mut new = make_device(element, models)?;
         if new.branch_count() != old.branch_count()
             || new.internal_nodes().len() != old.internal_nodes().len()
@@ -834,7 +874,8 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         | ComponentKind::Clock { .. }
         | ComponentKind::LogicSwitch { .. }
         | ComponentKind::LogicLed
-        | ComponentKind::Hc595) => {
+        | ComponentKind::Hc595
+        | ComponentKind::LogicIc { .. }) => {
             if let ComponentKind::Clock { frequency, duty } = kind {
                 check_frequency(e, "frequency", *frequency)?;
                 if !(0.0 < *duty && *duty < 1.0) {
@@ -849,6 +890,18 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         }
         ComponentKind::Uln2003 => {
             let model = dunbrec_core::uln2003_circuit().into();
+            Box::new(Composite::new(name, model, &e.nodes)?)
+        }
+        ComponentKind::Scr => {
+            let model = dunbrec_core::scr_circuit().into();
+            Box::new(Composite::new(name, model, &e.nodes)?)
+        }
+        ComponentKind::BridgeRectifier => {
+            let model = dunbrec_core::bridge_circuit().into();
+            Box::new(Composite::new(name, model, &e.nodes)?)
+        }
+        ComponentKind::Tl431 => {
+            let model = dunbrec_core::tl431_circuit().into();
             Box::new(Composite::new(name, model, &e.nodes)?)
         }
         &ComponentKind::Hc4051 { r_on } => {
@@ -884,11 +937,45 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             let impedance = check_positive(e, "impedance", *impedance)?;
             Box::new(Composite::new(name, speaker(impedance), &e.nodes)?)
         }
+        ComponentKind::Lamp { voltage, current } => {
+            check_positive(e, "rated voltage", *voltage)?;
+            check_positive(e, "rated current", *current)?;
+            resistor(e, e.kind.load_resistance().expect("a load"))?
+        }
+        ComponentKind::Buzzer { voltage } => {
+            check_positive(e, "rated voltage", *voltage)?;
+            resistor(e, e.kind.load_resistance().expect("a load"))?
+        }
+        &ComponentKind::DcMotor {
+            resistance,
+            inductance,
+        } => {
+            check_positive(e, "resistance", resistance)?;
+            check_positive(e, "inductance", inductance)?;
+            Box::new(Composite::new(
+                name,
+                dc_motor(resistance, inductance),
+                &e.nodes,
+            )?)
+        }
         ComponentKind::Cd4066 { r_on } => {
             check_positive(e, "on resistance", *r_on)?;
             Box::new(Composite::new(name, cd4066(), &e.nodes)?)
         }
         ComponentKind::Resistor { resistance } => resistor(e, *resistance)?,
+        // As it is lit, or as warm as the circuit is.
+        ComponentKind::Ldr { lux } => {
+            check_positive(e, "light", *lux)?;
+            let ohms = e.kind.sensor_resistance(0.0).expect("a sensor");
+            resistor(e, ohms)?
+        }
+        &ComponentKind::Thermistor { r25, beta } => {
+            check_positive(e, "resistance at 25 °C", r25)?;
+            check_positive(e, "beta", beta)?;
+            let celsius = crate::semiconductor::building_celsius();
+            let ohms = e.kind.sensor_resistance(celsius).expect("a sensor");
+            resistor(e, ohms)?
+        }
         ComponentKind::MultiSwitch {
             form,
             thrown,

@@ -2,14 +2,17 @@
 
 ## Building and running
 
-Build the Windows installer (needs the WiX Toolset: `dotnet tool install --global wix`):
+Build the Windows installer. It needs the WiX Toolset and its screens
+(`dotnet tool install --global wix --version 5.0.2`, then
+`wix extension add -g WixToolset.UI.wixext/5.0.2`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1
 ```
 
 This produces `target\installer\Dunbrec-<version>-x64.msi`, which installs Dunbrec to Program
-Files, adds a Start-menu shortcut and opens `.dbr` and `.dbrproj` files with Dunbrec. Or run from source:
+Files or a folder the user chooses, adds a Start-menu shortcut and opens `.dbrproj` files with
+Dunbrec. Or run from source:
 
 ```sh
 cargo run --release -p dunbrec-app                     # empty schematic
@@ -18,6 +21,9 @@ cargo run --release -p dunbrec-app -- my.dbr           # open a file
 cargo run --release -p dunbrec-app -- amp.cir          # import a SPICE netlist
 cargo run --release -p dunbrec-app -- board.kicad_sch  # import a KiCad schematic
 ```
+
+Nothing is shown without a project. An example or import waits on the Projects screen until one
+is opened or created; a circuit file opens in the project that lists it, if one is found.
 
 ## Workspace
 

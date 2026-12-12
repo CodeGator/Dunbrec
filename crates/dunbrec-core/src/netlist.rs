@@ -125,6 +125,9 @@ pub struct Netlist {
     /// firmware reference can be built from the netlist alone.
     #[serde(default)]
     pub sources: BTreeMap<String, SourceFile>,
+    /// The temperature to simulate at (°C); none means 27 °C.
+    #[serde(default)]
+    pub temperature: Option<f64>,
 }
 
 impl Netlist {
@@ -569,6 +572,7 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
         elements,
         diagnostics: Vec::new(),
         sources: schematic.sources.clone(),
+        temperature: schematic.temperature,
     };
 
     // Unconnected pins: a non-ground node touched by only one pin and not

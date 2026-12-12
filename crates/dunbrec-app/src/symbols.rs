@@ -408,6 +408,11 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
             default_label
         }
         ComponentKind::Potentiometer { .. } => potentiometer(&mut p),
+        ComponentKind::Lamp { .. } => lamp(&mut p),
+        ComponentKind::Buzzer { .. } => buzzer(&mut p),
+        ComponentKind::DcMotor { .. } => motor(&mut p),
+        ComponentKind::Ldr { .. } => ldr(&mut p),
+        ComponentKind::Thermistor { .. } => thermistor(&mut p),
         ComponentKind::Capacitor { .. } => {
             capacitor_plates(&mut p);
             default_label
@@ -421,6 +426,9 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::VoltageSource { waveform } => voltage_source(&mut p, waveform),
         ComponentKind::CurrentSource { .. } => current_source(&mut p),
         ComponentKind::Diode { .. } => diode(&mut p, zener),
+        ComponentKind::Scr => scr(&mut p),
+        ComponentKind::BridgeRectifier => bridge(&mut p),
+        ComponentKind::Tl431 => tl431(&mut p),
         ComponentKind::Led { .. } => led(&mut p),
         ComponentKind::LedBar { .. } => led_bar(&mut p),
         // The digit itself is drawn from `segment_area`.
@@ -463,6 +471,7 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::Uln2003 => chip_box(&mut p, kind, "ULN"),
         ComponentKind::Max7219 { .. } => chip_box(&mut p, kind, "MAX"),
         ComponentKind::Hc595 => chip_box(&mut p, kind, "595"),
+        ComponentKind::LogicIc { part } => chip_box(&mut p, kind, part.marking()),
         ComponentKind::Vcvs { .. }
         | ComponentKind::Vccs { .. }
         | ComponentKind::Ccvs { .. }
@@ -497,6 +506,79 @@ fn potentiometer(p: &mut Vec<Prim>) -> Pos2 {
     p.push(line(&[(0.0, -2.0), (0.0, -0.7)]));
     p.push(arrow_head((0.0, -2.0), (0.0, -0.5), 0.4));
     pos2(0.0, 1.3)
+}
+
+/// A circle between the two leads, with `mark` drawn in it.
+fn round_body(p: &mut Vec<Prim>, radius: f32) {
+    p.push(line(&[(-2.0, 0.0), (-radius, 0.0)]));
+    p.push(line(&[(radius, 0.0), (2.0, 0.0)]));
+    let circle: Vec<(f32, f32)> = (0..=24)
+        .map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / 24.0;
+            (radius * a.cos(), radius * a.sin())
+        })
+        .collect();
+    p.push(line(&circle));
+}
+
+/// A lamp: a circle crossed by an X.
+fn lamp(p: &mut Vec<Prim>) -> Pos2 {
+    round_body(p, 1.3);
+    let d = 1.3 * std::f32::consts::FRAC_1_SQRT_2;
+    p.push(line(&[(-d, -d), (d, d)]));
+    p.push(line(&[(-d, d), (d, -d)]));
+    pos2(0.0, -2.0)
+}
+
+/// A motor: a circle marked M.
+fn motor(p: &mut Vec<Prim>) -> Pos2 {
+    round_body(p, 1.4);
+    p.push(text(0.0, 0.0, "M", 1.1));
+    pos2(0.0, -2.1)
+}
+
+/// A buzzer: a half-circle case on a base, with sound waves.
+fn buzzer(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-1.2, 0.0)]));
+    p.push(line(&[(1.2, 0.0), (2.0, 0.0)]));
+    p.push(line(&[
+        (-1.2, 0.0),
+        (-1.2, 0.8),
+        (-0.6, 1.2),
+        (0.6, 1.2),
+        (1.2, 0.8),
+        (1.2, 0.0),
+    ]));
+    p.push(line(&[(-1.2, 0.0), (1.2, 0.0)]));
+    p.push(text(0.0, 0.5, "+", 0.6));
+    pos2(0.0, -1.3)
+}
+
+/// A light-dependent resistor: a resistor in a circle, with two arrows of
+/// light coming in.
+fn ldr(p: &mut Vec<Prim>) -> Pos2 {
+    resistor_body(p);
+    let circle: Vec<(f32, f32)> = (0..=24)
+        .map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / 24.0;
+            (1.7 * a.cos(), 1.7 * a.sin())
+        })
+        .collect();
+    p.push(line(&circle));
+    for x in [-1.9, -0.9] {
+        let (from, to) = ((x - 1.0, -2.6), (x + 0.2, -1.4));
+        p.push(line(&[from, to]));
+        p.push(arrow_head(from, to, 0.45));
+    }
+    pos2(0.0, 2.3)
+}
+
+/// A thermistor: a resistor crossed by a bent line, marked t.
+fn thermistor(p: &mut Vec<Prim>) -> Pos2 {
+    resistor_body(p);
+    p.push(line(&[(-1.6, 1.3), (-1.0, 1.3), (1.0, -1.3), (1.6, -1.3)]));
+    p.push(text(2.2, -1.5, "t°", 0.6));
+    pos2(0.0, 1.9)
 }
 
 /// The leads and plates of a capacitor.
@@ -692,6 +774,64 @@ fn diode(p: &mut Vec<Prim>, zener: bool) -> Pos2 {
         p.push(line(&[(0.6, -0.6), (0.6, 0.6)]));
     }
     pos2(0.0, -1.1)
+}
+
+/// An SCR: a diode with a gate coming in at its cathode.
+fn scr(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-0.6, 0.0)]));
+    p.push(line(&[(0.6, 0.0), (2.0, 0.0)]));
+    p.push(filled(&[(-0.6, -0.6), (-0.6, 0.6), (0.6, 0.0)]));
+    p.push(line(&[(0.6, -0.6), (0.6, 0.6)]));
+    p.push(line(&[(0.6, 0.6), (1.0, 1.0), (1.0, 2.0)]));
+    pos2(0.0, -1.1)
+}
+
+/// A bridge rectifier: four diodes round a diamond, each pointing the way
+/// current goes, from the AC pins to + and from - to the AC pins.
+fn bridge(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-3.0, 0.0), (-2.0, 0.0)]));
+    p.push(line(&[(2.0, 0.0), (3.0, 0.0)]));
+    p.push(line(&[(0.0, -3.0), (0.0, -2.0)]));
+    p.push(line(&[(0.0, 2.0), (0.0, 3.0)]));
+    let diode = |p: &mut Vec<Prim>, from: (f32, f32), to: (f32, f32)| {
+        p.push(line(&[from, to]));
+        let (mx, my) = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let len = dx.hypot(dy);
+        let (dx, dy) = (dx / len, dy / len);
+        // Along the edge, and across it.
+        let (nx, ny) = (-dy, dx);
+        let (tip, back) = (
+            (mx + dx * 0.4, my + dy * 0.4),
+            (mx - dx * 0.4, my - dy * 0.4),
+        );
+        p.push(filled(&[
+            tip,
+            (back.0 + nx * 0.45, back.1 + ny * 0.45),
+            (back.0 - nx * 0.45, back.1 - ny * 0.45),
+        ]));
+        p.push(line(&[
+            (tip.0 + nx * 0.45, tip.1 + ny * 0.45),
+            (tip.0 - nx * 0.45, tip.1 - ny * 0.45),
+        ]));
+    };
+    diode(p, (-2.0, 0.0), (0.0, -2.0));
+    diode(p, (2.0, 0.0), (0.0, -2.0));
+    diode(p, (0.0, 2.0), (-2.0, 0.0));
+    diode(p, (0.0, 2.0), (2.0, 0.0));
+    p.push(text(0.8, -2.6, "+", 0.6));
+    p.push(text(0.8, 2.6, "−", 0.6));
+    pos2(0.0, -3.8)
+}
+
+/// A TL431: a zener-like diode with its reference taken off the cathode.
+fn tl431(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(0.0, -2.0), (0.0, -0.7)]));
+    p.push(line(&[(0.0, 0.7), (0.0, 2.0)]));
+    p.push(filled(&[(-0.8, 0.7), (0.8, 0.7), (0.0, -0.7)]));
+    p.push(line(&[(-0.8, -0.7), (0.8, -0.7)]));
+    p.push(line(&[(-2.0, 0.0), (-1.2, 0.0), (-0.8, -0.7)]));
+    pos2(1.6, 0.0)
 }
 
 /// An LED.

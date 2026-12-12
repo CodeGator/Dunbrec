@@ -41,6 +41,12 @@ it as if it were a part of the circuit (not \"the DIS transistor\"). Automatic n
 such as N001 are not shown on the schematic either: in what you explain, call such a net \
 by what is on it (\"the 9 V supply line\"). Keep those names for the blocks below.
 
+Write equations in LaTeX, between $...$ within a sentence and between $$...$$ on lines \
+of their own for the ones that matter. Keep to fractions, roots, subscripts and \
+superscripts, Greek letters, the usual operators, \\text{...} for words and units, and \
+aligned or cases environments; matrices and other packages are not shown. Do not put an \
+equation in a code block. Part names and plain values (R1, 10 kΩ) are ordinary text.
+
 You cannot change the document yourself, but you can suggest changes that the user \
 applies with one click. Only use these blocks for a change you actually recommend:
 

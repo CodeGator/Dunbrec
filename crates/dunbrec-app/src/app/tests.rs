@@ -3344,3 +3344,96 @@ fn the_welcome_tour_from_help_asks_about_unsaved_changes_first() {
     f.rig.click("Discard changes");
     assert!(f.rig.app.tour.is_some() && f.rig.app.project.is_none());
 }
+
+#[test]
+fn an_example_given_at_start_waits_and_is_said_to_until_a_project_is_open() {
+    let f = fixture("waiting-example");
+    let project = f.root.join("P").with_extension(crate::project::EXTENSION);
+    let start = || {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let given = (
+            example("RC low-pass filter"),
+            "RC low-pass filter".to_string(),
+        );
+        let app = DunbrecApp::opened(&cc, Startup::Unsaved(Box::new(given)));
+        let mut rig = Rig {
+            ctx,
+            app,
+            time: 0.0,
+            seen: Vec::new(),
+        };
+        rig.settle();
+        rig
+    };
+    let said = "“RC low-pass filter” is waiting";
+    let says = |rig: &Rig| rig.seen.iter().any(|(text, _)| text == said);
+
+    let mut rig = start();
+    assert!(says(&rig), "{:?}", rig.seen);
+    rig.app.open_project(&project);
+    rig.settle();
+    assert!(!says(&rig));
+    assert_eq!(rig.app.active().name(), "RC low-pass filter");
+    assert!(rig.app.name_prompt.is_some(), "asked to save it");
+
+    let mut rig = start();
+    rig.click("Dismiss");
+    assert!(!says(&rig));
+    assert!(!rig.app.circuit_open);
+}
+
+#[test]
+fn tidying_a_circuit_is_one_step_that_undo_takes_back() {
+    let mut f = fixture("tidy");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    let before = f.rig.app.active().doc.schematic().clone();
+    f.rig.app.tidy_circuit();
+    let after = f.rig.app.active().doc.schematic();
+    assert_eq!(
+        dunbrec_core::build_netlist(after).elements.len(),
+        dunbrec_core::build_netlist(&before).elements.len()
+    );
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+    assert!(f.rig.app.active_mut().doc.undo());
+    assert_eq!(*f.rig.app.active().doc.schematic(), before);
+}
+
+#[test]
+fn probes_follow_their_nets_when_a_circuit_is_tidied() {
+    let mut f = fixture("tidy-probes");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    let s = f.rig.app.active().doc.schematic().clone();
+    // The first pin on the net at a point: the same net has the same one.
+    let net = |s: &dunbrec_core::Schematic, at| {
+        let n = dunbrec_core::build_netlist(s);
+        let node = crate::canvas::NodeMap::new(s, &n).node_at(s, &n, at)?;
+        n.elements.iter().find_map(|e| {
+            e.nodes
+                .iter()
+                .position(|x| *x == node)
+                .map(|i| (e.component, i))
+        })
+    };
+    let at = s.components[0].pin_positions().nth(1).unwrap().1;
+    let before = net(&s, at).expect("on a net");
+    f.rig.app.bench.scope_probes[0] = Some(at);
+    f.rig.app.tidy_circuit();
+    let now = f.rig.app.active().doc.schematic().clone();
+    let moved = f.rig.app.bench.scope_probes[0].expect("kept");
+    assert_eq!(net(&now, moved), Some(before));
+}
+
+#[test]
+fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself() {
+    let mut f = fixture("temperature-window");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    f.rig.app.temperature_open = true;
+    f.rig.settle();
+    assert!(f.rig.app.temperature_open);
+    assert_eq!(f.rig.app.active().doc.schematic().temperature, None);
+}

@@ -5,7 +5,9 @@
 // and signals are parallel arrays), so index loops read most clearly.
 
 use crate::float::{self, Spec};
-use dunbrec_core::{ComponentId, Netlist, NodeId, Point, Schematic, units::format_value};
+use dunbrec_core::{
+    ComponentId, Netlist, NodeId, Point, Schematic, build_netlist, units::format_value,
+};
 use dunbrec_instruments::scope::{CHANNELS, DIVISIONS_X, DIVISIONS_Y, PRE_TRIGGER_DIVISIONS};
 use dunbrec_instruments::spectrum::{PEAKS, Peak, Reading};
 use dunbrec_instruments::{
@@ -208,6 +210,57 @@ impl Bench {
             Speed::Auto if by_eye && !watching => 1.0,
             speed => speed.value(&self.scope),
         }
+    }
+
+    /// After the circuit was redrawn (`old` is how it was, `new` how it is
+    /// now, with the same parts), put each probe that sits on a point back on
+    /// the same net: at the first pin on it. A probe whose net has no pin is
+    /// taken off. Returns how many were taken off.
+    pub(crate) fn follow_redraw(&mut self, old: &Schematic, new: &Schematic) -> usize {
+        let old_nets = build_netlist(old);
+        let old_map = NodeMap::new(old, &old_nets);
+        let mut lost = 0;
+        let mut follow = |p: &mut Option<Point>| {
+            let Some(at) = *p else { return };
+            let moved = old_map.node_at(old, &old_nets, at).and_then(|node| {
+                // The first pin on that net, by part and pin number.
+                let (id, pin) = old_nets.elements.iter().find_map(|e| {
+                    e.nodes
+                        .iter()
+                        .position(|n| *n == node)
+                        .map(|i| (e.component, i))
+                })?;
+                // The same pin in the new drawing: its net is the same one.
+                new.component(id)?
+                    .pin_positions()
+                    .nth(pin)
+                    .map(|(_, at)| at)
+            });
+            lost += usize::from(moved.is_none());
+            *p = moved;
+        };
+        for p in &mut self.scope_probes {
+            follow(p);
+        }
+        for p in &mut self.logic_probes {
+            follow(p);
+        }
+        for p in [
+            &mut self.meter_com,
+            &mut self.bode_out,
+            &mut self.sweep_out,
+            &mut self.spectrum_probe,
+        ] {
+            follow(p);
+        }
+        if let Some(ProbeTarget::Node(at)) = self.meter_plus {
+            let mut p = Some(at);
+            follow(&mut p);
+            self.meter_plus = p.map(ProbeTarget::Node);
+        }
+        self.probe_revision += 1;
+        self.clear_readings();
+        lost
     }
 
     pub(crate) fn clear_readings(&mut self) {

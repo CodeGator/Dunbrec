@@ -227,6 +227,20 @@ impl DunbrecApp {
                             }
                             ui.separator();
                             if ui
+                                .add_enabled(
+                                    self.circuit_in_front(),
+                                    egui::Button::new("Layout circuit"),
+                                )
+                                .on_hover_text(
+                                    "Redraw the whole circuit with rails on top, ground at the                                      bottom and new wires. Undo brings the old drawing back.",
+                                )
+                                .clicked()
+                            {
+                                self.tidy_circuit();
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
                                 .add_enabled(has_selection, egui::Button::new("Copy        Ctrl+C"))
                                 .clicked()
                             {
@@ -263,6 +277,22 @@ impl DunbrecApp {
                                 self.active_mut().run_dc();
                                 ui.close();
                             }
+                            ui.separator();
+                            let temperature = self.active().doc.schematic().temperature;
+                            let label = match temperature {
+                                Some(t) => {
+                                    format!("Temperature…   {}", self.settings.temperature_unit.show(t))
+                                }
+                                None => "Temperature…".to_string(),
+                            };
+                            if ui
+                                .button(label)
+                                .on_hover_text("Set the temperature the circuit is simulated at")
+                                .clicked()
+                            {
+                                self.temperature_open = true;
+                                ui.close();
+                            }
                         });
                         ui.menu_button("Instruments", |ui| {
                             if !self.circuit_in_front() {
@@ -282,7 +312,7 @@ impl DunbrecApp {
                             );
                             ui.checkbox(
                                 &mut self.analyses.show_transfer,
-                                "↗ DC transfer (DC sweep)",
+                                "↗ DC transfer (sweep a source or part)",
                             );
                             ui.checkbox(&mut self.analyses.show_tracer, "〽 Curve tracer");
                             ui.separator();
