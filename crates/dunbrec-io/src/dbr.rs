@@ -82,6 +82,9 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Uln2003
                     | ComponentKind::Scr
                     | ComponentKind::Ldr { .. }
+                    | ComponentKind::Lamp { .. }
+                    | ComponentKind::Buzzer { .. }
+                    | ComponentKind::DcMotor { .. }
                     | ComponentKind::Thermistor { .. }
                     | ComponentKind::BridgeRectifier
                     | ComponentKind::Tl431

@@ -14,7 +14,7 @@ Also built in 0.14.0: the 74HC595, MAX7219 (its segment current is a setting, no
 resistor), ULN2003 and 74HC4051 (the signal range set by VEE is not simulated). The 74HC595 and
 MAX7219 have no supply pins, like the other logic parts.
 
-Built since: the SCR (thyristor), with a latching example (10 December 2026); and the 74HC165, 74HC138,
+Built since: the light-dependent resistor (a lux slider), NTC thermistor (follows the circuit temperature), lamp, buzzer (shows sound waves like a speaker) and DC motor (winding only) (12 December 2026); the SCR (thyristor), with a latching example (10 December 2026); and the 74HC165, 74HC138,
 CD4511, 74HC151, 74HC157 and 74HC14 (12 December 2026). They have no supply pins, like the other logic
 parts. The CD4511's 6 and 9 are drawn without tails, and the 74HC14's switching points are typical
 figures, both from memory of the data sheets, so worth checking. Each has an example (Digital logic,
@@ -28,8 +28,7 @@ temperature drift). Each has an example (Power supplies, and Timers and switches
 
 | Group | Parts | Notes |
 |---|---|---|
-| Sensors | Light-dependent resistor, thermistor | A slider for light or temperature |
-| Outputs | DC motor, buzzer, lamp, RGB LED, servo | |
+| Outputs | RGB LED, servo | The motor is held still (no back-EMF, no speed); a servo needs that mechanics |
 | Inputs | Keypad, rotary encoder, DIP switch | |
 | Regulators, positive | 3.3 V | The 7805, 7812, 7815 and LM317 are already there |
 | Other | Fuse, JFET, triac | |

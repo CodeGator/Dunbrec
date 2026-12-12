@@ -28,6 +28,9 @@ quotes; git has those.
   rectifier (`BridgeRectifier`) and the TL431 (`Tl431`), the last two made from a chip circuit as the SCR
   is. Their figures are fits to typical data sheet values. Examples 35 to 37 use them. Not looked at
   in the app.
+- Also (12 December, not tried in the app, no examples yet): `Ldr`, `Thermistor`, `Lamp`, `Buzzer` and
+  `DcMotor`. The LDR and thermistor are resistors set at build time (lux slider; the circuit temperature).
+  The lamp and buzzer are fixed resistors; the motor is a winding (R + L) with no back-EMF. No servo.
 - Also in 0.17.0: an example or import given on the command line is said to be waiting on the
   Projects screen (it was silently held there before).
 - In 0.16.0, released (7 December): one-click self-updating (`updates/`, `app/update.rs`). The user did a real update

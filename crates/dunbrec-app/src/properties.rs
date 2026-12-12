@@ -261,6 +261,26 @@ impl Properties {
             ComponentKind::Potentiometer { resistance, wiper } => {
                 self.potentiometer(ui, id, resistance, wiper)
             }
+            ComponentKind::Lamp { voltage, current } => {
+                let a = self.value(ui, id, "Rated voltage", "V", voltage);
+                let b = self.value(ui, id, "Rated current", "A", current);
+                help_row(ui, ABOUT_LAMP);
+                a | b
+            }
+            ComponentKind::Buzzer { voltage } => {
+                let a = self.value(ui, id, "Rated voltage", "V", voltage);
+                help_row(ui, ABOUT_BUZZER);
+                a
+            }
+            ComponentKind::DcMotor {
+                resistance,
+                inductance,
+            } => {
+                let a = self.value(ui, id, "Winding resistance", "Ω", resistance);
+                let b = self.value(ui, id, "Winding inductance", "H", inductance);
+                help_row(ui, ABOUT_MOTOR);
+                a | b
+            }
             ComponentKind::Ldr { lux } => self.ldr(ui, lux),
             ComponentKind::Thermistor { r25, beta } => {
                 let a = self.value(ui, id, "Resistance at 25 °C", "Ω", r25);
@@ -1359,6 +1379,20 @@ const ABOUT_TL431: &str = "Draws as much current from K to A as it takes to hold
 
 const ABOUT_LDR: &str = "Its resistance falls as the light on it rises: about 20 kΩ at 10 lux     (a dim room), 4 kΩ at 100 lux, 0.8 kΩ at 1000 lux (an overcast day), and up to 2 MΩ in the     dark. Drag the slider while the circuit runs. Put it in a divider with a fixed resistor to     turn the light into a voltage.";
 
+const ABOUT_LAMP: &str = "A filament lamp, as a resistor of its hot resistance: rated volts \
+    divided by rated amps. A real filament is about ten times lower when cold, so it takes a \
+    surge at switch-on that this model does not show. Run it from a transistor or relay if \
+    the current is more than a pin can give.";
+
+const ABOUT_BUZZER: &str = "A buzzer, which draws 30 mA at its rated voltage as a resistor. \
+    It sounds when it has most of that voltage; the sound waves beside it show the power it \
+    gets. An active buzzer needs only DC.";
+
+const ABOUT_MOTOR: &str = "A brushed DC motor held still: the resistance and inductance of its \
+    winding. It does not turn, so there is no back-EMF: the current you see is the stall \
+    current, the most it can draw. Put a diode across it, cathode to the positive side, to \
+    catch the spike when a transistor switches it off.";
+
 const ABOUT_THERMISTOR: &str = "An NTC thermistor: its resistance falls as it warms, from     its value at 25 °C by exp(B (1/T - 1/298 K)). It is as warm as the circuit is: set that     under Simulate > Temperature, or sweep it in the DC transfer window. A 10 kΩ one with     B 3950 is 32 kΩ at 0 °C and 3.6 kΩ at 50 °C.";
 
 const ABOUT_SCR: &str = "Blocks current from A to K until a pulse of about 1 mA into G turns \
@@ -1618,6 +1652,9 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Ground => "Ground",
         ComponentKind::Junction => "Junction",
         ComponentKind::Resistor { .. } => "Resistor",
+        ComponentKind::Lamp { .. } => "Lamp",
+        ComponentKind::Buzzer { .. } => "Buzzer",
+        ComponentKind::DcMotor { .. } => "DC motor",
         ComponentKind::Ldr { .. } => "Light-dependent resistor",
         ComponentKind::Thermistor { .. } => "NTC thermistor",
         ComponentKind::Capacitor { .. } => "Capacitor",

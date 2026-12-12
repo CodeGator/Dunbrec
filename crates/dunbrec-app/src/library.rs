@@ -134,6 +134,22 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "Lamp (6 V)",
+            group: "Passive",
+            make: || ComponentKind::Lamp {
+                voltage: 6.0,
+                current: 0.2,
+            },
+        },
+        PaletteEntry {
+            name: "DC motor",
+            group: "Passive",
+            make: || ComponentKind::DcMotor {
+                resistance: 10.0,
+                inductance: 2e-3,
+            },
+        },
+        PaletteEntry {
             name: "Variable capacitor",
             group: "Passive",
             make: ComponentKind::variable_capacitor,
@@ -469,6 +485,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "Speaker",
             group: "Sound",
             make: || ComponentKind::Speaker { impedance: 8.0 },
+        },
+        PaletteEntry {
+            name: "Buzzer (5 V)",
+            group: "Sound",
+            make: || ComponentKind::Buzzer { voltage: 5.0 },
         },
         PaletteEntry {
             name: "Microphone (electret)",
@@ -876,6 +897,9 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         },
         K::Lm7805 | K::Lm317 | K::Regulator { .. } => "power supply chip ic",
         K::Electrolytic { .. } => "polarised polarized",
+        K::Lamp { .. } => "bulb light filament incandescent",
+        K::Buzzer { .. } => "piezo beeper alarm",
+        K::DcMotor { .. } => "motor fan actuator",
         K::Ldr { .. } => "ldr photoresistor photocell light sensor",
         K::Thermistor { .. } => "ntc ptc temperature sensor thermometer",
         K::Connector { form, .. } => crate::connectors::search_words(*form),
@@ -1118,7 +1142,12 @@ mod tests {
     fn a_group_name_finds_its_parts_only_if_no_part_matches() {
         assert_eq!(
             names(&palette_groups("sound")),
-            ["Speaker", "Microphone (electret)", "Crystal earphone"]
+            [
+                "Speaker",
+                "Buzzer (5 V)",
+                "Microphone (electret)",
+                "Crystal earphone"
+            ]
         );
         // "Switches and relays" does not bring every switch with it.
         assert_eq!(

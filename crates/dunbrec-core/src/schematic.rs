@@ -735,6 +735,9 @@ impl LogicIc {
     }
 }
 
+/// What a buzzer draws at its rated voltage (A).
+pub const BUZZER_CURRENT: f64 = 0.03;
+
 /// The resistance of a light-dependent resistor of the GL5528 kind at 10 lux
 /// (Ω).
 pub const LDR_R10: f64 = 20e3;
@@ -1423,6 +1426,21 @@ pub enum ComponentKind {
     Ldr {
         lux: f64,
     },
+    /// A filament lamp rated `voltage` volts at `current` amps: a resistor
+    /// of its hot resistance.
+    Lamp {
+        voltage: f64,
+        current: f64,
+    },
+    /// A buzzer rated `voltage` volts, drawing [`BUZZER_CURRENT`] there.
+    Buzzer {
+        voltage: f64,
+    },
+    /// A brushed DC motor, held still: its winding's resistance and inductance.
+    DcMotor {
+        resistance: f64,
+        inductance: f64,
+    },
     /// An NTC thermistor: `r25` ohms at 25 °C, falling as it warms with the
     /// material constant `beta` (K). It is as warm as the circuit is; see
     /// [`thermistor_resistance`].
@@ -1869,6 +1887,16 @@ impl ComponentKind {
         }
     }
 
+    /// The resistance of a lamp or a buzzer as it is lit or sounding (Ω);
+    /// `None` for any other part.
+    pub fn load_resistance(&self) -> Option<f64> {
+        match *self {
+            ComponentKind::Lamp { voltage, current } => Some(voltage / current),
+            ComponentKind::Buzzer { voltage } => Some(voltage / BUZZER_CURRENT),
+            _ => None,
+        }
+    }
+
     /// The resistance of a light-dependent resistor or thermistor, as it is in
     /// the light or at the temperature `celsius` given (Ω); `None` for any
     /// other part.
@@ -1934,6 +1962,9 @@ impl ComponentKind {
             | ComponentKind::VariableCapacitor { .. }
             | ComponentKind::Ldr { .. }
             | ComponentKind::Thermistor { .. }
+            | ComponentKind::Lamp { .. }
+            | ComponentKind::Buzzer { .. }
+            | ComponentKind::DcMotor { .. }
             | ComponentKind::Switch { .. } => TWO_TERMINAL,
             ComponentKind::Antenna { .. } => ANTENNA,
             ComponentKind::Earphone { .. } => EARPHONE,
@@ -2013,6 +2044,9 @@ impl ComponentKind {
             ComponentKind::Ground | ComponentKind::Junction => "",
             ComponentKind::Resistor { .. } => "R",
             ComponentKind::Ldr { .. } => "LDR",
+            ComponentKind::Lamp { .. } => "LA",
+            ComponentKind::Buzzer { .. } => "BZ",
+            ComponentKind::DcMotor { .. } => "M",
             ComponentKind::Thermistor { .. } => "RT",
             ComponentKind::Capacitor { .. }
             | ComponentKind::VariableCapacitor { .. }

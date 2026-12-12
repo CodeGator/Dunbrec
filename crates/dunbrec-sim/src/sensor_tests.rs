@@ -85,3 +85,72 @@ fn the_temperature_saved_with_the_circuit_reaches_the_thermistor() {
         .unwrap();
     assert!((1.25..1.4).contains(&v), "{v}");
 }
+
+/// 5 V through `kind` and a 1 Ω sense resistor: the voltage across the sense
+/// resistor is the current in amps.
+fn current_through(kind: K) -> f64 {
+    let netlist = NetlistBuilder::new()
+        .element("VS", dc(5.0), &["s", "0"])
+        .element("X1", kind, &["s", "m"])
+        .element("R1", r(1.0), &["m", "0"])
+        .build();
+    let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+    operating_point(&circuit)
+        .unwrap()
+        .voltage_by_name("m")
+        .unwrap()
+}
+
+#[test]
+fn a_lamp_is_a_resistor_of_its_hot_resistance() {
+    // 6 V at 0.2 A is 30 Ω: 5 V over 31 Ω.
+    let i = current_through(K::Lamp {
+        voltage: 6.0,
+        current: 0.2,
+    });
+    assert!((i - 5.0 / 31.0).abs() < 1e-9, "{i}");
+}
+
+#[test]
+fn a_buzzer_draws_thirty_milliamps_at_its_rating() {
+    let i = current_through(K::Buzzer { voltage: 5.0 });
+    assert!((i - 5.0 / (5.0 / 0.03 + 1.0)).abs() < 1e-9, "{i}");
+}
+
+#[test]
+fn a_motor_is_its_winding_at_rest_and_slows_the_current_at_first() {
+    let motor = K::DcMotor {
+        resistance: 9.0,
+        inductance: 10e-3,
+    };
+    // Steady: 5 V over 10 Ω.
+    let i = current_through(motor.clone());
+    assert!((i - 0.5).abs() < 1e-9, "{i}");
+    // The winding's inductance holds the current back for a moment.
+    let netlist = NetlistBuilder::new()
+        .element(
+            "VS",
+            K::VoltageSource {
+                waveform: Waveform::Pulse {
+                    v1: 0.0,
+                    v2: 5.0,
+                    delay: 0.0,
+                    rise: 1e-6,
+                    fall: 1e-6,
+                    width: 1.0,
+                    period: 2.0,
+                },
+            },
+            &["s", "0"],
+        )
+        .element("M1", motor, &["s", "m"])
+        .element("R1", r(1.0), &["m", "0"])
+        .build();
+    let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+    let options = crate::TransientOptions::new(10e-3).with_max_step(1e-5);
+    let result = crate::transient(circuit, options).unwrap();
+    let trace = result.voltage("m").unwrap();
+    let at = |t: f64| result.at(trace, t);
+    assert!(at(0.1e-3) < 0.1, "{}", at(0.1e-3));
+    assert!(at(9e-3) > 0.45, "{}", at(9e-3));
+}

@@ -299,6 +299,34 @@ fn write_netlist(
                     num(ohms)
                 )
             }
+            K::Lamp { .. } | K::Buzzer { .. } => {
+                let ohms = e.kind.load_resistance().unwrap_or_default();
+                format!(
+                    "* {d}, a load of fixed resistance
+{} {} {} {}",
+                    element_name('R', d),
+                    n[0],
+                    n[1],
+                    num(ohms)
+                )
+            }
+            &K::DcMotor {
+                resistance,
+                inductance,
+            } => {
+                let inner = unused_net(&names, format!("{}_x", sanitize(d)));
+                format!(
+                    "* motor {d}, held still
+{} {} {inner} {}
+{} {inner} {} {}",
+                    element_name('R', d),
+                    n[0],
+                    num(resistance),
+                    element_name('L', d),
+                    n[1],
+                    num(inductance)
+                )
+            }
             K::Thermistor { .. } => {
                 let celsius = netlist.temperature.unwrap_or(27.0);
                 let ohms = e.kind.sensor_resistance(celsius).unwrap_or_default();

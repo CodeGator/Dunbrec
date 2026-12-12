@@ -408,6 +408,9 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
             default_label
         }
         ComponentKind::Potentiometer { .. } => potentiometer(&mut p),
+        ComponentKind::Lamp { .. } => lamp(&mut p),
+        ComponentKind::Buzzer { .. } => buzzer(&mut p),
+        ComponentKind::DcMotor { .. } => motor(&mut p),
         ComponentKind::Ldr { .. } => ldr(&mut p),
         ComponentKind::Thermistor { .. } => thermistor(&mut p),
         ComponentKind::Capacitor { .. } => {
@@ -503,6 +506,52 @@ fn potentiometer(p: &mut Vec<Prim>) -> Pos2 {
     p.push(line(&[(0.0, -2.0), (0.0, -0.7)]));
     p.push(arrow_head((0.0, -2.0), (0.0, -0.5), 0.4));
     pos2(0.0, 1.3)
+}
+
+/// A circle between the two leads, with `mark` drawn in it.
+fn round_body(p: &mut Vec<Prim>, radius: f32) {
+    p.push(line(&[(-2.0, 0.0), (-radius, 0.0)]));
+    p.push(line(&[(radius, 0.0), (2.0, 0.0)]));
+    let circle: Vec<(f32, f32)> = (0..=24)
+        .map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / 24.0;
+            (radius * a.cos(), radius * a.sin())
+        })
+        .collect();
+    p.push(line(&circle));
+}
+
+/// A lamp: a circle crossed by an X.
+fn lamp(p: &mut Vec<Prim>) -> Pos2 {
+    round_body(p, 1.3);
+    let d = 1.3 * std::f32::consts::FRAC_1_SQRT_2;
+    p.push(line(&[(-d, -d), (d, d)]));
+    p.push(line(&[(-d, d), (d, -d)]));
+    pos2(0.0, -2.0)
+}
+
+/// A motor: a circle marked M.
+fn motor(p: &mut Vec<Prim>) -> Pos2 {
+    round_body(p, 1.4);
+    p.push(text(0.0, 0.0, "M", 1.1));
+    pos2(0.0, -2.1)
+}
+
+/// A buzzer: a half-circle case on a base, with sound waves.
+fn buzzer(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-1.2, 0.0)]));
+    p.push(line(&[(1.2, 0.0), (2.0, 0.0)]));
+    p.push(line(&[
+        (-1.2, 0.0),
+        (-1.2, 0.8),
+        (-0.6, 1.2),
+        (0.6, 1.2),
+        (1.2, 0.8),
+        (1.2, 0.0),
+    ]));
+    p.push(line(&[(-1.2, 0.0), (1.2, 0.0)]));
+    p.push(text(0.0, 0.5, "+", 0.6));
+    pos2(0.0, -1.3)
 }
 
 /// A light-dependent resistor: a resistor in a circle, with two arrows of

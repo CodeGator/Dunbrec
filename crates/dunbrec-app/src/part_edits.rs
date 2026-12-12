@@ -209,6 +209,9 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("capacitor", "100n", "farads"),
     ("inductor", "1m", "henries"),
     ("potentiometer", "10k", "total ohms"),
+    ("lamp", "6@0.2", "volts@amps rated, such as 6@0.2"),
+    ("buzzer", "5", "its rated volts"),
+    ("motor", "10@2m", "winding ohms@henries"),
     ("ldr", "100", "the light on it in lux: 0.1 to 100000"),
     (
         "thermistor",
@@ -399,6 +402,9 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "inductor" => inductor(value)?,
         "potentiometer" => potentiometer(value)?,
         "ldr" => ldr(value)?,
+        "lamp" => lamp(value)?,
+        "buzzer" => buzzer(value)?,
+        "motor" => motor(value)?,
         "thermistor" => thermistor(value)?,
         "microphone" => microphone(value)?,
         "speaker" => speaker(value)?,
@@ -583,6 +589,8 @@ fn usual_word(word: &str) -> &str {
         "pot" => "potentiometer",
         "photoresistor" | "photocell" | "light-dependent-resistor" => "ldr",
         "ntc" | "ntc-thermistor" => "thermistor",
+        "bulb" => "lamp",
+        "dc-motor" => "motor",
         "loudspeaker" => "speaker",
         "mic" | "electret" => "microphone",
         "7805" => "lm7805",
@@ -752,6 +760,58 @@ fn potentiometer(value: &str) -> Result<(K, String), String> {
             wiper: 0.5,
         },
         format!("potentiometer {}", format_value(v, "Ω")),
+    ))
+}
+
+/// A filament lamp, by its rated volts and amps.
+fn lamp(value: &str) -> Result<(K, String), String> {
+    let (v, i) = if value.eq_ignore_ascii_case("default") {
+        ("6", "0.2")
+    } else {
+        value
+            .split_once('@')
+            .ok_or("write the value as volts@amps, such as 6@0.2.")?
+    };
+    let (voltage, current) = (positive(v)?, positive(i)?);
+    Ok((
+        K::Lamp { voltage, current },
+        format!(
+            "{} {} lamp",
+            format_value(voltage, "V"),
+            format_value(current, "A")
+        ),
+    ))
+}
+
+/// A buzzer, by its rated voltage.
+fn buzzer(value: &str) -> Result<(K, String), String> {
+    let voltage = if value.eq_ignore_ascii_case("default") {
+        5.0
+    } else {
+        positive(value)?
+    };
+    Ok((
+        K::Buzzer { voltage },
+        format!("{} buzzer", format_value(voltage, "V")),
+    ))
+}
+
+/// A DC motor, by its winding.
+fn motor(value: &str) -> Result<(K, String), String> {
+    let (r, l) = if value.eq_ignore_ascii_case("default") {
+        ("10", "2m")
+    } else {
+        value
+            .split_once('@')
+            .ok_or("write the value as ohms@henries, such as 10@2m.")?
+    };
+    let (resistance, inductance) = (positive(r)?, positive(l)?);
+    Ok((
+        K::DcMotor {
+            resistance,
+            inductance,
+        },
+        format!("{} DC motor", format_value(resistance, "Ω")),
     ))
 }
 

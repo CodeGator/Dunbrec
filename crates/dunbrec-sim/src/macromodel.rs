@@ -476,6 +476,25 @@ pub(crate) fn speaker(impedance: f64) -> MacroModel {
     }
 }
 
+/// A DC motor held still: its winding's resistance, then its inductance.
+pub(crate) fn dc_motor(resistance: f64, inductance: f64) -> MacroModel {
+    let mut e = Elements(Vec::new());
+    e.r("R", "p", "coil", resistance);
+    let winding = ComponentKind::Inductor {
+        inductance,
+        initial_current: None,
+        resistance: 0.0,
+    };
+    e.add("L", winding, &["coil", "n"]);
+    MacroModel {
+        ports: &["p", "n"],
+        elements: e.0,
+        models: ModelLibrary::new(),
+        lamps: 0,
+        through: Some(0),
+    }
+}
+
 /// A crystal earphone: its capacitance, with a very high resistance across it.
 pub(crate) fn earphone(capacitance: f64) -> MacroModel {
     let mut e = Elements(Vec::new());

@@ -21,8 +21,8 @@ use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, LM393_EDGE, LM393_PORTS, LM393_R_ON, TIMER555_EDGE,
-    TIMER555_PORTS, TIMER555_R_OFF, TIMER555_R_ON, TLC555_EDGE, TLC555_R_ON, cd4066, earphone,
-    hc4051, led_display, lm317, lm386, lm393, lm7805, opamp, speaker, timer555, tlc555,
+    TIMER555_PORTS, TIMER555_R_OFF, TIMER555_R_ON, TLC555_EDGE, TLC555_R_ON, cd4066, dc_motor,
+    earphone, hc4051, led_display, lm317, lm386, lm393, lm7805, opamp, speaker, timer555, tlc555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
@@ -936,6 +936,27 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         ComponentKind::Speaker { impedance } => {
             let impedance = check_positive(e, "impedance", *impedance)?;
             Box::new(Composite::new(name, speaker(impedance), &e.nodes)?)
+        }
+        ComponentKind::Lamp { voltage, current } => {
+            check_positive(e, "rated voltage", *voltage)?;
+            check_positive(e, "rated current", *current)?;
+            resistor(e, e.kind.load_resistance().expect("a load"))?
+        }
+        ComponentKind::Buzzer { voltage } => {
+            check_positive(e, "rated voltage", *voltage)?;
+            resistor(e, e.kind.load_resistance().expect("a load"))?
+        }
+        &ComponentKind::DcMotor {
+            resistance,
+            inductance,
+        } => {
+            check_positive(e, "resistance", resistance)?;
+            check_positive(e, "inductance", inductance)?;
+            Box::new(Composite::new(
+                name,
+                dc_motor(resistance, inductance),
+                &e.nodes,
+            )?)
         }
         ComponentKind::Cd4066 { r_on } => {
             check_positive(e, "on resistance", *r_on)?;
