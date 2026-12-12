@@ -227,6 +227,20 @@ impl DunbrecApp {
                             }
                             ui.separator();
                             if ui
+                                .add_enabled(
+                                    self.circuit_in_front(),
+                                    egui::Button::new("Tidy circuit"),
+                                )
+                                .on_hover_text(
+                                    "Redraw the whole circuit with rails on top, ground at the                                      bottom and new wires. Undo brings the old drawing back.",
+                                )
+                                .clicked()
+                            {
+                                self.tidy_circuit();
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
                                 .add_enabled(has_selection, egui::Button::new("Copy        Ctrl+C"))
                                 .clicked()
                             {

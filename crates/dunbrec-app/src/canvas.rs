@@ -1522,6 +1522,12 @@ impl Canvas {
         self.centring.is_some()
     }
 
+    /// Put the drawing in the middle of the view again, as when it was first
+    /// shown.
+    pub(crate) fn centre_again(&mut self) {
+        self.centring = Some(Vec2::ZERO);
+    }
+
     /// Zoom about the middle of the view.
     fn zoom_about_middle(&mut self, factor: f32) {
         let middle = (self.view / 2.0).to_pos2();

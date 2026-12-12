@@ -3383,3 +3383,46 @@ fn an_example_given_at_start_waits_and_is_said_to_until_a_project_is_open() {
     assert!(!says(&rig));
     assert!(!rig.app.circuit_open);
 }
+
+#[test]
+fn tidying_a_circuit_is_one_step_that_undo_takes_back() {
+    let mut f = fixture("tidy");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    let before = f.rig.app.active().doc.schematic().clone();
+    f.rig.app.tidy_circuit();
+    let after = f.rig.app.active().doc.schematic();
+    assert_eq!(
+        dunbrec_core::build_netlist(after).elements.len(),
+        dunbrec_core::build_netlist(&before).elements.len()
+    );
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+    assert!(f.rig.app.active_mut().doc.undo());
+    assert_eq!(*f.rig.app.active().doc.schematic(), before);
+}
+
+#[test]
+fn probes_follow_their_nets_when_a_circuit_is_tidied() {
+    let mut f = fixture("tidy-probes");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    let s = f.rig.app.active().doc.schematic().clone();
+    // The first pin on the net at a point: the same net has the same one.
+    let net = |s: &dunbrec_core::Schematic, at| {
+        let n = dunbrec_core::build_netlist(s);
+        let node = crate::canvas::NodeMap::new(s, &n).node_at(s, &n, at)?;
+        n.elements.iter().find_map(|e| {
+            e.nodes
+                .iter()
+                .position(|x| *x == node)
+                .map(|i| (e.component, i))
+        })
+    };
+    let at = s.components[0].pin_positions().nth(1).unwrap().1;
+    let before = net(&s, at).expect("on a net");
+    f.rig.app.bench.scope_probes[0] = Some(at);
+    f.rig.app.tidy_circuit();
+    let now = f.rig.app.active().doc.schematic().clone();
+    let moved = f.rig.app.bench.scope_probes[0].expect("kept");
+    assert_eq!(net(&now, moved), Some(before));
+}
