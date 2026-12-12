@@ -33,6 +33,7 @@ temperature drift). Each has an example (Power supplies, and Timers and switches
 | Inputs | Keypad, rotary encoder, DIP switch | |
 | Regulators, positive | 3.3 V | The 7805, 7812, 7815 and LM317 are already there |
 | Other | Fuse, JFET, triac | |
+| Gaps in built parts | TIP120 diode across C-E; electrolytic series resistance; TL431 and 74HC14 figures checked against data sheets; 74HC4051 signal range | See the paragraphs above |
 | Bigger job | 16×2 character LCD (HD44780) | Much more work than the rest |
 
 ## Connectors
