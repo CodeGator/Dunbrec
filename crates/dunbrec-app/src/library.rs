@@ -121,6 +121,19 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "Light-dependent resistor",
+            group: "Passive",
+            make: || ComponentKind::Ldr { lux: 100.0 },
+        },
+        PaletteEntry {
+            name: "NTC thermistor (10 kΩ)",
+            group: "Passive",
+            make: || ComponentKind::Thermistor {
+                r25: 10e3,
+                beta: 3950.0,
+            },
+        },
+        PaletteEntry {
             name: "Variable capacitor",
             group: "Passive",
             make: ComponentKind::variable_capacitor,
@@ -863,6 +876,8 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         },
         K::Lm7805 | K::Lm317 | K::Regulator { .. } => "power supply chip ic",
         K::Electrolytic { .. } => "polarised polarized",
+        K::Ldr { .. } => "ldr photoresistor photocell light sensor",
+        K::Thermistor { .. } => "ntc ptc temperature sensor thermometer",
         K::Connector { form, .. } => crate::connectors::search_words(*form),
         K::Timer555 => "ne555 oscillator chip ic",
         K::Tlc555 => "lmc555 icm7555 7555 oscillator chip ic",

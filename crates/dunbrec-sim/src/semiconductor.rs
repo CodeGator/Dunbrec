@@ -40,6 +40,11 @@ thread_local! {
 /// matters only while a circuit is being made.
 pub(crate) struct AtTemperature(f64);
 
+/// The temperature being built for (°C).
+pub(crate) fn building_celsius() -> f64 {
+    CELSIUS.with(Cell::get)
+}
+
 impl AtTemperature {
     pub(crate) fn new(celsius: f64) -> Self {
         Self(CELSIUS.with(|c| c.replace(celsius)))

@@ -87,6 +87,8 @@ mod relay_tests;
 #[cfg(test)]
 mod scr_tests;
 #[cfg(test)]
+mod sensor_tests;
+#[cfg(test)]
 mod single_supply_tests;
 #[cfg(test)]
 mod tests;

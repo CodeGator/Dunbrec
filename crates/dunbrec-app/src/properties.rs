@@ -261,6 +261,13 @@ impl Properties {
             ComponentKind::Potentiometer { resistance, wiper } => {
                 self.potentiometer(ui, id, resistance, wiper)
             }
+            ComponentKind::Ldr { lux } => self.ldr(ui, lux),
+            ComponentKind::Thermistor { r25, beta } => {
+                let a = self.value(ui, id, "Resistance at 25 °C", "Ω", r25);
+                let b = self.value(ui, id, "Beta", "K", beta);
+                help_row(ui, ABOUT_THERMISTOR);
+                a | b
+            }
             ComponentKind::Vcvs { gain } => self.value(ui, id, "Gain", "V/V", gain),
             ComponentKind::Vccs { transconductance } => {
                 self.value(ui, id, "Transconductance", "S", transconductance)
@@ -487,6 +494,25 @@ impl Properties {
             self.continuous = true;
         }
         a | slider.changed()
+    }
+
+    /// A light-dependent resistor: a slider for the light on it, in steps of
+    /// ten.
+    fn ldr(&mut self, ui: &mut Ui, lux: &mut f64) -> bool {
+        ui.label("Light");
+        let (least, most) = dunbrec_core::LDR_LUX_RANGE;
+        let slider = ui.add(
+            egui::Slider::new(lux, least..=most)
+                .logarithmic(true)
+                .suffix(" lx")
+                .max_decimals(1),
+        );
+        ui.end_row();
+        if slider.dragged() && !slider.drag_started() {
+            self.continuous = true;
+        }
+        help_row(ui, ABOUT_LDR);
+        slider.changed()
     }
 
     /// A logic gate.
@@ -1331,6 +1357,10 @@ const ABOUT_TL431: &str = "Draws as much current from K to A as it takes to hold
     holds K at 2.495 V times (1 + R1 / R2). It needs about 2 V across it and at least 1 mA \
     through it, and takes up to 100 mA. Feed K through a resistor from a higher supply.";
 
+const ABOUT_LDR: &str = "Its resistance falls as the light on it rises: about 20 kΩ at 10 lux     (a dim room), 4 kΩ at 100 lux, 0.8 kΩ at 1000 lux (an overcast day), and up to 2 MΩ in the     dark. Drag the slider while the circuit runs. Put it in a divider with a fixed resistor to     turn the light into a voltage.";
+
+const ABOUT_THERMISTOR: &str = "An NTC thermistor: its resistance falls as it warms, from     its value at 25 °C by exp(B (1/T - 1/298 K)). It is as warm as the circuit is: set that     under Simulate > Temperature, or sweep it in the DC transfer window. A 10 kΩ one with     B 3950 is 32 kΩ at 0 °C and 3.6 kΩ at 50 °C.";
+
 const ABOUT_SCR: &str = "Blocks current from A to K until a pulse of about 1 mA into G turns \
     it on. It then stays on, with about 1 V across it, however the gate changes, until the \
     current through it falls below about 1 mA. Blocks current the other way. Use it with a \
@@ -1588,6 +1618,8 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Ground => "Ground",
         ComponentKind::Junction => "Junction",
         ComponentKind::Resistor { .. } => "Resistor",
+        ComponentKind::Ldr { .. } => "Light-dependent resistor",
+        ComponentKind::Thermistor { .. } => "NTC thermistor",
         ComponentKind::Capacitor { .. } => "Capacitor",
         ComponentKind::Inductor { .. } => "Inductor",
         ComponentKind::VariableCapacitor { .. } => "Variable capacitor",

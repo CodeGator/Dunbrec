@@ -319,6 +319,20 @@ pub(crate) fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String>
             *setting = ((new - least) / (most - least)).clamp(0.0, 1.0);
             change(&name, old, new, "F")
         }
+        (K::Ldr { lux }, false) => {
+            let (old, new) = (*lux, positive()?);
+            let (least, most) = dunbrec_core::LDR_LUX_RANGE;
+            if !(least..=most).contains(&new) {
+                return Err(format!("{name}: the light is {least} to {most} lux."));
+            }
+            *lux = new;
+            format!("{name} light: {old} → {new} lux")
+        }
+        (K::Thermistor { r25, .. }, false) => {
+            let (old, new) = (*r25, positive()?);
+            *r25 = new;
+            change(&name, old, new, "Ω")
+        }
         (K::Potentiometer { resistance, .. }, false) => {
             let (old, new) = (*resistance, positive()?);
             *resistance = new;

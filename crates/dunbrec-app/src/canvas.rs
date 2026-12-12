@@ -1128,6 +1128,10 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
                 if *thrown { "thrown" } else { "rest" }
             )
         }
+        ComponentKind::Ldr { lux } => format!("{} lx", format_value(*lux, "")),
+        ComponentKind::Thermistor { r25, beta } => {
+            format!("{} B{}", format_value(*r25, "Ω"), format_value(*beta, ""))
+        }
         ComponentKind::Potentiometer { resistance, wiper } => {
             format!("{} @{:.0}%", format_value(*resistance, "Ω"), wiper * 100.0)
         }

@@ -735,6 +735,30 @@ impl LogicIc {
     }
 }
 
+/// The resistance of a light-dependent resistor of the GL5528 kind at 10 lux
+/// (Ω).
+pub const LDR_R10: f64 = 20e3;
+/// How fast it falls with light: a tenth of the light doubles to five times
+/// the resistance.
+pub const LDR_GAMMA: f64 = 0.7;
+/// The least and most it is, in bright sun and in the dark (Ω).
+pub const LDR_RANGE: (f64, f64) = (100.0, 2e6);
+/// The least and most light it is given (lux): moonlight to bright sun.
+pub const LDR_LUX_RANGE: (f64, f64) = (0.1, 1e5);
+
+/// The resistance of a light-dependent resistor in `lux` lux (Ω): 20 kΩ at
+/// 10 lux, falling with the 0.7 power of the light, between 100 Ω and 2 MΩ.
+pub fn ldr_resistance(lux: f64) -> f64 {
+    let lux = if lux.is_finite() { lux.max(1e-3) } else { 10.0 };
+    (LDR_R10 * (10.0 / lux).powf(LDR_GAMMA)).clamp(LDR_RANGE.0, LDR_RANGE.1)
+}
+
+/// The resistance of an NTC thermistor of `r25` ohms at 25 °C at `celsius`
+/// degrees (Ω), with the material constant `beta`.
+pub fn thermistor_resistance(r25: f64, beta: f64, celsius: f64) -> f64 {
+    r25 * (beta * (1.0 / (celsius + 273.15) - 1.0 / 298.15)).exp()
+}
+
 /// A regulator other than the 7805 and the LM317, which have kinds of their
 /// own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1394,6 +1418,19 @@ pub enum ComponentKind {
         ratio: f64,
     },
 
+    /// A light-dependent resistor: its resistance falls as the light on it,
+    /// `lux`, rises. See [`ldr_resistance`].
+    Ldr {
+        lux: f64,
+    },
+    /// An NTC thermistor: `r25` ohms at 25 °C, falling as it warms with the
+    /// material constant `beta` (K). It is as warm as the circuit is; see
+    /// [`thermistor_resistance`].
+    Thermistor {
+        r25: f64,
+        beta: f64,
+    },
+
     /// A silicon controlled rectifier (thyristor): blocks both ways until a
     /// pulse of current into the gate turns it on from anode to cathode, and
     /// then conducts until its current falls below the holding current.
@@ -1832,6 +1869,19 @@ impl ComponentKind {
         }
     }
 
+    /// The resistance of a light-dependent resistor or thermistor, as it is in
+    /// the light or at the temperature `celsius` given (Ω); `None` for any
+    /// other part.
+    pub fn sensor_resistance(&self, celsius: f64) -> Option<f64> {
+        match *self {
+            ComponentKind::Ldr { lux } => Some(ldr_resistance(lux)),
+            ComponentKind::Thermistor { r25, beta } => {
+                Some(thermistor_resistance(r25, beta, celsius))
+            }
+            _ => None,
+        }
+    }
+
     /// The capacitance of a variable capacitor where its knob is (F); `None`
     /// for any other part.
     pub fn variable_capacitance(&self) -> Option<f64> {
@@ -1882,6 +1932,8 @@ impl ComponentKind {
             | ComponentKind::Capacitor { .. }
             | ComponentKind::Inductor { .. }
             | ComponentKind::VariableCapacitor { .. }
+            | ComponentKind::Ldr { .. }
+            | ComponentKind::Thermistor { .. }
             | ComponentKind::Switch { .. } => TWO_TERMINAL,
             ComponentKind::Antenna { .. } => ANTENNA,
             ComponentKind::Earphone { .. } => EARPHONE,
@@ -1960,6 +2012,8 @@ impl ComponentKind {
         match self {
             ComponentKind::Ground | ComponentKind::Junction => "",
             ComponentKind::Resistor { .. } => "R",
+            ComponentKind::Ldr { .. } => "LDR",
+            ComponentKind::Thermistor { .. } => "RT",
             ComponentKind::Capacitor { .. }
             | ComponentKind::VariableCapacitor { .. }
             | ComponentKind::Electrolytic { .. } => "C",

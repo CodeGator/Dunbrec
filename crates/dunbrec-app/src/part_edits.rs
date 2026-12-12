@@ -209,6 +209,12 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("capacitor", "100n", "farads"),
     ("inductor", "1m", "henries"),
     ("potentiometer", "10k", "total ohms"),
+    ("ldr", "100", "the light on it in lux: 0.1 to 100000"),
+    (
+        "thermistor",
+        "10k",
+        "ohms at 25 C, or ohms@beta such as 10k@3950",
+    ),
     ("speaker", "8", "its impedance in ohms: 4, 8 or 16"),
     (
         "microphone",
@@ -392,6 +398,8 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "capacitor" => capacitor(value)?,
         "inductor" => inductor(value)?,
         "potentiometer" => potentiometer(value)?,
+        "ldr" => ldr(value)?,
+        "thermistor" => thermistor(value)?,
         "microphone" => microphone(value)?,
         "speaker" => speaker(value)?,
         "transformer" | "transformer-ct" => transformer(word, value)?,
@@ -573,6 +581,8 @@ fn usual_word(word: &str) -> &str {
         "res" => "resistor",
         "ind" => "inductor",
         "pot" => "potentiometer",
+        "photoresistor" | "photocell" | "light-dependent-resistor" => "ldr",
+        "ntc" | "ntc-thermistor" => "thermistor",
         "loudspeaker" => "speaker",
         "mic" | "electret" => "microphone",
         "7805" => "lm7805",
@@ -742,6 +752,40 @@ fn potentiometer(value: &str) -> Result<(K, String), String> {
             wiper: 0.5,
         },
         format!("potentiometer {}", format_value(v, "Ω")),
+    ))
+}
+
+/// A light-dependent resistor, by the light on it.
+fn ldr(value: &str) -> Result<(K, String), String> {
+    let (least, most) = dunbrec_core::LDR_LUX_RANGE;
+    let lux = if value.eq_ignore_ascii_case("default") {
+        100.0
+    } else {
+        positive(value)?
+    };
+    if !(least..=most).contains(&lux) {
+        return Err(format!("the light is {least} to {most} lux."));
+    }
+    Ok((
+        K::Ldr { lux },
+        format!("light-dependent resistor, {lux} lux"),
+    ))
+}
+
+/// An NTC thermistor, by its resistance at 25 degrees and perhaps its beta.
+fn thermistor(value: &str) -> Result<(K, String), String> {
+    let (ohms, beta) = match value.split_once('@') {
+        Some((ohms, beta)) => (ohms, positive(beta)?),
+        None => (value, 3950.0),
+    };
+    let r25 = if ohms.eq_ignore_ascii_case("default") {
+        10e3
+    } else {
+        positive(ohms)?
+    };
+    Ok((
+        K::Thermistor { r25, beta },
+        format!("{} NTC thermistor, B {beta}", format_value(r25, "Ω")),
     ))
 }
 

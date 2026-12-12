@@ -287,6 +287,31 @@ fn write_netlist(
                     num(*resistance)
                 )
             }
+            K::Ldr { lux } => {
+                let ohms = e.kind.sensor_resistance(0.0).unwrap_or_default();
+                format!(
+                    "* light-dependent resistor {d}, at {} lux
+{} {} {} {}",
+                    num(*lux),
+                    element_name('R', d),
+                    n[0],
+                    n[1],
+                    num(ohms)
+                )
+            }
+            K::Thermistor { .. } => {
+                let celsius = netlist.temperature.unwrap_or(27.0);
+                let ohms = e.kind.sensor_resistance(celsius).unwrap_or_default();
+                format!(
+                    "* thermistor {d}, at {} degrees C
+{} {} {} {}",
+                    num(celsius),
+                    element_name('R', d),
+                    n[0],
+                    n[1],
+                    num(ohms)
+                )
+            }
             K::Capacitor {
                 capacitance,
                 initial_voltage,

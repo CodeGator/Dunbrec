@@ -408,6 +408,8 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
             default_label
         }
         ComponentKind::Potentiometer { .. } => potentiometer(&mut p),
+        ComponentKind::Ldr { .. } => ldr(&mut p),
+        ComponentKind::Thermistor { .. } => thermistor(&mut p),
         ComponentKind::Capacitor { .. } => {
             capacitor_plates(&mut p);
             default_label
@@ -501,6 +503,33 @@ fn potentiometer(p: &mut Vec<Prim>) -> Pos2 {
     p.push(line(&[(0.0, -2.0), (0.0, -0.7)]));
     p.push(arrow_head((0.0, -2.0), (0.0, -0.5), 0.4));
     pos2(0.0, 1.3)
+}
+
+/// A light-dependent resistor: a resistor in a circle, with two arrows of
+/// light coming in.
+fn ldr(p: &mut Vec<Prim>) -> Pos2 {
+    resistor_body(p);
+    let circle: Vec<(f32, f32)> = (0..=24)
+        .map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / 24.0;
+            (1.7 * a.cos(), 1.7 * a.sin())
+        })
+        .collect();
+    p.push(line(&circle));
+    for x in [-1.9, -0.9] {
+        let (from, to) = ((x - 1.0, -2.6), (x + 0.2, -1.4));
+        p.push(line(&[from, to]));
+        p.push(arrow_head(from, to, 0.45));
+    }
+    pos2(0.0, 2.3)
+}
+
+/// A thermistor: a resistor crossed by a bent line, marked t.
+fn thermistor(p: &mut Vec<Prim>) -> Pos2 {
+    resistor_body(p);
+    p.push(line(&[(-1.6, 1.3), (-1.0, 1.3), (1.0, -1.3), (1.6, -1.3)]));
+    p.push(text(2.2, -1.5, "t°", 0.6));
+    pos2(0.0, 1.9)
 }
 
 /// The leads and plates of a capacitor.

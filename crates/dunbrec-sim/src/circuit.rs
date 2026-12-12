@@ -942,6 +942,19 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             Box::new(Composite::new(name, cd4066(), &e.nodes)?)
         }
         ComponentKind::Resistor { resistance } => resistor(e, *resistance)?,
+        // As it is lit, or as warm as the circuit is.
+        ComponentKind::Ldr { lux } => {
+            check_positive(e, "light", *lux)?;
+            let ohms = e.kind.sensor_resistance(0.0).expect("a sensor");
+            resistor(e, ohms)?
+        }
+        &ComponentKind::Thermistor { r25, beta } => {
+            check_positive(e, "resistance at 25 °C", r25)?;
+            check_positive(e, "beta", beta)?;
+            let celsius = crate::semiconductor::building_celsius();
+            let ohms = e.kind.sensor_resistance(celsius).expect("a sensor");
+            resistor(e, ohms)?
+        }
         ComponentKind::MultiSwitch {
             form,
             thrown,
