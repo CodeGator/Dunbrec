@@ -81,6 +81,8 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Max7219 { .. }
                     | ComponentKind::Uln2003
                     | ComponentKind::Scr
+                    | ComponentKind::BridgeRectifier
+                    | ComponentKind::Tl431
                     | ComponentKind::Hc4051 { .. }
             )
         })

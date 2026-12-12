@@ -297,6 +297,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Scr,
         },
         PaletteEntry {
+            name: "Bridge rectifier",
+            group: "Diodes",
+            make: || ComponentKind::BridgeRectifier,
+        },
+        PaletteEntry {
             name: "NPN transistor",
             group: "Transistors",
             make: || ComponentKind::Bjt {
@@ -358,6 +363,14 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Bjt {
                 polarity: Polarity::P,
                 model: "BC557B".into(),
+            },
+        },
+        PaletteEntry {
+            name: "TIP120 power Darlington",
+            group: "Transistors",
+            make: || ComponentKind::Bjt {
+                polarity: Polarity::N,
+                model: "TIP120".into(),
             },
         },
         PaletteEntry {
@@ -501,6 +514,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "7805 regulator (5 V)",
             group: "Voltage regulators",
             make: || ComponentKind::Lm7805,
+        },
+        PaletteEntry {
+            name: "TL431 shunt regulator",
+            group: "Voltage regulators",
+            make: || ComponentKind::Tl431,
         },
         PaletteEntry {
             name: "LM317 adjustable regulator",
@@ -810,6 +828,8 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Diode { model } if model == "1N34A" => "radio detector",
         K::Diode { .. } => "",
         K::Scr => "thyristor silicon controlled rectifier latch dimmer",
+        K::BridgeRectifier => "diode rectifier full wave ac dc db107 kbpc w04",
+        K::Tl431 => "tl431 reference zener shunt regulator voltage reference adjustable",
         K::Bjt { .. } => "bjt",
         K::Mosfet { .. } => "transistor fet",
         K::Switch { momentary, .. } => {

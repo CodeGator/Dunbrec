@@ -263,7 +263,14 @@ fn write_netlist(
                 )
             }
             &K::Connector { form, plug } => connector(d, &n, form, plug),
-            K::Lm386 | K::Lm7805 | K::Lm317 | K::Regulator { .. } | K::Uln2003 | K::Scr => {
+            K::Lm386
+            | K::Lm7805
+            | K::Lm317
+            | K::Regulator { .. }
+            | K::Uln2003
+            | K::Scr
+            | K::BridgeRectifier
+            | K::Tl431 => {
                 let (name, text) =
                     dunbrec_core::schematic::chip_subckt(&e.kind).expect("a chip with a model");
                 if !subckts.contains(&text) {

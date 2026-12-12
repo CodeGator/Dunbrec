@@ -136,6 +136,14 @@ const VOLTAGE_SOURCE: &[PinDef] = &[pin("+", 0, -2), pin("-", 0, 2)];
 const CURRENT_SOURCE: &[PinDef] = &[pin("in", 0, 2), pin("out", 0, -2)];
 const DIODE: &[PinDef] = &[pin("A", -2, 0), pin("K", 2, 0)];
 const SCR: &[PinDef] = &[pin("A", -2, 0), pin("K", 2, 0), pin("G", 1, 2)];
+const BRIDGE: &[PinDef] = &[
+    pin("AC1", -3, 0),
+    pin("AC2", 3, 0),
+    pin("+", 0, -3),
+    pin("-", 0, 3),
+];
+/// TL431 pins in package order: the reference, anode and cathode.
+const TL431: &[PinDef] = &[pin("REF", -2, 0), pin("A", 0, 2), pin("K", 0, -2)];
 const BJT: &[PinDef] = &[pin("C", 2, -2), pin("B", -2, 0), pin("E", 2, 2)];
 const MOSFET: &[PinDef] = &[pin("D", 2, -2), pin("G", -2, 0), pin("S", 2, 2)];
 const JUNCTION: &[PinDef] = &[pin("j", 0, 0)];
@@ -1391,6 +1399,12 @@ pub enum ComponentKind {
     /// then conducts until its current falls below the holding current.
     /// Pins A, K, G.
     Scr,
+    /// Four diodes in a bridge: AC1 and AC2 take the alternating current,
+    /// + and - give the rectified one.
+    BridgeRectifier,
+    /// TL431 adjustable shunt regulator: current flows from K to A as needed
+    /// to hold REF at 2.495 V. Pins REF, A, K.
+    Tl431,
 
     // ---- Lights ----
     /// A light-emitting diode: a real one, which needs a resistor in series
@@ -1630,6 +1644,16 @@ pub fn chip_subckt(kind: &ComponentKind) -> Option<(&'static str, &'static str)>
             static SCR: LazyLock<String> = LazyLock::new(|| crate::chips::scr_circuit().spice());
             Some(("SCR", SCR.as_str()))
         }
+        ComponentKind::BridgeRectifier => {
+            static BRIDGE: LazyLock<String> =
+                LazyLock::new(|| crate::chips::bridge_circuit().spice());
+            Some(("BRIDGE", BRIDGE.as_str()))
+        }
+        ComponentKind::Tl431 => {
+            static TL431: LazyLock<String> =
+                LazyLock::new(|| crate::chips::tl431_circuit().spice());
+            Some(("TL431", TL431.as_str()))
+        }
         _ => None,
     }
 }
@@ -1865,6 +1889,8 @@ impl ComponentKind {
             ComponentKind::CurrentSource { .. } => CURRENT_SOURCE,
             ComponentKind::Diode { .. } | ComponentKind::Led { .. } => DIODE,
             ComponentKind::Scr => SCR,
+            ComponentKind::BridgeRectifier => BRIDGE,
+            ComponentKind::Tl431 => TL431,
             ComponentKind::Bjt { .. } => BJT,
             ComponentKind::Mosfet { .. } => MOSFET,
             ComponentKind::MultiSwitch { form, .. } => match form {
@@ -1945,6 +1971,8 @@ impl ComponentKind {
             ComponentKind::CurrentSource { .. } => "I",
             ComponentKind::Diode { .. } => "D",
             ComponentKind::Scr => "Q",
+            ComponentKind::BridgeRectifier => "BR",
+            ComponentKind::Tl431 => "U",
             ComponentKind::Bjt { .. } => "Q",
             ComponentKind::Mosfet { .. } => "M",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",

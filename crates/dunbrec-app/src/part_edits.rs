@@ -261,7 +261,7 @@ const KINDS: &[(&str, &str, &str)] = &[
         "generic",
         "generic, zener (5.1 V), or a model such as 1N4148, 1N4001 or 1N5819",
     ),
-    ("npn", "generic", "generic, 2N3904 or BC547B"),
+    ("npn", "generic", "generic, 2N3904, BC547B or TIP120"),
     ("pnp", "generic", "generic, 2N3906 or BC557B"),
     ("nmos", "generic", "generic, 2N7000 or IRF540N"),
     ("pmos", "generic", "generic"),
@@ -324,6 +324,8 @@ const KINDS: &[(&str, &str, &str)] = &[
     ),
     ("uln2003", "default", "the word default"),
     ("scr", "default", "the word default"),
+    ("bridge", "default", "the word default"),
+    ("tl431", "default", "the word default"),
     ("74hc4051", "default", "the word default"),
     ("led", "red", COLOURS),
     ("ledbar", "red", COLOURS),
@@ -505,6 +507,8 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         }
         "uln2003" => (K::Uln2003, "ULN2003 Darlington array".to_string()),
         "scr" => (K::Scr, "SCR (thyristor)".to_string()),
+        "bridge" => (K::BridgeRectifier, "Bridge rectifier".to_string()),
+        "tl431" => (K::Tl431, "TL431 shunt regulator".to_string()),
         "74hc4051" => (
             K::Hc4051 {
                 r_on: HC4051_DEFAULT_R_ON,
@@ -574,6 +578,8 @@ fn usual_word(word: &str) -> &str {
         "7805" => "lm7805",
         "317" => "lm317",
         "595" | "hc595" => "74hc595",
+        "bridge-rectifier" | "bridgerectifier" | "rectifier-bridge" => "bridge",
+        "431" => "tl431",
         "165" | "hc165" => "74hc165",
         "138" | "hc138" => "74hc138",
         "4511" | "cd4511b" | "hc4511" => "cd4511",

@@ -905,6 +905,62 @@ pub fn scr_circuit() -> ChipCircuit {
     c
 }
 
+/// A bridge rectifier: four rectifier diodes, as in a 1 A part such as the
+/// DB107. Ports: AC1, AC2, +, -.
+pub fn bridge_circuit() -> ChipCircuit {
+    let mut c = ChipCircuit {
+        name: "BRIDGE",
+        title: "Bridge rectifier of four 1 A diodes (Dunbrec's model)",
+        ports: &["ac1", "ac2", "plus", "minus"],
+        elements: Vec::new(),
+        models: vec![crate::parts::rectifier("DBRIDGE", 1000.0)],
+    };
+    c.diode("D1", "ac1", "plus", "DBRIDGE");
+    c.diode("D2", "ac2", "plus", "DBRIDGE");
+    c.diode("D3", "minus", "ac1", "DBRIDGE");
+    c.diode("D4", "minus", "ac2", "DBRIDGE");
+    c
+}
+
+/// The TL431 adjustable shunt regulator: it pulls current from its cathode to
+/// its anode, as much as it takes to hold REF at 2.495 V. An amplifier with a
+/// gain of 1000 compares REF with that reference and drives an NPN
+/// transistor, which stands behind about 2 V of its own, as the real chip's
+/// output stage does. REF takes about 2 uA. Ports: REF, A, K.
+pub fn tl431_circuit() -> ChipCircuit {
+    let mut c = ChipCircuit {
+        name: "TL431",
+        title: "TL431 adjustable shunt regulator (Dunbrec's model)",
+        ports: &["ref", "a", "k"],
+        elements: Vec::new(),
+        models: vec![
+            DeviceModel::new("DTL431", ModelKind::Diode)
+                .with("IS", 1e-14)
+                .with("RS", 1.0),
+            DeviceModel::new("QTL431", ModelKind::Npn)
+                .with("IS", 1e-14)
+                .with("BF", 100.0)
+                .with("RC", 0.2),
+        ],
+    };
+    c.r("RREF", "ref", "a", 1.25e6);
+    c.v("VREF", "x", "a", 2.495);
+    c.add(
+        "EERR",
+        ComponentKind::Vcvs { gain: 1000.0 },
+        &["g", "a", "ref", "x"],
+    );
+    // The base takes what the amplifier gives, and goes no lower than a
+    // diode drop below the anode.
+    c.r("RB", "g", "b", 100.0);
+    c.diode("DCLAMP", "a", "b", "DTL431");
+    // The output stage needs about 2 V across it before it takes current.
+    c.v("VSER", "k", "m", 1.3);
+    c.diode("DSER", "m", "c", "DTL431");
+    c.bjt("QOUT", Polarity::N, ["c", "b", "a"], "QTL431");
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

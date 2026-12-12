@@ -171,11 +171,13 @@ const GUIDE: &[Section] = &[
              switch and the 74HC4051 multiplexer. Double-click a switch to change it, even while the circuit is running. A \
              push button stays pressed while you hold the mouse button on it.",
             "• Diodes: General-purpose and zener diodes, specific part numbers such as the \
-             1N4148, 1N4001, 1N4007 and 1N5819, and an SCR (thyristor). An SCR blocks until a \
+             1N4148, 1N4001, 1N4007 and 1N5819, a bridge rectifier and an SCR (thyristor). An \
+             SCR blocks until a \
              pulse of about 1 mA into its gate (G) turns it on, then stays on until the current \
              through it stops. See the Latching SCR alarm example.",
             "• Transistors: General-purpose bipolar transistors and MOSFETs, the 2N3904 and \
-             2N3906, the BC547B and BC557B, the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
+             2N3906, the BC547B and BC557B, the TIP120 power Darlington (no diode across it, so \
+             add one for a coil), the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
              (see below).",
             "• LEDs and displays: Single LEDs, a 10-segment bar, and 7-segment and 4-digit \
              displays. Always put a resistor in series with an LED.",
@@ -189,7 +191,7 @@ const GUIDE: &[Section] = &[
             "• Comparators: The LM393, one of the two in the chip. Its output only pulls \
              down, so it needs a resistor to a positive voltage.",
             "• Voltage regulators: The 7805, 7812 and 7815, the negative 7905, 7912 and 7915, \
-             and the adjustable LM317 and LM337. A positive one needs about 2 V more at IN than \
+             the adjustable LM317 and LM337, and the TL431 shunt regulator. A positive one needs about 2 V more at IN than \
              it gives out; a negative one needs IN that much further below zero. The pins of the \
              negative ones are not in the order of the positive ones.",
             "• Timers and clocks: The NE555 timer, its CMOS version the TLC555, and a clock \

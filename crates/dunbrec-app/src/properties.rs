@@ -296,6 +296,8 @@ impl Properties {
             }
             ComponentKind::Uln2003 => description(ui, ABOUT_ULN2003),
             ComponentKind::Scr => description(ui, ABOUT_SCR),
+            ComponentKind::BridgeRectifier => description(ui, ABOUT_BRIDGE),
+            ComponentKind::Tl431 => description(ui, ABOUT_TL431),
             ComponentKind::Max7219 { segment_current } => {
                 let changed = self.value(ui, id, "Segment current", "A", segment_current);
                 help_row(ui, ABOUT_MAX7219);
@@ -1319,6 +1321,16 @@ const ABOUT_ULN2003: &str = "Seven switches to ground. 5 V on IN1 lets OUT1 pull
     lamp or a display digit down, up to 500 mA, leaving about 1 V across the switch. Join \
     COM to the supply of a relay or motor, for the diodes that take what a coil gives back.";
 
+const ABOUT_BRIDGE: &str = "Four diodes that turn alternating current into one-way current: \
+    + is the highest of the two AC pins' voltages less two diode drops, and - the lowest. It \
+    is made of 1 A rectifier diodes, with about 1 V across each at 1 A, so about 2 V is lost \
+    in all. Put a smoothing capacitor across + and -, and a ground on one of them.";
+
+const ABOUT_TL431: &str = "Draws as much current from K to A as it takes to hold REF at \
+    2.495 V. With REF joined to K it holds K at 2.5 V; with a divider from K to REF to A it \
+    holds K at 2.495 V times (1 + R1 / R2). It needs about 2 V across it and at least 1 mA \
+    through it, and takes up to 100 mA. Feed K through a resistor from a higher supply.";
+
 const ABOUT_SCR: &str = "Blocks current from A to K until a pulse of about 1 mA into G turns \
     it on. It then stays on, with about 1 V across it, however the gate changes, until the \
     current through it falls below about 1 mA. Blocks current the other way. Use it with a \
@@ -1585,6 +1597,8 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::CurrentSource { .. } => "Current source",
         ComponentKind::Diode { .. } => "Diode",
         ComponentKind::Scr => "SCR (thyristor)",
+        ComponentKind::BridgeRectifier => "Bridge rectifier",
+        ComponentKind::Tl431 => "Adjustable shunt regulator",
         ComponentKind::Bjt {
             polarity: Polarity::N,
             ..

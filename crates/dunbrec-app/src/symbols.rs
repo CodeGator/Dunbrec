@@ -422,6 +422,8 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::CurrentSource { .. } => current_source(&mut p),
         ComponentKind::Diode { .. } => diode(&mut p, zener),
         ComponentKind::Scr => scr(&mut p),
+        ComponentKind::BridgeRectifier => bridge(&mut p),
+        ComponentKind::Tl431 => tl431(&mut p),
         ComponentKind::Led { .. } => led(&mut p),
         ComponentKind::LedBar { .. } => led_bar(&mut p),
         // The digit itself is drawn from `segment_area`.
@@ -704,6 +706,54 @@ fn scr(p: &mut Vec<Prim>) -> Pos2 {
     p.push(line(&[(0.6, -0.6), (0.6, 0.6)]));
     p.push(line(&[(0.6, 0.6), (1.0, 1.0), (1.0, 2.0)]));
     pos2(0.0, -1.1)
+}
+
+/// A bridge rectifier: four diodes round a diamond, each pointing the way
+/// current goes, from the AC pins to + and from - to the AC pins.
+fn bridge(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-3.0, 0.0), (-2.0, 0.0)]));
+    p.push(line(&[(2.0, 0.0), (3.0, 0.0)]));
+    p.push(line(&[(0.0, -3.0), (0.0, -2.0)]));
+    p.push(line(&[(0.0, 2.0), (0.0, 3.0)]));
+    let diode = |p: &mut Vec<Prim>, from: (f32, f32), to: (f32, f32)| {
+        p.push(line(&[from, to]));
+        let (mx, my) = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let len = dx.hypot(dy);
+        let (dx, dy) = (dx / len, dy / len);
+        // Along the edge, and across it.
+        let (nx, ny) = (-dy, dx);
+        let (tip, back) = (
+            (mx + dx * 0.4, my + dy * 0.4),
+            (mx - dx * 0.4, my - dy * 0.4),
+        );
+        p.push(filled(&[
+            tip,
+            (back.0 + nx * 0.45, back.1 + ny * 0.45),
+            (back.0 - nx * 0.45, back.1 - ny * 0.45),
+        ]));
+        p.push(line(&[
+            (tip.0 + nx * 0.45, tip.1 + ny * 0.45),
+            (tip.0 - nx * 0.45, tip.1 - ny * 0.45),
+        ]));
+    };
+    diode(p, (-2.0, 0.0), (0.0, -2.0));
+    diode(p, (2.0, 0.0), (0.0, -2.0));
+    diode(p, (0.0, 2.0), (-2.0, 0.0));
+    diode(p, (0.0, 2.0), (2.0, 0.0));
+    p.push(text(0.8, -2.6, "+", 0.6));
+    p.push(text(0.8, 2.6, "−", 0.6));
+    pos2(0.0, -3.8)
+}
+
+/// A TL431: a zener-like diode with its reference taken off the cathode.
+fn tl431(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(0.0, -2.0), (0.0, -0.7)]));
+    p.push(line(&[(0.0, 0.7), (0.0, 2.0)]));
+    p.push(filled(&[(-0.8, 0.7), (0.8, 0.7), (0.0, -0.7)]));
+    p.push(line(&[(-0.8, -0.7), (0.8, -0.7)]));
+    p.push(line(&[(-2.0, 0.0), (-1.2, 0.0), (-0.8, -0.7)]));
+    pos2(1.6, 0.0)
 }
 
 /// An LED.

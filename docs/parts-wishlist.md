@@ -21,10 +21,13 @@ figures, both from memory of the data sheets, so worth checking. Each has an exa
 or Timers and switches for the 74HC14); the 74HC165 and 74HC138 ones run their data lines along a bus.
 The CD4511 example puts one resistor on the digit's common pin, not one for each segment.
 
+Also built since (12 December 2026): the TIP120 power Darlington (a transistor model with no diode across it,
+as the real one has, and a Vce(sat) and base voltage fitted to typical figures), the bridge rectifier (four
+1 A rectifier diodes) and the TL431 shunt regulator (about 2 V needed across it, up to 100 mA, no
+temperature drift). None has an example yet.
+
 | Group | Parts | Notes |
 |---|---|---|
-| Switching loads | TIP120 | Relays, digits, motors |
-| Semiconductors | Bridge rectifier, TL431 | Mostly new model figures |
 | Sensors | Light-dependent resistor, thermistor | A slider for light or temperature |
 | Outputs | DC motor, buzzer, lamp, RGB LED, servo | |
 | Inputs | Keypad, rotary encoder, DIP switch | |

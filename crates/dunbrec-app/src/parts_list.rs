@@ -125,6 +125,8 @@ fn item(kind: &K) -> Option<Item> {
         | K::Inverter { .. }
         | K::LogicLed
         | K::Scr
+        | K::BridgeRectifier
+        | K::Tl431
         | K::LogicSwitch { .. } => (kind_name(kind), String::new()),
         K::Mcu { chip, .. } => ("Microcontroller", chip.name().to_string()),
         K::Cd4066 { .. } => ("Quad analog switch", value_text(kind)),
