@@ -377,43 +377,103 @@ impl DunbrecApp {
         }
     }
 
-    /// The temperature box of the Simulate menu. What is chosen is a change
-    /// to the circuit, saved with it; diodes, LEDs and transistors behave as
-    /// they do at that temperature.
-    pub(super) fn temperature_choice(&mut self, ui: &mut egui::Ui) {
+    /// The window for the temperature of the circuit in front. What is chosen
+    /// is a change to the circuit, saved with it; diodes, LEDs, transistors
+    /// and MOSFETs behave as they do at that temperature. Changes apply at
+    /// once.
+    pub(super) fn temperature_window(&mut self, ctx: &egui::Context) {
         const NOMINAL: f64 = 27.0;
+        const PRESETS: [(f64, &str); 5] = [
+            (-40.0, "-40 °C  cold"),
+            (0.0, "0 °C  freezing"),
+            (NOMINAL, "27 °C  models"),
+            (85.0, "85 °C  warm case"),
+            (125.0, "125 °C  hot"),
+        ];
+        if !self.temperature_open {
+            return;
+        }
+        if !self.circuit_in_front() {
+            self.temperature_open = false;
+            return;
+        }
         let saved = self.active().doc.schematic().temperature;
         let mut celsius = saved.unwrap_or(NOMINAL);
-        let response = ui
-            .horizontal(|ui| {
-                ui.label("Temperature");
-                ui.add(
-                    egui::DragValue::new(&mut celsius)
-                        .range(dunbrec_core::MIN_CELSIUS..=dunbrec_core::MAX_CELSIUS)
-                        .speed(0.5)
-                        .suffix(" °C"),
-                )
-            })
-            .inner
-            .on_hover_text(
-                "The temperature diodes, LEDs and transistors are simulated at. Models                  are given for 27 °C; resistors and capacitors do not change with it.",
-            );
-        if response.changed() {
-            let chosen = ((celsius - NOMINAL).abs() > f64::EPSILON).then_some(celsius);
-            let set = move |s: &mut dunbrec_core::Schematic| s.temperature = chosen;
+        let (mut dragging, mut changed) = (false, false);
+        let mut chosen = None;
+        let mut open = true;
+        egui::Window::new("Circuit temperature")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .show(ctx, |ui| {
+                ui.set_width(340.0);
+                ui.label(
+                    "Diodes, LEDs, transistors and MOSFETs are simulated at this                      temperature. Their models are given for 27 °C; resistors and                      capacitors do not change with it.",
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label("Temperature");
+                    let drag = ui.add(
+                        egui::DragValue::new(&mut celsius)
+                            .range(dunbrec_core::MIN_CELSIUS..=dunbrec_core::MAX_CELSIUS)
+                            .speed(0.5)
+                            .suffix(" °C"),
+                    );
+                    changed |= drag.changed();
+                    dragging |= drag.dragged();
+                });
+                let slide = ui.add(
+                    egui::Slider::new(
+                        &mut celsius,
+                        dunbrec_core::MIN_CELSIUS..=dunbrec_core::MAX_CELSIUS,
+                    )
+                    .show_value(false),
+                );
+                changed |= slide.changed();
+                dragging |= slide.dragged();
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (value, label) in PRESETS {
+                        if ui.selectable_label(celsius == value, label).clicked() {
+                            chosen = Some(value);
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if saved.is_some() {
+                        ui.label(RichText::new("Changed from the 27 °C of the models").weak());
+                    } else {
+                        ui.label(RichText::new("At the 27 °C of the models").weak());
+                    }
+                });
+                ui.label(
+                    RichText::new("A running simulation needs to be started again.")
+                        .weak()
+                        .small(),
+                );
+            });
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        self.temperature_open = open && !escape;
+        let target = if let Some(value) = chosen {
+            Some(value)
+        } else if changed {
+            Some(celsius)
+        } else {
+            None
+        };
+        if let Some(value) = target {
+            let value = ((value - NOMINAL).abs() > f64::EPSILON).then_some(value);
+            let set = move |s: &mut dunbrec_core::Schematic| s.temperature = value;
             // One undo step per drag, not one per frame.
-            if response.dragged() {
+            if dragging && chosen.is_none() {
                 set(self.active_mut().doc.continue_edit());
             } else {
                 self.active_mut().doc.edit(set);
             }
-        }
-        if ui
-            .add_enabled(saved.is_some(), egui::Button::new("Back to 27 °C"))
-            .clicked()
-        {
-            self.active_mut().doc.edit(|s| s.temperature = None);
-            ui.close();
         }
     }
 

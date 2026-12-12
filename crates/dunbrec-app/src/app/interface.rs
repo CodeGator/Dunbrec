@@ -278,7 +278,19 @@ impl DunbrecApp {
                                 ui.close();
                             }
                             ui.separator();
-                            self.temperature_choice(ui);
+                            let temperature = self.active().doc.schematic().temperature;
+                            let label = match temperature {
+                                Some(t) => format!("Temperature…   {t} °C"),
+                                None => "Temperature…".to_string(),
+                            };
+                            if ui
+                                .button(label)
+                                .on_hover_text("Set the temperature the circuit is simulated at")
+                                .clicked()
+                            {
+                                self.temperature_open = true;
+                                ui.close();
+                            }
                         });
                         ui.menu_button("Instruments", |ui| {
                             if !self.circuit_in_front() {

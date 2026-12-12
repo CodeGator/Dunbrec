@@ -3426,3 +3426,14 @@ fn probes_follow_their_nets_when_a_circuit_is_tidied() {
     let moved = f.rig.app.bench.scope_probes[0].expect("kept");
     assert_eq!(net(&now, moved), Some(before));
 }
+
+#[test]
+fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself() {
+    let mut f = fixture("temperature-window");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    f.rig.app.temperature_open = true;
+    f.rig.settle();
+    assert!(f.rig.app.temperature_open);
+    assert_eq!(f.rig.app.active().doc.schematic().temperature, None);
+}

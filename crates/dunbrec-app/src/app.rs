@@ -234,6 +234,8 @@ pub(crate) struct DunbrecApp {
     show_shortcuts: bool,
     settings: Settings,
     settings_dialog: crate::settings_ui::SettingsDialog,
+    /// The window for the temperature of the circuit in front is up.
+    temperature_open: bool,
     /// The welcome tour, while it is under way.
     tour: Option<crate::tour::Tour>,
     /// A project file or folder waiting for the user to confirm deleting it.
@@ -533,6 +535,7 @@ impl DunbrecApp {
             show_shortcuts: false,
             settings,
             settings_dialog: Default::default(),
+            temperature_open: false,
             tour: None,
             confirm_delete: None,
             name_prompt: None,
@@ -1194,6 +1197,7 @@ impl eframe::App for DunbrecApp {
 
         self.dialogs(ctx);
         self.settings_dialog.show(ctx, &mut self.settings);
+        self.temperature_window(ctx);
         self.show_tour(ctx);
         self.follow_model();
         self.keep_copies(ctx);
