@@ -26,7 +26,7 @@ quotes; git has those.
   use them (29 to 34; two use a bus). Their layouts have not been looked at in the app.
 - Also in 0.17.0 (12 December, not yet tried by the user): the TIP120 (a library transistor), the bridge
   rectifier (`BridgeRectifier`) and the TL431 (`Tl431`), the last two made from a chip circuit as the SCR
-  is. Their figures are fits to typical data sheet values. Examples 35 to 37 use them. Not looked at
+  is. Their figures are fits to typical data sheet values. Examples 35 to 37 use them; example 38 is a TIP120 motor driver with a flyback diode (the motor is the held-still `DcMotor`). Not looked at
   in the app.
 - Also (12 December, not tried in the app, no examples yet): `Ldr`, `Thermistor`, `Lamp`, `Buzzer` and
   `DcMotor`. The LDR and thermistor are resistors set at build time (lux slider; the circuit temperature).
@@ -84,13 +84,13 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 1020 tests pass (4 ignored); clippy and fmt clean.
+- 1027 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–37; shown once a project is open
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–38; shown once a project is open
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all

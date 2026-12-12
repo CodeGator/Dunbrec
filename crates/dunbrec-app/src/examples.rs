@@ -288,6 +288,12 @@ pub(crate) fn examples() -> &'static [Example] {
                     double-click the switch",
             build: tip120_switch,
         },
+        Example {
+            name: "TIP120 motor driver",
+            category: Category::Power,
+            about: "A 100 Hz logic clock at 30% duty drives a DC motor through a TIP120, with                     a flyback diode: scope MOTOR, then take the diode away",
+            build: tip120_motor_driver,
+        },
     ]
 }
 
@@ -1633,6 +1639,58 @@ fn tip120_switch_with(on: bool) -> Schematic {
     s
 }
 
+/// A 100 Hz logic clock at 30% duty switches a 12 V DC motor (12 Ω, 5 mH, held
+/// still) through a TIP120, so it gets about a third of the supply. When the
+/// transistor turns off the winding keeps its current going through the
+/// flyback diode, so MOTOR stays within a diode drop of 12 V; without it the
+/// collector would be driven far above the supply. Scope MOTOR.
+pub(crate) fn tip120_motor_driver() -> Schematic {
+    tip120_motor_driver_with(true)
+}
+
+fn tip120_motor_driver_with(flyback: bool) -> Schematic {
+    let mut s = Schematic::new();
+    let supply = K::VoltageSource {
+        waveform: Waveform::Dc(12.0),
+    };
+    place(&mut s, supply, 18, 0, Rotation::R0); // + (18,-2) - (18,2)
+    wire(&mut s, &[(18, -2), (18, -8), (10, -8)]);
+    wire(&mut s, &[(18, 2), (18, 8), (10, 8)]);
+    place(&mut s, K::Ground, 14, 8, Rotation::R0);
+    // The motor, and the transistor under it: C (10,0), B (6,2), E (10,4).
+    let motor = K::DcMotor {
+        resistance: 12.0,
+        inductance: 5e-3,
+    };
+    place(&mut s, motor, 10, -4, Rotation::R90); // (10,-6) (10,-2)
+    wire(&mut s, &[(10, -8), (10, -6)]);
+    wire(&mut s, &[(10, -2), (10, 0)]);
+    let tip120 = K::Bjt {
+        polarity: Polarity::N,
+        model: "TIP120".into(),
+    };
+    place(&mut s, tip120, 8, 2, Rotation::R0);
+    wire(&mut s, &[(10, 4), (10, 8)]);
+    if flyback {
+        let diode = K::Diode {
+            model: "1N4007".into(),
+        };
+        place(&mut s, diode, 14, -4, Rotation::R270); // K (14,-6) A (14,-2)
+        wire(&mut s, &[(14, -6), (14, -8)]);
+        wire(&mut s, &[(14, -2), (14, 0), (10, 0)]);
+    }
+    let clock = K::Clock {
+        frequency: 100.0,
+        duty: 0.3,
+    };
+    place(&mut s, clock, -4, 2, Rotation::R0); // Y (-1,2)
+    wire(&mut s, &[(-1, 2), (0, 2)]);
+    place(&mut s, r(1e3), 2, 2, Rotation::R0); // (0,2) (4,2)
+    wire(&mut s, &[(4, 2), (6, 2)]);
+    s.add_label("MOTOR", Point::new(10, -1));
+    s
+}
+
 /// The rectifier of [`transformer_supply`] feeding a 7805, with the
 /// capacitors its data sheet asks for, and 50 Ω drawing 100 mA from it: a
 /// steady 5 V from about 14 V with 2 V of ripple. Scope VDC and VOUT.
@@ -2108,6 +2166,12 @@ mod tests {
                     assert!((0.4..1.2).contains(&load), "{load}");
                     continue;
                 }
+                // The clock starts low: the transistor is off.
+                "TIP120 motor driver" => {
+                    let motor = op.voltage_by_name("MOTOR").unwrap();
+                    assert!(motor > 11.9, "{motor}");
+                    continue;
+                }
                 "Binary counter" => {
                     assert!(
                         ["Q0", "Q1", "Q2", "Q3"].iter().all(|q| !high(q)),
@@ -2463,6 +2527,37 @@ mod tests {
         assert!((1.5..3.0).contains(&base), "{base}");
         let (off, _) = load(false);
         assert!(off > 11.9, "{off}");
+    }
+
+    #[test]
+    fn the_tip120_motor_driver_is_protected_by_its_diode() {
+        use dunbrec_sim::{TransientOptions, transient};
+        let peak = |flyback| {
+            let s = tip120_motor_driver_with(flyback);
+            let netlist = build_netlist(&s);
+            assert!(netlist.diagnostics.is_empty(), "{:?}", netlist.diagnostics);
+            let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+            let res = transient(circuit, TransientOptions::new(0.1).with_max_step(2e-5)).unwrap();
+            let v = res.voltage("MOTOR").unwrap();
+            // After the first few cycles: highest, and lowest while on.
+            let late: Vec<f64> = res
+                .times
+                .iter()
+                .zip(v)
+                .filter(|&(&t, _)| t > 0.05)
+                .map(|(_, &v)| v)
+                .collect();
+            (
+                late.iter().copied().fold(f64::MIN, f64::max),
+                late.iter().copied().fold(f64::MAX, f64::min),
+            )
+        };
+        let (high, low) = peak(true);
+        assert!((12.0..13.5).contains(&high), "{high}");
+        assert!(low < 3.0, "{low}");
+        // Without the diode the collector flies far above the supply.
+        let (bare, _) = peak(false);
+        assert!(bare > 20.0, "{bare}");
     }
 
     /// Times at which `v` crosses `level` upwards.
