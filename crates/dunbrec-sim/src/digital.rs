@@ -24,7 +24,7 @@ use std::cell::Cell;
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
-use dunbrec_core::{ComponentKind, GateOp, NodeId};
+use dunbrec_core::{ComponentKind, GateOp, LogicIc, NodeId};
 
 use crate::ac::{AcContext, AcStamper};
 use crate::circuit::Circuit;
@@ -613,6 +613,7 @@ impl Part {
             ComponentKind::Cd4066 { .. } => CD4066_DELAY,
             ComponentKind::Hc4051 { .. } => CD4066_DELAY,
             ComponentKind::Hc595 | ComponentKind::Max7219 { .. } => HC595_DELAY,
+            ComponentKind::LogicIc { .. } => LOGIC_IC_DELAY,
             _ => 0.0,
         }
     }
@@ -648,6 +649,7 @@ impl Part {
             ComponentKind::Max7219 { .. } => {
                 self.display.as_ref().map_or_else(Vec::new, |d| d.outputs())
             }
+            ComponentKind::LogicIc { part } => self.evaluate_ic(part),
             // Channel S2 S1 S0 is closed while /E is low.
             ComponentKind::Hc4051 { .. } => {
                 let bit = |k: usize| usize::from(self.inputs[k] == Logic::High);
@@ -684,6 +686,17 @@ impl Part {
             }
             // [SER, RCLK, SRCLK, /SRCLR, /OE]
             ComponentKind::Hc595 if k == 1 && rising => self.latch = self.state,
+            // [/PL, CP, /CE, DS, D0 to D7]: it shifts only when not loading.
+            ComponentKind::LogicIc {
+                part: LogicIc::Hc165,
+            } if k == 1
+                && rising
+                && self.inputs[0] == Logic::High
+                && self.inputs[2] != Logic::High =>
+            {
+                let bit = u32::from(self.inputs[3] == Logic::High);
+                self.state = (self.state << 1 | bit) & 0xff;
+            }
             ComponentKind::Hc595 if k == 2 && rising => {
                 let bit = u32::from(self.inputs[0] == Logic::High);
                 self.state = (self.state << 1 | bit) & 0xff;
@@ -707,6 +720,53 @@ impl Part {
         true
     }
 
+    /// The outputs of a [`LogicIc`] from its inputs and what it holds.
+    fn evaluate_ic(&self, part: LogicIc) -> Vec<Logic> {
+        let high = |k: usize| self.inputs[k] == Logic::High;
+        let word = |from: usize, bits: usize| {
+            (0..bits).fold(0, |w, i| w | usize::from(high(from + i)) << i)
+        };
+        let level = Logic::from_bool;
+        match part {
+            // Q7 and its complement.
+            LogicIc::Hc165 => {
+                let q7 = self.state >> 7 & 1 == 1;
+                vec![level(q7), level(!q7)]
+            }
+            // [A0, A1, A2, /E1, /E2, E3]: the chosen output goes low.
+            LogicIc::Hc138 => {
+                let enabled = !high(3) && !high(4) && high(5);
+                let chosen = word(0, 3);
+                (0..8).map(|k| level(!(enabled && k == chosen))).collect()
+            }
+            // [A, B, C, D, /LT, /BI, LE]: segments a to g of what it holds.
+            LogicIc::Cd4511 => {
+                let lit = if !high(4) {
+                    0x7f
+                } else if !high(5) {
+                    0
+                } else {
+                    CD4511_SEGMENTS
+                        .get(self.state as usize)
+                        .copied()
+                        .unwrap_or(0)
+                };
+                (0..7).map(|k| level(lit >> (6 - k) & 1 == 1)).collect()
+            }
+            // [S0, S1, S2, /E, D0 to D7]: Y and its complement.
+            LogicIc::Hc151 => {
+                let y = !high(3) && high(4 + word(0, 3));
+                vec![level(y), level(!y)]
+            }
+            // [S, /E, 1A, 1B, 2A, 2B, ...]: each output follows A or B.
+            LogicIc::Hc157 => (0..4)
+                .map(|k| level(!high(1) && high(2 + 2 * k + usize::from(high(0)))))
+                .collect(),
+            // Six inverters.
+            LogicIc::Hc14 => (0..6).map(|k| level(!high(k))).collect(),
+        }
+    }
+
     /// A MAX7219 that is lighting its digits.
     fn scanning(&self) -> bool {
         self.display.as_ref().is_some_and(|d| d.active())
@@ -719,6 +779,24 @@ impl Part {
     fn update_latch(&mut self) {
         if matches!(self.spec.kind, ComponentKind::Hc595) && self.inputs[3] == Logic::Low {
             self.state = 0;
+        }
+        match self.spec.kind {
+            // /PL low takes the parallel inputs in, however the clock is.
+            ComponentKind::LogicIc {
+                part: LogicIc::Hc165,
+            } if self.inputs[0] == Logic::Low => {
+                self.state = (0..8).fold(0, |w, i| {
+                    w | u32::from(self.inputs[4 + i] == Logic::High) << i
+                });
+            }
+            // The CD4511 follows its code until LE goes high.
+            ComponentKind::LogicIc {
+                part: LogicIc::Cd4511,
+            } if self.inputs[6] != Logic::High => {
+                self.state =
+                    (0..4).fold(0, |w, i| w | u32::from(self.inputs[i] == Logic::High) << i);
+            }
+            _ => {}
         }
         if matches!(
             self.spec.kind,
@@ -735,6 +813,19 @@ impl Part {
         }
     }
 }
+
+/// Delay from an input to the outputs of the 74HC decoders and multiplexers
+/// (s).
+pub const LOGIC_IC_DELAY: f64 = 20e-9;
+
+/// Where a 74HC14's inputs turn over on a 5 V supply: typical figures, which
+/// give it less hysteresis than the family's 1.5 V and 3.5 V (V).
+pub const HC14_RISE: f64 = 2.2;
+pub const HC14_FALL: f64 = 1.4;
+
+/// What a CD4511 lights for 0 to 9: bit 6 is segment a, bit 0 segment g. Its
+/// 6 and 9 have no tail, and a code above 9 blanks it.
+const CD4511_SEGMENTS: [u8; 10] = [0x7e, 0x30, 0x6d, 0x79, 0x33, 0x5b, 0x1f, 0x70, 0x7f, 0x73];
 
 /// Delay from a clock edge to the outputs of a 74HC595 or MAX7219 (s).
 pub const HC595_DELAY: f64 = 20e-9;

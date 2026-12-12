@@ -230,6 +230,118 @@ const COUNTER4: &[PinDef] = &[
 ];
 const LOGIC_SOURCE: &[PinDef] = &[dout("Y", 3, 0)];
 
+/// 74HC165 pins: the controls, serial input and eight parallel inputs on the
+/// left, the last stage and its complement on the right.
+const HC165: &[PinDef] = &[
+    din("/PL", -5, -11),
+    din("CP", -5, -9),
+    din("/CE", -5, -7),
+    din("DS", -5, -5),
+    din("D0", -5, -3),
+    din("D1", -5, -1),
+    din("D2", -5, 1),
+    din("D3", -5, 3),
+    din("D4", -5, 5),
+    din("D5", -5, 7),
+    din("D6", -5, 9),
+    din("D7", -5, 11),
+    dout("Q7", 5, -1),
+    dout("/Q7", 5, 1),
+];
+
+/// 74HC138 pins: the address and three enables on the left, the eight active-low
+/// outputs on the right.
+const HC138: &[PinDef] = &[
+    din("A0", -5, -5),
+    din("A1", -5, -3),
+    din("A2", -5, -1),
+    din("/E1", -5, 1),
+    din("/E2", -5, 3),
+    din("E3", -5, 5),
+    dout("/Y0", 5, -7),
+    dout("/Y1", 5, -5),
+    dout("/Y2", 5, -3),
+    dout("/Y3", 5, -1),
+    dout("/Y4", 5, 1),
+    dout("/Y5", 5, 3),
+    dout("/Y6", 5, 5),
+    dout("/Y7", 5, 7),
+];
+
+/// CD4511 pins: the BCD code (A the lowest bit) and the three controls on the
+/// left, the seven segments on the right.
+const CD4511: &[PinDef] = &[
+    din("A", -5, -7),
+    din("B", -5, -5),
+    din("C", -5, -3),
+    din("D", -5, -1),
+    din("/LT", -5, 1),
+    din("/BI", -5, 3),
+    din("LE", -5, 5),
+    dout("a", 5, -7),
+    dout("b", 5, -5),
+    dout("c", 5, -3),
+    dout("d", 5, -1),
+    dout("e", 5, 1),
+    dout("f", 5, 3),
+    dout("g", 5, 5),
+];
+
+/// 74HC151 pins: select, enable and eight data inputs on the left, the output
+/// and its complement on the right.
+const HC151: &[PinDef] = &[
+    din("S0", -5, -11),
+    din("S1", -5, -9),
+    din("S2", -5, -7),
+    din("/E", -5, -5),
+    din("D0", -5, -3),
+    din("D1", -5, -1),
+    din("D2", -5, 1),
+    din("D3", -5, 3),
+    din("D4", -5, 5),
+    din("D5", -5, 7),
+    din("D6", -5, 9),
+    din("D7", -5, 11),
+    dout("Y", 5, -1),
+    dout("/Y", 5, 1),
+];
+
+/// 74HC157 pins: select, enable and the two inputs of each of four switches on
+/// the left, the four outputs on the right.
+const HC157: &[PinDef] = &[
+    din("S", -5, -9),
+    din("/E", -5, -7),
+    din("1A", -5, -5),
+    din("1B", -5, -3),
+    din("2A", -5, -1),
+    din("2B", -5, 1),
+    din("3A", -5, 3),
+    din("3B", -5, 5),
+    din("4A", -5, 7),
+    din("4B", -5, 9),
+    dout("1Y", 5, -3),
+    dout("2Y", 5, -1),
+    dout("3Y", 5, 1),
+    dout("4Y", 5, 3),
+];
+
+/// 74HC14 pins: six Schmitt-trigger inverters, input on the left and output
+/// on the right, side by side.
+const HC14: &[PinDef] = &[
+    din("1A", -5, -5),
+    din("2A", -5, -3),
+    din("3A", -5, -1),
+    din("4A", -5, 1),
+    din("5A", -5, 3),
+    din("6A", -5, 5),
+    dout("1Y", 5, -5),
+    dout("2Y", 5, -3),
+    dout("3Y", 5, -1),
+    dout("4Y", 5, 1),
+    dout("5Y", 5, 3),
+    dout("6Y", 5, 5),
+];
+
 /// 74HC595 pins by what they do. The latch clock comes before the shift
 /// clock, so that when one wire drives both, the latch takes what was there
 /// before the shift, as in the real chip.
@@ -546,6 +658,74 @@ static HEADERS: LazyLock<Vec<Vec<PinDef>>> = LazyLock::new(|| {
         })
         .collect()
 });
+
+/// A logic chip of the kind that comes six or eight to a family, as opposed to
+/// a gate: decoders, multiplexers and a parallel-in shift register.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LogicIc {
+    /// 74HC165 8-bit parallel-load shift register.
+    Hc165,
+    /// 74HC138 3-to-8 line decoder.
+    Hc138,
+    /// CD4511 BCD to seven-segment latch and decoder.
+    Cd4511,
+    /// 74HC151 8-to-1 multiplexer.
+    Hc151,
+    /// 74HC157 quad 2-to-1 multiplexer.
+    Hc157,
+    /// 74HC14 hex Schmitt-trigger inverter.
+    Hc14,
+}
+
+impl LogicIc {
+    pub const ALL: [LogicIc; 6] = [
+        Self::Hc165,
+        Self::Hc138,
+        Self::Cd4511,
+        Self::Hc151,
+        Self::Hc157,
+        Self::Hc14,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Hc165 => "74HC165",
+            Self::Hc138 => "74HC138",
+            Self::Cd4511 => "CD4511",
+            Self::Hc151 => "74HC151",
+            Self::Hc157 => "74HC157",
+            Self::Hc14 => "74HC14",
+        }
+    }
+
+    /// What is printed on the symbol.
+    pub fn marking(self) -> &'static str {
+        match self {
+            Self::Cd4511 => "4511",
+            other => &other.name()[4..],
+        }
+    }
+
+    pub fn pins(self) -> &'static [PinDef] {
+        match self {
+            Self::Hc165 => HC165,
+            Self::Hc138 => HC138,
+            Self::Cd4511 => CD4511,
+            Self::Hc151 => HC151,
+            Self::Hc157 => HC157,
+            Self::Hc14 => HC14,
+        }
+    }
+
+    /// Pins that are often left alone.
+    pub fn optional_pins(self) -> &'static [usize] {
+        match self {
+            Self::Hc165 | Self::Hc151 => &[13],
+            Self::Hc14 => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+            _ => &[],
+        }
+    }
+}
 
 /// A regulator other than the 7805 and the LM317, which have kinds of their
 /// own.
@@ -1144,6 +1324,10 @@ pub enum ComponentKind {
     // ---- Digital parts (5 V CMOS-style logic) ----
     /// 74HC595 8-bit shift register with an output latch.
     Hc595,
+    /// A decoder, multiplexer or shift register of the 74HC family.
+    LogicIc {
+        part: LogicIc,
+    },
     /// Two-input gate; output Y changes `delay` seconds after an input.
     Gate {
         op: GateOp,
@@ -1708,6 +1892,7 @@ impl ComponentKind {
             ComponentKind::DFlipFlop { .. } => DFF,
             ComponentKind::Counter4 { .. } => COUNTER4,
             ComponentKind::Hc595 => HC595,
+            ComponentKind::LogicIc { part } => part.pins(),
             ComponentKind::Max7219 { .. } => MAX7219,
             ComponentKind::Uln2003 => ULN2003,
             ComponentKind::Hc4051 { .. } => HC4051_PINS,
@@ -1788,6 +1973,7 @@ impl ComponentKind {
             | ComponentKind::Regulator { .. }
             | ComponentKind::Cd4066 { .. }
             | ComponentKind::Hc595
+            | ComponentKind::LogicIc { .. }
             | ComponentKind::Max7219 { .. }
             | ComponentKind::Uln2003
             | ComponentKind::Hc4051 { .. } => "U",
@@ -1860,6 +2046,7 @@ impl ComponentKind {
             // The feed to a next chip, a diodes' common that only coils
             // need, and the digits a 4-digit display leaves over.
             ComponentKind::Hc595 => &[13],
+            ComponentKind::LogicIc { part } => part.optional_pins(),
             ComponentKind::Max7219 { .. } => &[3, 8, 9, 10, 11],
             ComponentKind::Uln2003 => &[8],
             ComponentKind::Transformer {
@@ -1937,6 +2124,7 @@ impl ComponentKind {
                 | ComponentKind::LogicLed
                 | ComponentKind::Mcu { .. }
                 | ComponentKind::Hc595
+                | ComponentKind::LogicIc { .. }
                 | ComponentKind::Max7219 { .. }
         )
     }

@@ -44,7 +44,7 @@ use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
     CD4066_DEFAULT_R_ON, Chip, CommonPin, ComponentId, ComponentKind as K, ConnectorForm,
     DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, HC4051_DEFAULT_R_ON,
-    LedColour, MAX7219_DEFAULT_CURRENT, MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind,
+    LedColour, LogicIc, MAX7219_DEFAULT_CURRENT, MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind,
     ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Plug, Point, Polarity, RegulatorPart, RelayForm,
     Rotation, Schematic, SwitchForm, Waveform, build_netlist,
 };
@@ -311,6 +311,12 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("logicled", "default", "the word default"),
     ("cd4066", "default", "the word default"),
     ("74hc595", "default", "the word default"),
+    ("74hc165", "default", "the word default"),
+    ("74hc138", "default", "the word default"),
+    ("cd4511", "default", "the word default"),
+    ("74hc151", "default", "the word default"),
+    ("74hc157", "default", "the word default"),
+    ("74hc14", "default", "the word default"),
     (
         "max7219",
         "default",
@@ -480,6 +486,12 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "spdt" | "dpst" | "dpdt" => multi_switch(word, value)?,
         "button" => push_button(value)?,
         "74hc595" => (K::Hc595, "74HC595 shift register".to_string()),
+        "74hc165" => logic_ic(LogicIc::Hc165),
+        "74hc138" => logic_ic(LogicIc::Hc138),
+        "cd4511" => logic_ic(LogicIc::Cd4511),
+        "74hc151" => logic_ic(LogicIc::Hc151),
+        "74hc157" => logic_ic(LogicIc::Hc157),
+        "74hc14" => logic_ic(LogicIc::Hc14),
         "max7219" => {
             let segment_current = if value.eq_ignore_ascii_case("default") {
                 MAX7219_DEFAULT_CURRENT
@@ -562,6 +574,12 @@ fn usual_word(word: &str) -> &str {
         "7805" => "lm7805",
         "317" => "lm317",
         "595" | "hc595" => "74hc595",
+        "165" | "hc165" => "74hc165",
+        "138" | "hc138" => "74hc138",
+        "4511" | "cd4511b" | "hc4511" => "cd4511",
+        "151" | "hc151" => "74hc151",
+        "157" | "hc157" => "74hc157",
+        "14" | "hc14" | "7414" | "74hct14" => "74hc14",
         "4051" | "cd4051" | "hc4051" => "74hc4051",
         "7812" => "lm7812",
         "7815" => "lm7815",
@@ -593,6 +611,10 @@ fn usual_word(word: &str) -> &str {
 }
 
 /// A regulator of the later kinds.
+fn logic_ic(part: LogicIc) -> (K, String) {
+    (K::LogicIc { part }, part.name().to_string())
+}
+
 fn regulator(part: RegulatorPart) -> (K, String) {
     (K::Regulator { part }, format!("{} regulator", part.name()))
 }

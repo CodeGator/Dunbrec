@@ -15,7 +15,7 @@
 
 use dunbrec_core::{
     ComponentKind, ConnectorForm, DEFAULT_LOGIC_DELAY, DeviceModel, EARPHONE_CAPACITANCE, GateOp,
-    ModelKind, Plug, Polarity, RegulatorPart, RelayForm, Schematic, SwitchForm, Waveform,
+    LogicIc, ModelKind, Plug, Polarity, RegulatorPart, RelayForm, Schematic, SwitchForm, Waveform,
 };
 
 pub(crate) struct PaletteEntry {
@@ -642,6 +642,48 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Hc595,
         },
         PaletteEntry {
+            name: "74HC165 shift register (parallel in)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc165,
+            },
+        },
+        PaletteEntry {
+            name: "74HC138 decoder (3 to 8)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc138,
+            },
+        },
+        PaletteEntry {
+            name: "CD4511 seven-segment decoder",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Cd4511,
+            },
+        },
+        PaletteEntry {
+            name: "74HC151 multiplexer (8 to 1)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc151,
+            },
+        },
+        PaletteEntry {
+            name: "74HC157 multiplexer (quad 2 to 1)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc157,
+            },
+        },
+        PaletteEntry {
+            name: "74HC14 Schmitt inverters (hex)",
+            group: "Digital",
+            make: || ComponentKind::LogicIc {
+                part: LogicIc::Hc14,
+            },
+        },
+        PaletteEntry {
             name: "Logic switch",
             group: "Digital",
             make: || ComponentKind::LogicSwitch { high: false },
@@ -791,6 +833,14 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Uln2003 => "darlington driver motor stepper coil chip ic",
         K::Max7219 { .. } => "led display driver digit matrix multiplex spi chip ic",
         K::Hc595 => "595 shift register output expander shiftout chip ic",
+        K::LogicIc { part } => match part {
+            LogicIc::Hc165 => "165 shift register input expander shiftin parallel serial chip ic",
+            LogicIc::Hc138 => "138 decoder demultiplexer address select chip ic",
+            LogicIc::Cd4511 => "4511 bcd seven segment display decoder driver latch chip ic",
+            LogicIc::Hc151 => "151 multiplexer mux data selector chip ic",
+            LogicIc::Hc157 => "157 multiplexer mux data selector chip ic",
+            LogicIc::Hc14 => "14 inverter not schmitt trigger hex chip ic",
+        },
         K::Lm7805 | K::Lm317 | K::Regulator { .. } => "power supply chip ic",
         K::Electrolytic { .. } => "polarised polarized",
         K::Connector { form, .. } => crate::connectors::search_words(*form),

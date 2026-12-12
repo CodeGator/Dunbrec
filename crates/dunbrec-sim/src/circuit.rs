@@ -14,8 +14,8 @@ use crate::device::{
     Potentiometer, Resistor, SwitchContacts, Vccs, Vcvs, VoltageSource,
 };
 use crate::digital::{
-    CMOS_5V, DigitalDriver, InputSense, LogicFamily, NullDevice, PartSpec, SegmentDriver,
-    SwitchDriver,
+    CMOS_5V, DigitalDriver, HC14_FALL, HC14_RISE, InputSense, LogicFamily, NullDevice, PartSpec,
+    SegmentDriver, SwitchDriver,
 };
 use crate::error::{SimError, SimWarning};
 use crate::linalg::{DenseMatrix, LinearSolver};
@@ -72,7 +72,11 @@ impl Circuit {
     ///
     /// As above.
     pub fn from_netlist(netlist: &Netlist, models: &ModelLibrary) -> Result<Self, SimError> {
-        Self::from_netlist_at(netlist, models, netlist.temperature.unwrap_or(NOMINAL_CELSIUS))
+        Self::from_netlist_at(
+            netlist,
+            models,
+            netlist.temperature.unwrap_or(NOMINAL_CELSIUS),
+        )
     }
 
     /// As [`Circuit::from_netlist`], with the diodes, transistors and LEDs
@@ -286,9 +290,17 @@ impl Circuit {
             let mut output_nodes = Vec::new();
             for (pin, &node) in element.kind.pins().iter().zip(&element.nodes) {
                 match pin.domain {
-                    dunbrec_core::PinDomain::DigitalIn => {
-                        inputs.push(InputSense::logic(node, &CMOS_5V))
-                    }
+                    dunbrec_core::PinDomain::DigitalIn => inputs.push(match element.kind {
+                        ComponentKind::LogicIc {
+                            part: dunbrec_core::LogicIc::Hc14,
+                        } => InputSense {
+                            p: node,
+                            n: NodeId::GROUND,
+                            rise: HC14_RISE,
+                            fall: HC14_FALL,
+                        },
+                        _ => InputSense::logic(node, &CMOS_5V),
+                    }),
                     dunbrec_core::PinDomain::DigitalOut => {
                         drivers.push(devices.len());
                         output_nodes.push(Some(node));
@@ -862,7 +874,8 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         | ComponentKind::Clock { .. }
         | ComponentKind::LogicSwitch { .. }
         | ComponentKind::LogicLed
-        | ComponentKind::Hc595) => {
+        | ComponentKind::Hc595
+        | ComponentKind::LogicIc { .. }) => {
             if let ComponentKind::Clock { frequency, duty } = kind {
                 check_frequency(e, "frequency", *frequency)?;
                 if !(0.0 < *duty && *duty < 1.0) {

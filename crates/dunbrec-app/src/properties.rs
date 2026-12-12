@@ -4,9 +4,9 @@ use std::collections::HashMap;
 
 use dunbrec_core::Chip;
 use dunbrec_core::{
-    CommonPin, ComponentId, ComponentKind, ConnectorForm, LedColour, MOST_HEADER_PINS, ModelKind,
-    Plug, Polarity, RegulatorPart, STATIONS, Schematic, SourceLanguage, Station, SwitchForm,
-    Waveform,
+    CommonPin, ComponentId, ComponentKind, ConnectorForm, LedColour, LogicIc, MOST_HEADER_PINS,
+    ModelKind, Plug, Polarity, RegulatorPart, STATIONS, Schematic, SourceLanguage, Station,
+    SwitchForm, Waveform,
     units::{format_ratio, format_value, parse_eng, parse_ratio, parse_spice},
 };
 use egui::{Color32, RichText, Ui};
@@ -302,6 +302,7 @@ impl Properties {
                 changed
             }
             ComponentKind::Hc595 => description(ui, ABOUT_HC595),
+            ComponentKind::LogicIc { part } => description(ui, about_logic_ic(*part)),
             ComponentKind::Microphone {
                 amplitude,
                 frequency,
@@ -1270,6 +1271,44 @@ const ABOUT_HC595: &str = "Each rise of SRCLK takes SER in and moves the bits al
     to use it: left unconnected, /SRCLR reads low and keeps it cleared. QH' feeds SER of the \
     next chip in a chain. It is powered already, from 5 V.";
 
+fn about_logic_ic(part: LogicIc) -> &'static str {
+    match part {
+        LogicIc::Hc165 => {
+            "Takes eight inputs at once and sends them out one at a time on Q7. /PL low loads D0 \
+             to D7 at once; with /PL high, each rise of CP moves the bits along towards Q7 and \
+             takes DS in at the far end, unless /CE is high. Tie /PL to 5 V to shift and /CE to \
+             ground: left unconnected, /PL reads low and keeps loading. /Q7 is Q7 inverted; \
+             chain Q7 to the next chip's DS. It is powered already, from 5 V."
+        }
+        LogicIc::Hc138 => {
+            "Takes a 3-bit address on A0 to A2 and pulls the one output it names low, the rest \
+             high. It works only while /E1 and /E2 are low and E3 is high: tie E3 to 5 V and the \
+             other two to ground. It is powered already, from 5 V."
+        }
+        LogicIc::Cd4511 => {
+            "Turns a 4-bit code (A the lowest bit) into the segments a to g of a common-cathode \
+             digit: 0 to 9, and blank above 9. Its outputs give current for a segment with a \
+             resistor. /LT low lights every segment, /BI low blanks them, and LE high holds the \
+             code it had. Tie /LT and /BI to 5 V and LE to ground: left unconnected they read \
+             low. It is powered already, from 5 V."
+        }
+        LogicIc::Hc151 => {
+            "Passes the one of D0 to D7 that S0 to S2 name to Y, and its opposite to /Y. With /E \
+             high, Y is low. Tie /E to ground to use it. It is powered already, from 5 V."
+        }
+        LogicIc::Hc157 => {
+            "Four switches in one chip: with S low each output follows its A input, with S high \
+             its B input. With /E high every output is low. Tie /E to ground to use it. It is \
+             powered already, from 5 V."
+        }
+        LogicIc::Hc14 => {
+            "Six inverters. Each input turns over at about 2.2 V going up and 1.4 V coming down, \
+             so a slow or noisy signal gives a clean edge. Unused inputs can be left alone. It \
+             is powered already, from 5 V."
+        }
+    }
+}
+
 const ABOUT_MAX7219: &str = "Drives up to eight common-cathode digits: A to G and DP to the \
     segments, DIG0 onwards to the digits (DIG0 is usually the rightmost). Send it 16 bits on \
     DIN, each taken on a rise of CLK, then raise LOAD. It starts shut down, so a program has \
@@ -1621,6 +1660,13 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Uln2003 => "Darlington array",
         ComponentKind::Max7219 { .. } => "LED display driver",
         ComponentKind::Hc595 => "Shift register",
+        ComponentKind::LogicIc { part } => match part {
+            LogicIc::Hc165 => "Shift register",
+            LogicIc::Hc138 => "Decoder",
+            LogicIc::Cd4511 => "Seven-segment decoder",
+            LogicIc::Hc151 | LogicIc::Hc157 => "Multiplexer",
+            LogicIc::Hc14 => "Schmitt-trigger inverters",
+        },
     }
 }
 

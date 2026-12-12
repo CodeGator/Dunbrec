@@ -14,11 +14,13 @@ Also built in 0.14.0: the 74HC595, MAX7219 (its segment current is a setting, no
 resistor), ULN2003 and 74HC4051 (the signal range set by VEE is not simulated). The 74HC595 and
 MAX7219 have no supply pins, like the other logic parts.
 
-Built since: the SCR (thyristor), with a latching example (10 December 2026).
+Built since: the SCR (thyristor), with a latching example (10 December 2026); and the 74HC165, 74HC138,
+CD4511, 74HC151, 74HC157 and 74HC14 (12 December 2026). They have no supply pins, like the other logic
+parts. The CD4511's 6 and 9 are drawn without tails, and the 74HC14's switching points are typical
+figures, both from memory of the data sheets, so worth checking.
 
 | Group | Parts | Notes |
 |---|---|---|
-| Logic and multiplexing | 74HC165, 74HC138, CD4511, 74HC151, 74HC157, 74HC14 | A natural use for buses |
 | Switching loads | TIP120 | Relays, digits, motors |
 | Semiconductors | Bridge rectifier, TL431 | Mostly new model figures |
 | Sensors | Light-dependent resistor, thermistor | A slider for light or temperature |

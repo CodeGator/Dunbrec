@@ -237,6 +237,7 @@ fn write_netlist(
             | K::Cd4066 { .. }
             | K::Hc4051 { .. }
             | K::Hc595
+            | K::LogicIc { .. }
             | K::Max7219 { .. } => continue,
             K::OpAmp { part } => match dunbrec_core::schematic::opamp_subckt(part) {
                 Some((name, text)) => {

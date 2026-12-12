@@ -77,6 +77,7 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Electrolytic { .. }
                     | ComponentKind::Connector { .. }
                     | ComponentKind::Hc595
+                    | ComponentKind::LogicIc { .. }
                     | ComponentKind::Max7219 { .. }
                     | ComponentKind::Uln2003
                     | ComponentKind::Scr

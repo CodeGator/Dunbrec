@@ -69,6 +69,8 @@ mod driver_chip_tests;
 #[cfg(test)]
 mod ic_tests;
 #[cfg(test)]
+mod logic_ic_tests;
+#[cfg(test)]
 mod mcu_tests;
 #[cfg(test)]
 mod nonlinear_tests;

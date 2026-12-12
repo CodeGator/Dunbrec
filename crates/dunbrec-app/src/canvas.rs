@@ -1185,6 +1185,7 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Scr => "SCR".into(),
         ComponentKind::Max7219 { .. } => "MAX7219".into(),
         ComponentKind::Hc595 => "74HC595".into(),
+        ComponentKind::LogicIc { part } => part.name().into(),
     }
 }
 

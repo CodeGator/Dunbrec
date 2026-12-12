@@ -198,6 +198,12 @@ const GUIDE: &[Section] = &[
              shift register, logic switches and logic LEDs. The 74HC595 turns three pins of a \
              microcontroller into eight or more outputs, with shiftOut: tie /SRCLR to 5 V and \
              /OE to ground.",
+            "• More logic chips: The 74HC165 (eight inputs read in at once and sent out one at a \
+             time), 74HC138 (a 3-bit address picks one of eight outputs, low), CD4511 (a 4-bit \
+             code to the segments of a digit), 74HC151 and 74HC157 (multiplexers) and the 74HC14 \
+             (six Schmitt-trigger inverters). Enables that are active low read as asserted when \
+             left unconnected, so tie them as Properties says. Like the 74HC595, a circuit with \
+             them cannot be exported to SPICE.",
             "• Display driver: The MAX7219 (under LEDs and displays) runs up to eight \
              common-cathode digits from three wires, such as a 4-digit display with DIG0 on D4. \
              Its segments need no resistors. A program wakes it, sets how many digits to scan \
