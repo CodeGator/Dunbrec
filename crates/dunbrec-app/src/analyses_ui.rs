@@ -7,7 +7,9 @@ use dunbrec_core::{
     ComponentId, ComponentKind as K, ModelLibrary, Netlist, NetlistBuilder, Polarity, Schematic,
     Waveform, units::format_value,
 };
-use dunbrec_sim::{DcSweeper, ac_analysis, dc_sweep, linear_steps, log_frequencies};
+use dunbrec_sim::{
+    DcSweeper, Swept, ac_analysis, dc_sweep, linear_steps, log_frequencies, log_steps, swept,
+};
 use egui::{Color32, RichText, Ui};
 
 use crate::canvas::NodeMap;
@@ -357,36 +359,74 @@ impl Bode {
 // ------------------------------------------------------- DC transfer ---
 
 struct Transfer {
-    source: String,
+    /// Designator of the part swept: a source, a resistor or a potentiometer.
+    part: String,
     start: f64,
     stop: f64,
     points: usize,
+    /// Steps of equal ratio, not equal size.
+    log: bool,
     result: Option<TransferResult>,
     error: Option<String>,
 }
 
-/// A transfer curve: its title, the points, and whether the swept source
-/// is a voltage (else a current).
+/// A transfer curve: its title, the points, and what was swept.
 struct TransferResult {
     label: String,
     points: Vec<(f64, f64)>,
-    voltage_source: bool,
+    swept: Swept,
+    log: bool,
 }
 
 impl Default for Transfer {
     fn default() -> Self {
         Self {
-            source: String::new(),
+            part: String::new(),
             start: 0.0,
             stop: 5.0,
             points: 101,
+            log: false,
             result: None,
             error: None,
         }
     }
 }
 
+/// The parts a DC sweep can step through, with what each has now.
+fn sweepable(netlist: &Netlist) -> Vec<(String, Swept, f64)> {
+    netlist
+        .elements
+        .iter()
+        .filter_map(|e| {
+            let now = match &e.kind {
+                K::VoltageSource { waveform } | K::CurrentSource { waveform } => {
+                    waveform.dc_value()
+                }
+                K::Resistor { resistance } => *resistance,
+                K::Potentiometer { wiper, .. } => *wiper,
+                _ => return None,
+            };
+            swept(&e.kind).map(|s| (e.designator.clone(), s, now))
+        })
+        .collect()
+}
+
 impl Transfer {
+    /// Choose `part`, with a range around what it is now.
+    fn choose(&mut self, part: &str, swept: Swept, now: f64) {
+        self.part = part.to_string();
+        self.result = None;
+        match swept {
+            Swept::Resistance => {
+                (self.start, self.stop, self.log) = (now / 10.0, now * 10.0, true);
+            }
+            Swept::Wiper => (self.start, self.stop, self.log) = (0.0, 1.0, false),
+            Swept::VoltageSource | Swept::CurrentSource => {
+                (self.start, self.stop, self.log) = (0.0, 5.0, false);
+            }
+        }
+    }
+
     fn run(&mut self, inp: &Inputs) {
         self.error = None;
         if let Some(p) = netlist_problem(inp.netlist) {
@@ -402,22 +442,33 @@ impl Transfer {
             self.error = Some("Connect the output probe: click 🔌 Probe, then a wire.".into());
             return;
         };
-        let values = linear_steps(self.start, self.stop, self.points.max(2));
-        let is_voltage = sources(inp.netlist, false)
-            .iter()
-            .any(|(d, v)| *d == self.source && *v);
-        match dc_sweep(inp.netlist, &s.models, &self.source, &values) {
+        let Some((_, kind, _)) = sweepable(inp.netlist)
+            .into_iter()
+            .find(|(d, _, _)| *d == self.part)
+        else {
+            self.error = Some("Choose a part to sweep.".into());
+            return;
+        };
+        let count = self.points.max(2);
+        let log = self.log && self.start > 0.0 && self.stop > 0.0;
+        let values = if log {
+            log_steps(self.start, self.stop, count)
+        } else {
+            linear_steps(self.start, self.stop, count)
+        };
+        match dc_sweep(inp.netlist, &s.models, &self.part, &values) {
             Ok(ops) => {
                 let pts = values
                     .iter()
                     .zip(&ops)
                     .map(|(x, op)| (*x, op.voltage(out)))
                     .collect();
-                let label = format!("V({}) vs {}", inp.netlist.nodes[out.0].name, self.source);
+                let label = format!("V({}) vs {}", inp.netlist.nodes[out.0].name, self.part);
                 self.result = Some(TransferResult {
                     label,
                     points: pts,
-                    voltage_source: is_voltage,
+                    swept: kind,
+                    log,
                 });
             }
             Err(e) => self.error = Some(e.to_string()),
@@ -426,9 +477,35 @@ impl Transfer {
 
     fn ui(&mut self, ui: &mut Ui, inp: &mut Inputs) -> bool {
         let mut probe_clicked = false;
+        let parts = sweepable(inp.netlist);
+        // A part that is gone, or none yet: the first there is.
+        if !parts.iter().any(|(d, _, _)| *d == self.part)
+            && let Some((d, k, now)) = parts.first()
+        {
+            self.choose(d, *k, *now);
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label("Sweep");
-            source_combo(ui, "transfer_src", inp.netlist, false, &mut self.source);
+            let mut picked = None;
+            egui::ComboBox::from_id_salt("transfer_part")
+                .selected_text(if self.part.is_empty() {
+                    "(nothing to sweep)"
+                } else {
+                    self.part.as_str()
+                })
+                .show_ui(ui, |ui| {
+                    for (d, k, now) in &parts {
+                        let shown = format!("{d}  ({})", format_value(*now, k.unit()));
+                        if ui.selectable_label(*d == self.part, shown).clicked() {
+                            picked = Some((d.clone(), *k, *now));
+                        }
+                    }
+                });
+            if let Some((d, k, now)) = picked
+                && d != self.part
+            {
+                self.choose(&d, k, now);
+            }
             ui.add(
                 egui::DragValue::new(&mut self.start)
                     .speed(0.05)
@@ -444,6 +521,8 @@ impl Transfer {
                     .range(2..=2001)
                     .suffix(" points"),
             );
+            ui.checkbox(&mut self.log, "Log steps")
+                .on_hover_text("Equal ratios apart, not equal amounts. Both ends must be above 0.");
         });
         ui.horizontal_wrapped(|ui| {
             ui.label("Output");
@@ -465,14 +544,17 @@ impl Transfer {
         }
         if let Some(r) = &self.result {
             ui.label(RichText::new(&r.label).strong());
-            let x_unit = if r.voltage_source { "V" } else { "A" };
             plot(
                 ui,
                 280.0,
                 &Axis {
-                    label: "Source",
-                    unit: x_unit,
-                    log: false,
+                    label: match r.swept {
+                        Swept::Resistance => "Resistance",
+                        Swept::Wiper => "Wiper",
+                        Swept::VoltageSource | Swept::CurrentSource => "Source",
+                    },
+                    unit: r.swept.unit(),
+                    log: r.log,
                 },
                 &Axis {
                     label: "Output",
@@ -1017,6 +1099,25 @@ mod tests {
             unwrap_degrees(&[170.0, -175.0, -160.0]),
             vec![170.0, 185.0, 200.0]
         );
+    }
+
+    #[test]
+    fn a_sweep_offers_sources_resistors_and_pots_with_a_range_around_each() {
+        use dunbrec_core::{NetlistBuilder, Waveform};
+        let n = NetlistBuilder::new()
+            .element("V1", K::VoltageSource { waveform: Waveform::Dc(9.0) }, &["a", "0"])
+            .element("R1", K::Resistor { resistance: 2e3 }, &["a", "b"])
+            .element("C1", K::Capacitor { capacitance: 1e-6, initial_voltage: None }, &["b", "0"])
+            .element("RV1", K::Potentiometer { resistance: 1e4, wiper: 0.3 }, &["b", "c", "0"])
+            .build();
+        let parts = sweepable(&n);
+        let names: Vec<&str> = parts.iter().map(|p| p.0.as_str()).collect();
+        assert_eq!(names, ["V1", "R1", "RV1"], "a capacitor does nothing at DC");
+        let mut t = Transfer::default();
+        t.choose("R1", Swept::Resistance, 2e3);
+        assert!(t.log && (t.start - 200.0).abs() < 1e-9 && (t.stop - 2e4).abs() < 1e-9);
+        t.choose("RV1", Swept::Wiper, 0.3);
+        assert!(!t.log && (t.start, t.stop) == (0.0, 1.0));
     }
 
     #[test]

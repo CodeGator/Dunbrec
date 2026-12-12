@@ -296,7 +296,7 @@ impl DunbrecApp {
                             );
                             ui.checkbox(
                                 &mut self.analyses.show_transfer,
-                                "↗ DC transfer (DC sweep)",
+                                "↗ DC transfer (sweep a source or part)",
                             );
                             ui.checkbox(&mut self.analyses.show_tracer, "〽 Curve tracer");
                             ui.separator();

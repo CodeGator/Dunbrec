@@ -52,7 +52,7 @@ pub use mcu::{
     HaltReason, MCU_PIN_RATING, McuHalt, McuIndex, McuInfo, SerialByte, load_firmware,
     unbuilt_sketch,
 };
-pub use sweep::{DcSweeper, dc_sweep, linear_steps};
+pub use sweep::{DcSweeper, Swept, dc_sweep, linear_steps, log_steps, swept};
 pub use transient::{
     Crossing, Edge, Sample, StepResult, Transient, TransientOptions, TransientResult, Watch,
     WatchId, transient,
