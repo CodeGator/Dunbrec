@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use egui::{Color32, ComboBox, Context, RichText, TextEdit, Ui};
 
 use crate::ai::{self, AiSettings, Provider};
-use crate::settings::{BarSize, Settings, TextSize, Theme};
+use crate::settings::{BarSize, Settings, TempUnit, TextSize, Theme};
 
 /// What a successful test found.
 struct Found {
@@ -173,6 +173,14 @@ impl SettingsDialog {
     }
 
     fn general(&mut self, ui: &mut Ui, settings: &mut Settings) {
+        ui.heading("Units");
+        ui.horizontal(|ui| {
+            ui.label("Temperatures");
+            for unit in TempUnit::ALL {
+                ui.radio_value(&mut settings.temperature_unit, unit, unit.name());
+            }
+        });
+        ui.add_space(8.0);
         ui.heading("Welcome tour");
         ui.label(
             RichText::new(

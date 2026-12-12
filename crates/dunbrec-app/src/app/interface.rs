@@ -280,7 +280,9 @@ impl DunbrecApp {
                             ui.separator();
                             let temperature = self.active().doc.schematic().temperature;
                             let label = match temperature {
-                                Some(t) => format!("Temperature…   {t} °C"),
+                                Some(t) => {
+                                    format!("Temperature…   {}", self.settings.temperature_unit.show(t))
+                                }
                                 None => "Temperature…".to_string(),
                             };
                             if ui

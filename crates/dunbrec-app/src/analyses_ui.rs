@@ -25,6 +25,8 @@ pub(crate) struct Inputs<'a> {
     pub map: &'a NodeMap,
     pub bench: &'a mut Bench,
     pub probing: bool,
+    /// The scale temperatures are shown in; sweeps keep Celsius inside.
+    pub unit: crate::settings::TempUnit,
 }
 
 #[derive(Default)]
@@ -377,6 +379,8 @@ struct TransferResult {
     points: Vec<(f64, f64)>,
     swept: Swept,
     log: bool,
+    /// The scale a temperature is plotted in.
+    unit: crate::settings::TempUnit,
 }
 
 impl Default for Transfer {
@@ -489,6 +493,7 @@ impl Transfer {
                     points: pts,
                     swept: kind,
                     log,
+                    unit: inp.unit,
                 });
             }
             Err(e) => self.error = Some(e.to_string()),
@@ -515,7 +520,11 @@ impl Transfer {
                 })
                 .show_ui(ui, |ui| {
                     for (d, k, now) in &parts {
-                        let shown = format!("{d}  ({})", format_value(*now, k.unit()));
+                        let shown = if *k == Swept::Temperature {
+                            format!("{d}  ({})", inp.unit.show(*now))
+                        } else {
+                            format!("{d}  ({})", format_value(*now, k.unit()))
+                        };
                         if ui.selectable_label(*d == self.part, shown).clicked() {
                             picked = Some((d.clone(), *k, *now));
                         }
@@ -526,16 +535,24 @@ impl Transfer {
             {
                 self.choose(&d, k, now);
             }
-            ui.add(
-                egui::DragValue::new(&mut self.start)
-                    .speed(0.05)
-                    .prefix("from "),
-            );
-            ui.add(
-                egui::DragValue::new(&mut self.stop)
-                    .speed(0.05)
-                    .prefix("to "),
-            );
+            let hot = parts
+                .iter()
+                .any(|(d, k, _)| *d == self.part && *k == Swept::Temperature);
+            let unit = inp.unit;
+            for (value, prefix) in [(&mut self.start, "from "), (&mut self.stop, "to ")] {
+                let mut drag = egui::DragValue::new(value).speed(0.05).prefix(prefix);
+                if hot {
+                    // Kept in Celsius, shown and typed in the chosen scale.
+                    drag = drag
+                        .speed(0.5)
+                        .suffix(format!(" {}", unit.symbol()))
+                        .custom_formatter(move |c, _| format!("{:.1}", unit.from_celsius(c)))
+                        .custom_parser(move |s| {
+                            s.trim().parse::<f64>().ok().map(|t| unit.to_celsius(t))
+                        });
+                }
+                ui.add(drag);
+            }
             ui.add(
                 egui::DragValue::new(&mut self.points)
                     .range(2..=2001)
@@ -574,7 +591,11 @@ impl Transfer {
                         Swept::Temperature => "Temperature",
                         Swept::VoltageSource | Swept::CurrentSource => "Source",
                     },
-                    unit: r.swept.unit(),
+                    unit: if r.swept == Swept::Temperature {
+                        r.unit.symbol()
+                    } else {
+                        r.swept.unit()
+                    },
                     log: r.log,
                 },
                 &Axis {
@@ -585,7 +606,14 @@ impl Transfer {
                 &[Series {
                     label: String::new(),
                     color: SERIES_COLORS[0],
-                    points: r.points.clone(),
+                    points: if r.swept == Swept::Temperature {
+                        r.points
+                            .iter()
+                            .map(|&(c, v)| (r.unit.from_celsius(c), v))
+                            .collect()
+                    } else {
+                        r.points.clone()
+                    },
                 }],
             );
         }

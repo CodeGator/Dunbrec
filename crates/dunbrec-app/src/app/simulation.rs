@@ -384,11 +384,11 @@ impl DunbrecApp {
     pub(super) fn temperature_window(&mut self, ctx: &egui::Context) {
         const NOMINAL: f64 = 27.0;
         const PRESETS: [(f64, &str); 5] = [
-            (-40.0, "-40 °C  cold"),
-            (0.0, "0 °C  freezing"),
-            (NOMINAL, "27 °C  models"),
-            (85.0, "85 °C  warm case"),
-            (125.0, "125 °C  hot"),
+            (-40.0, "cold"),
+            (0.0, "freezing"),
+            (NOMINAL, "models"),
+            (85.0, "warm case"),
+            (125.0, "hot"),
         ];
         if !self.temperature_open {
             return;
@@ -398,9 +398,14 @@ impl DunbrecApp {
             return;
         }
         let saved = self.active().doc.schematic().temperature;
-        let mut celsius = saved.unwrap_or(NOMINAL);
+        let unit = self.settings.temperature_unit;
+        // What is shown is in the chosen scale; the circuit keeps Celsius.
+        let mut shown = unit.from_celsius(saved.unwrap_or(NOMINAL));
+        let range = unit.from_celsius(dunbrec_core::MIN_CELSIUS)
+            ..=unit.from_celsius(dunbrec_core::MAX_CELSIUS);
         let (mut dragging, mut changed) = (false, false);
         let mut chosen = None;
+        let mut new_unit = unit;
         let mut open = true;
         egui::Window::new("Circuit temperature")
             .open(&mut open)
@@ -409,7 +414,7 @@ impl DunbrecApp {
             .pivot(egui::Align2::CENTER_CENTER)
             .default_pos(ctx.content_rect().center())
             .show(ctx, |ui| {
-                ui.set_width(340.0);
+                ui.set_width(360.0);
                 ui.label(
                     "Diodes, LEDs, transistors and MOSFETs are simulated at this                      temperature. Their models are given for 27 °C; resistors and                      capacitors do not change with it.",
                 );
@@ -417,56 +422,59 @@ impl DunbrecApp {
                 ui.horizontal(|ui| {
                     ui.label("Temperature");
                     let drag = ui.add(
-                        egui::DragValue::new(&mut celsius)
-                            .range(dunbrec_core::MIN_CELSIUS..=dunbrec_core::MAX_CELSIUS)
+                        egui::DragValue::new(&mut shown)
+                            .range(range.clone())
                             .speed(0.5)
-                            .suffix(" °C"),
+                            .max_decimals(1)
+                            .suffix(format!(" {}", unit.symbol())),
                     );
                     changed |= drag.changed();
                     dragging |= drag.dragged();
+                    ui.add_space(8.0);
+                    for other in TempUnit::ALL {
+                        ui.radio_value(&mut new_unit, other, other.symbol());
+                    }
                 });
                 let slide = ui.add(
-                    egui::Slider::new(
-                        &mut celsius,
-                        dunbrec_core::MIN_CELSIUS..=dunbrec_core::MAX_CELSIUS,
-                    )
-                    .show_value(false),
+                    egui::Slider::new(&mut shown, range.clone())
+                        .show_value(false)
+                        .step_by(0.5),
                 );
                 changed |= slide.changed();
                 dragging |= slide.dragged();
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    for (value, label) in PRESETS {
-                        if ui.selectable_label(celsius == value, label).clicked() {
+                    for (value, name) in PRESETS {
+                        let label = format!("{}  {name}", unit.show(value));
+                        let now = (unit.to_celsius(shown) - value).abs() < 0.05;
+                        if ui.selectable_label(now, label).clicked() {
                             chosen = Some(value);
                         }
                     }
                 });
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if saved.is_some() {
-                        ui.label(RichText::new("Changed from the 27 °C of the models").weak());
-                    } else {
-                        ui.label(RichText::new("At the 27 °C of the models").weak());
-                    }
-                });
+                let models = unit.show(NOMINAL);
+                let line = if saved.is_some() {
+                    format!("Changed from the {models} of the models")
+                } else {
+                    format!("At the {models} of the models")
+                };
+                ui.label(RichText::new(line).weak());
                 ui.label(
                     RichText::new("A running simulation needs to be started again.")
                         .weak()
                         .small(),
                 );
             });
+        self.settings.temperature_unit = new_unit;
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         self.temperature_open = open && !escape;
-        let target = if let Some(value) = chosen {
-            Some(value)
-        } else if changed {
-            Some(celsius)
-        } else {
-            None
-        };
-        if let Some(value) = target {
-            let value = ((value - NOMINAL).abs() > f64::EPSILON).then_some(value);
+        // A change of scale changes only what is shown.
+        let target = chosen.or_else(|| changed.then(|| unit.to_celsius(shown)));
+        if let Some(celsius) = target {
+            // To a tenth of a degree, so that 80.6 °F is not 27.000000000000004 °C.
+            let celsius = (celsius * 10.0).round() / 10.0;
+            let value = ((celsius - NOMINAL).abs() > f64::EPSILON).then_some(celsius);
             let set = move |s: &mut dunbrec_core::Schematic| s.temperature = value;
             // One undo step per drag, not one per frame.
             if dragging && chosen.is_none() {
@@ -867,6 +875,7 @@ impl DunbrecApp {
             map: &circuit.node_map.1,
             bench: &mut self.bench,
             probing,
+            unit: self.settings.temperature_unit,
         };
         probe_clicked |= self.analyses.show(ctx, inputs);
         if self.bench.show_logic {

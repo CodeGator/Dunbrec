@@ -28,6 +28,56 @@ impl Theme {
     }
 }
 
+/// The scale temperatures are shown and typed in. Circuits always keep theirs
+/// in degrees Celsius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub(crate) enum TempUnit {
+    #[default]
+    Celsius,
+    Fahrenheit,
+}
+
+impl TempUnit {
+    pub(crate) const ALL: [TempUnit; 2] = [TempUnit::Celsius, TempUnit::Fahrenheit];
+
+    pub(crate) fn symbol(self) -> &'static str {
+        match self {
+            TempUnit::Celsius => "°C",
+            TempUnit::Fahrenheit => "°F",
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            TempUnit::Celsius => "Celsius (°C)",
+            TempUnit::Fahrenheit => "Fahrenheit (°F)",
+        }
+    }
+
+    /// A temperature given in degrees Celsius, in this scale.
+    pub(crate) fn from_celsius(self, c: f64) -> f64 {
+        match self {
+            TempUnit::Celsius => c,
+            TempUnit::Fahrenheit => c * 9.0 / 5.0 + 32.0,
+        }
+    }
+
+    /// A temperature in this scale, in degrees Celsius.
+    pub(crate) fn to_celsius(self, t: f64) -> f64 {
+        match self {
+            TempUnit::Celsius => t,
+            TempUnit::Fahrenheit => (t - 32.0) * 5.0 / 9.0,
+        }
+    }
+
+    /// `c` degrees Celsius written in this scale, with one decimal at most:
+    /// "27 °C", "80.6 °F".
+    pub(crate) fn show(self, c: f64) -> String {
+        let t = (self.from_celsius(c) * 10.0).round() / 10.0;
+        format!("{t} {}", self.symbol())
+    }
+}
+
 /// How large the menu bar, its menus and the toolbar are drawn, compared with
 /// the rest of the interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -103,6 +153,8 @@ pub(crate) struct Settings {
     pub theme: Theme,
     pub text_size: TextSize,
     pub bar_size: BarSize,
+    /// The scale temperatures are shown in.
+    pub temperature_unit: TempUnit,
     /// Most recent first.
     pub recent: Vec<PathBuf>,
     /// Project folders, most recent first.
@@ -166,6 +218,7 @@ impl Settings {
         keep!(s.theme, text, theme);
         keep!(s.text_size, text, text_size);
         keep!(s.bar_size, text, bar_size);
+        keep!(s.temperature_unit, text, temperature_unit);
         keep!(s.recent, text, recent);
         keep!(s.recent_projects, text, recent_projects);
         keep!(s.project_location, text, project_location);
@@ -244,6 +297,29 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn temperatures_convert_between_the_scales_and_say_so_with_a_decimal_at_most() {
+        use super::TempUnit::{Celsius, Fahrenheit};
+        assert_eq!(Fahrenheit.from_celsius(0.0), 32.0);
+        assert_eq!(Fahrenheit.from_celsius(100.0), 212.0);
+        assert_eq!(Fahrenheit.from_celsius(-40.0), -40.0);
+        assert!((Fahrenheit.to_celsius(80.6) - 27.0).abs() < 1e-9);
+        assert_eq!(Celsius.from_celsius(27.0), 27.0);
+        assert_eq!(Celsius.show(27.0), "27 °C");
+        assert_eq!(Fahrenheit.show(27.0), "80.6 °F");
+        assert_eq!(Fahrenheit.show(0.0), "32 °F");
+    }
+
+    #[test]
+    fn the_temperature_scale_is_kept_and_an_old_file_has_celsius() {
+        let mut s = Settings::default();
+        assert_eq!(s.temperature_unit, TempUnit::Celsius);
+        s.temperature_unit = TempUnit::Fahrenheit;
+        let text = ron::to_string(&s).unwrap();
+        assert_eq!(Settings::load(&text).temperature_unit, TempUnit::Fahrenheit);
+        assert_eq!(Settings::load("(theme: Dark)").temperature_unit, TempUnit::Celsius);
+    }
+
     use super::*;
 
     #[test]

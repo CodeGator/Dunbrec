@@ -33,7 +33,7 @@ use crate::project::{self, CircuitCode, Project};
 use crate::project_ui::{self, ProjectPanel};
 use crate::properties::{DemoRequest, Properties};
 use crate::serial_ui::SerialMonitor;
-use crate::settings::{STORAGE_KEY, Settings};
+use crate::settings::{STORAGE_KEY, Settings, TempUnit};
 use crate::updates::{self, UpdateCheck};
 
 mod circuits;
