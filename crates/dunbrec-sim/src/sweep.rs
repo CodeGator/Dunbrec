@@ -72,11 +72,12 @@ impl DcSweeper {
     /// As [`Circuit::from_netlist`].
     pub fn new(netlist: &Netlist, models: &ModelLibrary) -> Result<Self, SimError> {
         let circuit = Circuit::from_netlist(netlist, models)?;
+        let celsius = netlist.temperature.unwrap_or(NOMINAL_CELSIUS);
         let workspace = Workspace::new(circuit.unknown_count());
         Ok(Self {
             circuit,
             netlist: netlist.clone(),
-            celsius: NOMINAL_CELSIUS,
+            celsius,
             models: models.clone(),
             workspace,
             x: None,
@@ -340,5 +341,23 @@ mod tests {
             hot[0].voltage_by_name("a")
         );
         assert!(temperature_sweep(&n, &models(), &[-300.0]).is_err());
+    }
+
+    #[test]
+    fn a_circuit_remembers_its_temperature_and_a_sweep_starts_from_it() {
+        let mut n = diode_circuit();
+        let at = |n: &Netlist| {
+            crate::operating_point(&Circuit::from_netlist(n, &models()).unwrap())
+                .unwrap()
+                .voltage_by_name("a")
+                .unwrap()
+        };
+        let cool = at(&n);
+        n.temperature = Some(100.0);
+        let hot = at(&n);
+        assert!(hot < cool - 0.1, "{cool} {hot}");
+        // The sweep's first point, before it is told another, is the same.
+        let mut s = DcSweeper::new(&n, &models()).unwrap();
+        assert_eq!(s.solve().unwrap().voltage_by_name("a"), Some(hot));
     }
 }

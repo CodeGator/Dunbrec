@@ -2081,6 +2081,11 @@ pub fn source_language_of(name: &str) -> Option<SourceLanguage> {
     }
 }
 
+/// The coldest and the hottest a circuit can be set to (°C): past what
+/// silicon parts are made for, but where the equations stay sane.
+pub const MIN_CELSIUS: f64 = -100.0;
+pub const MAX_CELSIUS: f64 = 300.0;
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Schematic {
     #[serde(default)]
@@ -2101,6 +2106,10 @@ pub struct Schematic {
     /// per real second; none leaves it to the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<f64>,
+    /// The temperature the circuit is simulated at (°C); none leaves it at
+    /// 27 °C, the one models are given for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
     /// Next id to hand out; shared by components, wires and labels.
     #[serde(default)]
     next_id: u32,
@@ -2126,6 +2135,12 @@ impl Schematic {
             .is_some_and(|s| !(s.is_finite() && s > 0.0 && s <= 1e3))
         {
             return Err("the simulation speed is out of range");
+        }
+        if self
+            .temperature
+            .is_some_and(|t| !(t.is_finite() && (MIN_CELSIUS..=MAX_CELSIUS).contains(&t)))
+        {
+            return Err("the temperature is out of range");
         }
         let mut seen = HashSet::new();
         let ids = self

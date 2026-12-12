@@ -337,6 +337,24 @@ mod tests {
     }
 
     #[test]
+    fn the_temperature_is_saved_only_when_one_was_chosen() {
+        let mut s = Schematic::new();
+        let text = to_string(&s).unwrap();
+        assert!(!text.contains("temperature"), "{text}");
+        assert_eq!(from_str(&text).unwrap().temperature, None);
+        s.temperature = Some(85.0);
+        let text = to_string(&s).unwrap();
+        assert_eq!(from_str(&text).unwrap().temperature, Some(85.0));
+        s.temperature = Some(5000.0);
+        assert!(s.check().is_err());
+        s.temperature = Some(-400.0);
+        assert!(s.check().is_err());
+        s.temperature = Some(-40.0);
+        assert!(s.check().is_ok());
+        assert_eq!(dunbrec_core::build_netlist(&s).temperature, Some(-40.0));
+    }
+
+    #[test]
     fn the_speed_is_saved_only_when_one_was_chosen() {
         let mut s = sample();
         let text = to_string(&s).unwrap();

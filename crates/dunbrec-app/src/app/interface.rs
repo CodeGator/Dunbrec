@@ -277,6 +277,8 @@ impl DunbrecApp {
                                 self.active_mut().run_dc();
                                 ui.close();
                             }
+                            ui.separator();
+                            self.temperature_choice(ui);
                         });
                         ui.menu_button("Instruments", |ui| {
                             if !self.circuit_in_front() {

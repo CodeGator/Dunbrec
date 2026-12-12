@@ -72,7 +72,7 @@ impl Circuit {
     ///
     /// As above.
     pub fn from_netlist(netlist: &Netlist, models: &ModelLibrary) -> Result<Self, SimError> {
-        Self::from_netlist_at(netlist, models, NOMINAL_CELSIUS)
+        Self::from_netlist_at(netlist, models, netlist.temperature.unwrap_or(NOMINAL_CELSIUS))
     }
 
     /// As [`Circuit::from_netlist`], with the diodes, transistors and LEDs

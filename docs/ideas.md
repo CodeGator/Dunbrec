@@ -21,8 +21,9 @@ Suggested first three: tidy a selection only, "why isn't this working?" checks, 
 ## Simulation
 
 - [x] Parameter sweeps, DC operating point: sweep a source, resistor or potentiometer in the DC transfer window (linear or log steps). Still to do: overlaid traces, and the same for AC and transient.
+- [x] Circuit temperature (Simulate menu): one setting, saved with the circuit, that the operating point, scope, Bode plotter and sweeps all use. Not yet in SPICE import/export (`.TEMP`).
 - [ ] Monte Carlo and tolerance runs: the spread of results from component tolerances.
-- [x] Temperature sweeps, DC: sweep the temperature in the DC transfer window (diodes, LEDs, BJTs, MOSFETs; resistors and capacitors do not change). Still to do: a temperature setting for the whole circuit (operating point, scope, Bode), and resistor temperature coefficients.
+- [x] Temperature sweeps, DC: sweep the temperature in the DC transfer window (diodes, LEDs, BJTs, MOSFETs; resistors and capacitors do not change). Resistor temperature coefficients still to do.
 - [ ] Scope cursors and automatic measurements: rise time, RMS, frequency, THD.
 - [ ] Operating-point overlay: current arrows and power on the schematic, hot parts glowing.
 - [ ] Run until a condition: pause when a node crosses a threshold.

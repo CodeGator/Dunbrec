@@ -377,6 +377,46 @@ impl DunbrecApp {
         }
     }
 
+    /// The temperature box of the Simulate menu. What is chosen is a change
+    /// to the circuit, saved with it; diodes, LEDs and transistors behave as
+    /// they do at that temperature.
+    pub(super) fn temperature_choice(&mut self, ui: &mut egui::Ui) {
+        const NOMINAL: f64 = 27.0;
+        let saved = self.active().doc.schematic().temperature;
+        let mut celsius = saved.unwrap_or(NOMINAL);
+        let response = ui
+            .horizontal(|ui| {
+                ui.label("Temperature");
+                ui.add(
+                    egui::DragValue::new(&mut celsius)
+                        .range(dunbrec_core::MIN_CELSIUS..=dunbrec_core::MAX_CELSIUS)
+                        .speed(0.5)
+                        .suffix(" °C"),
+                )
+            })
+            .inner
+            .on_hover_text(
+                "The temperature diodes, LEDs and transistors are simulated at. Models                  are given for 27 °C; resistors and capacitors do not change with it.",
+            );
+        if response.changed() {
+            let chosen = ((celsius - NOMINAL).abs() > f64::EPSILON).then_some(celsius);
+            let set = move |s: &mut dunbrec_core::Schematic| s.temperature = chosen;
+            // One undo step per drag, not one per frame.
+            if response.dragged() {
+                set(self.active_mut().doc.continue_edit());
+            } else {
+                self.active_mut().doc.edit(set);
+            }
+        }
+        if ui
+            .add_enabled(saved.is_some(), egui::Button::new("Back to 27 °C"))
+            .clicked()
+        {
+            self.active_mut().doc.edit(|s| s.temperature = None);
+            ui.close();
+        }
+    }
+
     /// Tell a running simulation when the speed to run at, or the longest
     /// step to take, changes: another choice, another time base or span, or
     /// an instrument opening or closing.
