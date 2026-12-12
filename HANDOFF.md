@@ -8,7 +8,7 @@ quotes; git has those.
 
 ## Status (2026-12-12)
 
-- **0.16.0** is released and published. **0.17.0** is on branch `0.17.0`.
+- **0.17.0** is released and published. **0.18.0** is on branch `0.18.0`, with nothing in it yet.
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
   reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
   keeping the folder through an update is not yet tried.
