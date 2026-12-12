@@ -17,7 +17,9 @@ MAX7219 have no supply pins, like the other logic parts.
 Built since: the SCR (thyristor), with a latching example (10 December 2026); and the 74HC165, 74HC138,
 CD4511, 74HC151, 74HC157 and 74HC14 (12 December 2026). They have no supply pins, like the other logic
 parts. The CD4511's 6 and 9 are drawn without tails, and the 74HC14's switching points are typical
-figures, both from memory of the data sheets, so worth checking.
+figures, both from memory of the data sheets, so worth checking. Each has an example (Digital logic,
+or Timers and switches for the 74HC14); the 74HC165 and 74HC138 ones run their data lines along a bus.
+The CD4511 example puts one resistor on the digit's common pin, not one for each segment.
 
 | Group | Parts | Notes |
 |---|---|---|
