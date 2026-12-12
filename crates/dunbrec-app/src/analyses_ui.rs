@@ -9,6 +9,7 @@ use dunbrec_core::{
 };
 use dunbrec_sim::{
     DcSweeper, Swept, ac_analysis, dc_sweep, linear_steps, log_frequencies, log_steps, swept,
+    temperature_sweep,
 };
 use egui::{Color32, RichText, Ui};
 
@@ -392,8 +393,20 @@ impl Default for Transfer {
     }
 }
 
-/// The parts a DC sweep can step through, with what each has now.
+/// What the temperature is called in the list of what to sweep.
+const TEMPERATURE: &str = "Temperature";
+
+/// What a DC sweep can step through, with what each has now: the parts with
+/// a value to sweep, and the temperature if anything in the circuit has a
+/// junction that feels it.
 fn sweepable(netlist: &Netlist) -> Vec<(String, Swept, f64)> {
+    let warm = netlist.elements.iter().any(|e| {
+        matches!(
+            e.kind,
+            K::Diode { .. } | K::Bjt { .. } | K::Mosfet { .. } | K::Led { .. }
+        )
+    });
+    let temperature = warm.then(|| (TEMPERATURE.to_string(), Swept::Temperature, 27.0));
     netlist
         .elements
         .iter()
@@ -408,6 +421,7 @@ fn sweepable(netlist: &Netlist) -> Vec<(String, Swept, f64)> {
             };
             swept(&e.kind).map(|s| (e.designator.clone(), s, now))
         })
+        .chain(temperature)
         .collect()
 }
 
@@ -421,6 +435,7 @@ impl Transfer {
                 (self.start, self.stop, self.log) = (now / 10.0, now * 10.0, true);
             }
             Swept::Wiper => (self.start, self.stop, self.log) = (0.0, 1.0, false),
+            Swept::Temperature => (self.start, self.stop, self.log) = (-40.0, 125.0, false),
             Swept::VoltageSource | Swept::CurrentSource => {
                 (self.start, self.stop, self.log) = (0.0, 5.0, false);
             }
@@ -456,7 +471,12 @@ impl Transfer {
         } else {
             linear_steps(self.start, self.stop, count)
         };
-        match dc_sweep(inp.netlist, &s.models, &self.part, &values) {
+        let swept_ops = if kind == Swept::Temperature {
+            temperature_sweep(inp.netlist, &s.models, &values)
+        } else {
+            dc_sweep(inp.netlist, &s.models, &self.part, &values)
+        };
+        match swept_ops {
             Ok(ops) => {
                 let pts = values
                     .iter()
@@ -551,6 +571,7 @@ impl Transfer {
                     label: match r.swept {
                         Swept::Resistance => "Resistance",
                         Swept::Wiper => "Wiper",
+                        Swept::Temperature => "Temperature",
                         Swept::VoltageSource | Swept::CurrentSource => "Source",
                     },
                     unit: r.swept.unit(),
@@ -1113,6 +1134,16 @@ mod tests {
         let parts = sweepable(&n);
         let names: Vec<&str> = parts.iter().map(|p| p.0.as_str()).collect();
         assert_eq!(names, ["V1", "R1", "RV1"], "a capacitor does nothing at DC");
+        // With a junction in the circuit, the temperature can be swept too.
+        let n = NetlistBuilder::new()
+            .element("V1", K::VoltageSource { waveform: Waveform::Dc(5.0) }, &["a", "0"])
+            .element("D1", K::Diode { model: "D".into() }, &["a", "0"])
+            .build();
+        let names: Vec<String> = sweepable(&n).into_iter().map(|p| p.0).collect();
+        assert_eq!(names, ["V1", TEMPERATURE]);
+        let mut t = Transfer::default();
+        t.choose(TEMPERATURE, Swept::Temperature, 27.0);
+        assert!(!t.log && (t.start, t.stop) == (-40.0, 125.0));
         let mut t = Transfer::default();
         t.choose("R1", Swept::Resistance, 2e3);
         assert!(t.log && (t.start - 200.0).abs() < 1e-9 && (t.stop - 2e4).abs() < 1e-9);

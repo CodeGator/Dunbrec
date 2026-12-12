@@ -29,7 +29,9 @@ use crate::microphone::Microphone;
 use crate::opto::OptoCoupler;
 use crate::radio::Antenna;
 use crate::relay::{COIL_NET, RelayCoil};
-use crate::semiconductor::{Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams};
+use crate::semiconductor::{
+    AtTemperature, Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams, NOMINAL_CELSIUS,
+};
 use crate::stamp::{BranchId, Stamper, node_rows};
 
 /// Conductance used to tie DC-floating nodes to ground (1 TΩ).
@@ -57,6 +59,8 @@ pub struct Circuit {
     /// Firmware source files of the schematic (for `source:` firmware).
     pub(crate) sources: std::collections::BTreeMap<String, dunbrec_core::SourceFile>,
     pub(crate) warnings: Vec<SimWarning>,
+    /// The temperature the semiconductors were built for (°C).
+    temperature: f64,
 }
 
 impl Circuit {
@@ -68,6 +72,28 @@ impl Circuit {
     ///
     /// As above.
     pub fn from_netlist(netlist: &Netlist, models: &ModelLibrary) -> Result<Self, SimError> {
+        Self::from_netlist_at(netlist, models, NOMINAL_CELSIUS)
+    }
+
+    /// As [`Circuit::from_netlist`], with the diodes, transistors and LEDs
+    /// behaving as they do at `celsius` degrees. Models are given for 27 °C;
+    /// resistors, capacitors and the other parts do not change with it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Circuit::from_netlist`], and if the temperature is not above
+    /// absolute zero.
+    pub fn from_netlist_at(
+        netlist: &Netlist,
+        models: &ModelLibrary,
+        celsius: f64,
+    ) -> Result<Self, SimError> {
+        if !celsius.is_finite() || celsius <= -273.15 {
+            return Err(SimError::InvalidOptions(format!(
+                "{celsius} °C is not a temperature"
+            )));
+        }
+        let _built_at = AtTemperature::new(celsius);
         let errors: Vec<_> = netlist
             .diagnostics
             .iter()
@@ -299,6 +325,7 @@ impl Circuit {
             branch_owners,
             shunted: Vec::new(),
             warnings: Vec::new(),
+            temperature: celsius,
             slots,
             digital,
             mcus,
@@ -335,6 +362,7 @@ impl Circuit {
         models: &ModelLibrary,
     ) -> Result<bool, SimError> {
         let old = &self.devices[index];
+        let _built_at = AtTemperature::new(self.temperature);
         let mut new = make_device(element, models)?;
         if new.branch_count() != old.branch_count()
             || new.internal_nodes().len() != old.internal_nodes().len()

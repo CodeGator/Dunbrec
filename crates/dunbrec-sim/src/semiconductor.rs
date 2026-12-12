@@ -25,7 +25,59 @@ use crate::device::{
 use crate::stamp::{SolutionView, Stamper};
 
 /// Thermal voltage kT/q at 27 °C.
+#[cfg(test)]
 pub(crate) const VT: f64 = 1.380_649e-23 * 300.15 / 1.602_176_634e-19;
+/// The temperature models are given at, and the one a circuit is simulated at
+/// unless it is told otherwise (°C): SPICE's TNOM.
+pub(crate) const NOMINAL_CELSIUS: f64 = 27.0;
+
+thread_local! {
+    static CELSIUS: Cell<f64> = const { Cell::new(NOMINAL_CELSIUS) };
+}
+
+/// While alive, the semiconductor models built on this thread are built for
+/// this temperature. A device keeps what it was built with, so the temperature
+/// matters only while a circuit is being made.
+pub(crate) struct AtTemperature(f64);
+
+impl AtTemperature {
+    pub(crate) fn new(celsius: f64) -> Self {
+        Self(CELSIUS.with(|c| c.replace(celsius)))
+    }
+}
+
+impl Drop for AtTemperature {
+    fn drop(&mut self) {
+        CELSIUS.with(|c| c.set(self.0));
+    }
+}
+
+/// The temperature being built for, and what follows from it: kT/q, and the
+/// ratio of the absolute temperature to the nominal one.
+#[derive(Clone, Copy)]
+struct Heat {
+    celsius: f64,
+    vt: f64,
+    ratio: f64,
+}
+
+impl Heat {
+    fn now() -> Self {
+        let celsius = CELSIUS.with(Cell::get);
+        let kelvin = celsius + 273.15;
+        Self {
+            celsius,
+            vt: 1.380_649e-23 * kelvin / 1.602_176_634e-19,
+            ratio: kelvin / (NOMINAL_CELSIUS + 273.15),
+        }
+    }
+
+    /// SPICE's saturation current at this temperature, for emission
+    /// coefficient `n`, band-gap energy `eg` (eV) and exponent `xti`.
+    fn saturation(&self, is: f64, n: f64, eg: f64, xti: f64) -> f64 {
+        is * ((self.ratio - 1.0) * eg / (n * self.vt)).exp() * self.ratio.powf(xti / n)
+    }
+}
 /// Minimum conductance placed across every junction (SPICE GMIN).
 pub(crate) const GMIN: f64 = 1e-12;
 /// Absolute charge tolerance for timestep control (SPICE CHGTOL).
@@ -276,14 +328,23 @@ pub(crate) struct DiodeParams {
     pub depletion: Depletion,
     /// Transit time (diffusion charge = TT · current).
     pub tt: f64,
+    /// kT/q at the temperature it was built for.
+    pub vt: f64,
 }
 
 impl DiodeParams {
     pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let bv = m.get_or("BV", f64::INFINITY);
+        let heat = Heat::now();
+        let n = m.get_or("N", 1.0);
         Self {
-            is: m.get_or("IS", 1e-14),
-            n: m.get_or("N", 1.0),
+            is: heat.saturation(
+                m.get_or("IS", 1e-14),
+                n,
+                m.get_or("EG", 1.11),
+                m.get_or("XTI", 3.0),
+            ),
+            n,
             rs: m.get_or("RS", 0.0),
             bv: (bv.is_finite() && bv > 0.0).then_some(bv),
             ibv: m.get_or("IBV", 1e-3),
@@ -296,6 +357,7 @@ impl DiodeParams {
                 fc: m.get_or("FC", 0.5),
             },
             tt: m.get_or("TT", 0.0),
+            vt: heat.vt,
         }
     }
 
@@ -315,6 +377,7 @@ impl DiodeParams {
                 fc: 0.5,
             },
             tt: 0.0,
+            vt: VT,
         }
     }
 
@@ -348,9 +411,9 @@ pub(crate) struct Diode {
 
 impl Diode {
     pub(crate) fn new(name: String, anode: NodeId, cathode: NodeId, p: DiodeParams) -> Self {
-        let nvt = p.n * VT;
-        let nvt_brk = p.nbv * VT;
-        let bv_eff = p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt_brk));
+        let nvt = p.n * p.vt;
+        let nvt_brk = p.nbv * p.vt;
+        let bv_eff = p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt_brk, p.vt));
         Self {
             name,
             anode,
@@ -447,15 +510,15 @@ impl Diode {
 
 /// SPICE's adjustment of BV so that the reverse current at -BV is IBV.
 /// `nbvt` is NBV · kT/q; the plain kT/q appears where SPICE uses it.
-fn breakdown_voltage(bv: f64, ibv: f64, is: f64, nbvt: f64) -> f64 {
-    if ibv < is * bv / VT {
+fn breakdown_voltage(bv: f64, ibv: f64, is: f64, nbvt: f64, vt: f64) -> f64 {
+    if ibv < is * bv / vt {
         return bv;
     }
     let tol = 1e-3 * ibv;
     let mut xbv = bv - nbvt * (1.0 + ibv / is).ln();
     for _ in 0..25 {
-        xbv = bv - nbvt * (ibv / is + 1.0 - xbv / VT).ln();
-        let xcbv = is * (((bv - xbv) / nbvt).exp() - 1.0 + xbv / VT);
+        xbv = bv - nbvt * (ibv / is + 1.0 - xbv / vt).ln();
+        let xcbv = is * (((bv - xbv) / nbvt).exp() - 1.0 + xbv / vt);
         if (xcbv - ibv).abs() <= tol {
             break;
         }
@@ -585,6 +648,8 @@ impl Device for Diode {
 /// junction capacitances and transit times.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BjtParams {
+    /// kT/q at the temperature it was built for.
+    pub vt: f64,
     pub is: f64,
     pub bf: f64,
     pub br: f64,
@@ -615,20 +680,25 @@ pub(crate) struct BjtParams {
 impl BjtParams {
     pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let fc = m.get_or("FC", 0.5);
+        let heat = Heat::now();
+        let (eg, xti, xtb) = (m.get_or("EG", 1.11), m.get_or("XTI", 3.0), m.get_or("XTB", 0.0));
+        let gain = heat.ratio.powf(xtb);
+        let (ne, nc) = (m.get_or("NE", 1.5), m.get_or("NC", 2.0));
         Self {
-            is: m.get_or("IS", 1e-16),
-            bf: m.get_or("BF", 100.0),
-            br: m.get_or("BR", 1.0),
+            vt: heat.vt,
+            is: heat.saturation(m.get_or("IS", 1e-16), 1.0, eg, xti),
+            bf: m.get_or("BF", 100.0) * gain,
+            br: m.get_or("BR", 1.0) * gain,
             nf: m.get_or("NF", 1.0),
             nr: m.get_or("NR", 1.0),
             vaf: param_positive_or_inf(m, "VAF"),
             var: param_positive_or_inf(m, "VAR"),
             ikf: param_positive_or_inf(m, "IKF"),
             ikr: param_positive_or_inf(m, "IKR"),
-            ise: m.get_or("ISE", 0.0),
-            ne: m.get_or("NE", 1.5),
-            isc: m.get_or("ISC", 0.0),
-            nc: m.get_or("NC", 2.0),
+            ise: heat.saturation(m.get_or("ISE", 0.0), ne, eg, xti),
+            ne,
+            isc: heat.saturation(m.get_or("ISC", 0.0), nc, eg, xti),
+            nc,
             rb: m.get_or("RB", 0.0),
             rc: m.get_or("RC", 0.0),
             re: m.get_or("RE", 0.0),
@@ -679,7 +749,7 @@ pub(crate) fn bjt_eval(p: &BjtParams, vbe: f64, vbc: f64) -> BjtOperatingPoint {
         if is == 0.0 {
             return (0.0, 0.0);
         }
-        let nvt = n * VT;
+        let nvt = n * p.vt;
         let e = (v / nvt).exp();
         (is * (e - 1.0), is * e / nvt)
     };
@@ -761,8 +831,8 @@ impl Bjt {
             c_int: collector,
             b_int: base,
             e_int: emitter,
-            vcrit_be: vcrit(p.is, p.nf * VT),
-            vcrit_bc: vcrit(p.is, p.nr * VT),
+            vcrit_be: vcrit(p.is, p.nf * p.vt),
+            vcrit_bc: vcrit(p.is, p.nr * p.vt),
             p,
             v_last: Cell::new(None),
             limited: Cell::new(false),
@@ -887,8 +957,8 @@ impl Device for Bjt {
             None if self.p.off => (0.0, 0.0),
             None => (self.vcrit_be, 0.0),
             Some((old_be, old_bc)) => (
-                pnjlim(raw_be, old_be, self.p.nf * VT, self.vcrit_be),
-                pnjlim(raw_bc, old_bc, self.p.nr * VT, self.vcrit_bc),
+                pnjlim(raw_be, old_be, self.p.nf * self.p.vt, self.vcrit_be),
+                pnjlim(raw_bc, old_bc, self.p.nr * self.p.vt, self.vcrit_bc),
             ),
         };
         self.limited
@@ -993,9 +1063,14 @@ pub(crate) struct MosfetParams {
 impl MosfetParams {
     pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let w = m.get_or("W", 1.0);
+        let heat = Heat::now();
+        // The threshold falls about 2 mV for each degree, towards zero, and
+        // the carriers get slower as it warms: both approximations of SPICE's.
+        let vto = m.get_or("VTO", 0.0);
+        let shift = 2e-3 * (heat.celsius - NOMINAL_CELSIUS);
         Self {
-            vto: m.get_or("VTO", 0.0),
-            kp: m.get_or("KP", 2e-5),
+            vto: vto - shift.copysign(vto) * f64::from(u8::from(vto != 0.0)),
+            kp: m.get_or("KP", 2e-5) * heat.ratio.powf(-1.5),
             lambda: m.get_or("LAMBDA", 0.0),
             rd: m.get_or("RD", 0.0),
             rs: m.get_or("RS", 0.0),
@@ -1318,6 +1393,7 @@ mod tests {
     #[test]
     fn bjt_derivatives_match_finite_differences() {
         let p = BjtParams {
+            vt: VT,
             is: 6.734e-15,
             bf: 416.4,
             br: 0.7371,

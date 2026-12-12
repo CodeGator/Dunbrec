@@ -22,7 +22,7 @@ Suggested first three: tidy a selection only, "why isn't this working?" checks, 
 
 - [x] Parameter sweeps, DC operating point: sweep a source, resistor or potentiometer in the DC transfer window (linear or log steps). Still to do: overlaid traces, and the same for AC and transient.
 - [ ] Monte Carlo and tolerance runs: the spread of results from component tolerances.
-- [ ] Temperature sweeps.
+- [x] Temperature sweeps, DC: sweep the temperature in the DC transfer window (diodes, LEDs, BJTs, MOSFETs; resistors and capacitors do not change). Still to do: a temperature setting for the whole circuit (operating point, scope, Bode), and resistor temperature coefficients.
 - [ ] Scope cursors and automatic measurements: rise time, RMS, frequency, THD.
 - [ ] Operating-point overlay: current arrows and power on the schematic, hot parts glowing.
 - [ ] Run until a condition: pause when a node crosses a threshold.

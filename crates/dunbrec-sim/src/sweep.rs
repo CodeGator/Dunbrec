@@ -2,12 +2,13 @@
 //! through values. Each point starts from the previous solution, which is
 //! both faster and more robust than solving every point from scratch.
 
-use dunbrec_core::{ComponentKind, Element, ModelLibrary, Netlist, Waveform};
+use dunbrec_core::{ComponentKind, ModelLibrary, Netlist, Waveform};
 
 use crate::circuit::Circuit;
 use crate::dc::OperatingPoint;
 use crate::device::{StampContext, Tolerances};
 use crate::error::SimError;
+use crate::semiconductor::NOMINAL_CELSIUS;
 use crate::newton::{DC_MAX_ITERATIONS, Workspace, dc_solve, newton};
 
 /// What a part has that a DC sweep can step through.
@@ -21,6 +22,9 @@ pub enum Swept {
     Resistance,
     /// A potentiometer's wiper, from 0 (at A) to 1 (at B).
     Wiper,
+    /// The temperature of the whole circuit (°C), not a part's value; see
+    /// [`temperature_sweep`].
+    Temperature,
 }
 
 impl Swept {
@@ -31,6 +35,7 @@ impl Swept {
             Swept::CurrentSource => "A",
             Swept::Resistance => "Ω",
             Swept::Wiper => "",
+            Swept::Temperature => "°C",
         }
     }
 }
@@ -49,7 +54,10 @@ pub fn swept(kind: &ComponentKind) -> Option<Swept> {
 
 pub struct DcSweeper {
     circuit: Circuit,
-    elements: Vec<Element>,
+    /// The circuit as it is now, with the values swept so far.
+    netlist: Netlist,
+    /// The temperature it is solved at (°C).
+    celsius: f64,
     models: ModelLibrary,
     workspace: Workspace,
     /// Previous solution, the starting guess for the next point.
@@ -67,7 +75,8 @@ impl DcSweeper {
         let workspace = Workspace::new(circuit.unknown_count());
         Ok(Self {
             circuit,
-            elements: netlist.elements.clone(),
+            netlist: netlist.clone(),
+            celsius: NOMINAL_CELSIUS,
             models: models.clone(),
             workspace,
             x: None,
@@ -90,7 +99,7 @@ impl DcSweeper {
     }
 
     fn sweepable_kind(&self, designator: &str) -> Option<Swept> {
-        self.elements
+        self.netlist.elements
             .iter()
             .find(|e| e.designator == designator)
             .and_then(|e| swept(&e.kind))
@@ -105,13 +114,14 @@ impl DcSweeper {
     /// be used (a resistance of zero or less, a wiper outside 0 to 1).
     pub fn set_value(&mut self, designator: &str, value: f64) -> Result<(), SimError> {
         let index = self
+            .netlist
             .elements
             .iter()
             .position(|e| e.designator == designator && swept(&e.kind).is_some())
             .ok_or_else(|| {
                 SimError::InvalidOptions(format!("'{designator}' has no value that can be swept"))
             })?;
-        let element = &mut self.elements[index];
+        let element = &mut self.netlist.elements[index];
         match &mut element.kind {
             ComponentKind::VoltageSource { waveform }
             | ComponentKind::CurrentSource { waveform } => *waveform = Waveform::Dc(value),
@@ -135,6 +145,19 @@ impl DcSweeper {
         }
         let replaced = self.circuit.replace_device(index, element, &self.models)?;
         debug_assert!(replaced, "a part keeps its structure");
+        Ok(())
+    }
+
+    /// Solve from now on at `celsius` degrees, with every diode, transistor
+    /// and LED behaving as it does at that temperature.
+    ///
+    /// # Errors
+    ///
+    /// If `celsius` is not above absolute zero, or the circuit cannot be
+    /// built again.
+    pub fn set_temperature(&mut self, celsius: f64) -> Result<(), SimError> {
+        self.circuit = Circuit::from_netlist_at(&self.netlist, &self.models, celsius)?;
+        self.celsius = celsius;
         Ok(())
     }
 
@@ -192,6 +215,26 @@ pub fn linear_steps(start: f64, stop: f64, count: usize) -> Vec<f64> {
     }
     (0..count)
         .map(|i| start + (stop - start) * i as f64 / (count - 1) as f64)
+        .collect()
+}
+
+/// Operating points as the temperature steps through `celsius`.
+///
+/// # Errors
+///
+/// As [`DcSweeper::new`], [`DcSweeper::set_temperature`] and [`DcSweeper::solve`].
+pub fn temperature_sweep(
+    netlist: &Netlist,
+    models: &ModelLibrary,
+    celsius: &[f64],
+) -> Result<Vec<OperatingPoint>, SimError> {
+    let mut sweeper = DcSweeper::new(netlist, models)?;
+    celsius
+        .iter()
+        .map(|&t| {
+            sweeper.set_temperature(t)?;
+            sweeper.solve()
+        })
         .collect()
 }
 
@@ -261,5 +304,41 @@ mod tests {
         assert!(s.set_value("R1", -5.0).is_err());
         let v = log_steps(10.0, 1000.0, 3);
         assert!((v[1] - 100.0).abs() < 1e-9 && (v[2] - 1000.0).abs() < 1e-9);
+    }
+
+    fn diode_circuit() -> Netlist {
+        NetlistBuilder::new()
+            .element("V1", ComponentKind::VoltageSource { waveform: Waveform::Dc(5.0) }, &["in", "0"])
+            .element("R1", ComponentKind::Resistor { resistance: 1e3 }, &["in", "a"])
+            .element("D1", ComponentKind::Diode { model: "D".into() }, &["a", "0"])
+            .build()
+    }
+
+    fn models() -> ModelLibrary {
+        let mut m = ModelLibrary::new();
+        m.insert(dunbrec_core::DeviceModel::new("D", dunbrec_core::ModelKind::Diode));
+        m
+    }
+
+    #[test]
+    fn a_diode_drops_about_two_millivolts_less_for_each_degree() {
+        let n = diode_circuit();
+        let ops = temperature_sweep(&n, &models(), &[-25.0, 27.0, 77.0, 127.0]).unwrap();
+        let v: Vec<f64> = ops.iter().map(|op| op.voltage_by_name("a").unwrap()).collect();
+        assert!(v.windows(2).all(|w| w[1] < w[0]), "{v:?}");
+        let slope = (v[3] - v[0]) / 152.0;
+        assert!((-3.0e-3..-1.5e-3).contains(&slope), "{slope}");
+    }
+
+    #[test]
+    fn the_nominal_temperature_changes_nothing() {
+        let n = diode_circuit();
+        let plain = dc_sweep(&n, &models(), "V1", &[5.0]).unwrap();
+        let hot = temperature_sweep(&n, &models(), &[NOMINAL_CELSIUS]).unwrap();
+        assert_eq!(
+            plain[0].voltage_by_name("a"),
+            hot[0].voltage_by_name("a")
+        );
+        assert!(temperature_sweep(&n, &models(), &[-300.0]).is_err());
     }
 }
