@@ -2229,7 +2229,16 @@ impl Canvas {
         // Dragging on the map keeps it until the button is let go.
         let id = ui.id().with("schematic overview");
         let held = ui.ctx().is_being_dragged(id);
+        // The map is a guide while the view is being moved, not a fixture: it
+        // goes away when the drag stops, unless the pointer is over it.
+        let moving = held || ui.ctx().is_being_dragged(ui.id().with("schematic"));
+        let over = ui
+            .input(|i| i.pointer.hover_pos())
+            .is_some_and(|p| map.area.contains(p));
         if visible.contains_rect(drawing) && !held {
+            return None;
+        }
+        if !moving && !over {
             return None;
         }
         let response = ui.interact(map.area, id, Sense::click_and_drag());
