@@ -8,8 +8,8 @@ use crate::circuit::Circuit;
 use crate::dc::OperatingPoint;
 use crate::device::{StampContext, Tolerances};
 use crate::error::SimError;
-use crate::semiconductor::NOMINAL_CELSIUS;
 use crate::newton::{DC_MAX_ITERATIONS, Workspace, dc_solve, newton};
+use crate::semiconductor::NOMINAL_CELSIUS;
 
 /// What a part has that a DC sweep can step through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,7 +100,8 @@ impl DcSweeper {
     }
 
     fn sweepable_kind(&self, designator: &str) -> Option<Swept> {
-        self.netlist.elements
+        self.netlist
+            .elements
             .iter()
             .find(|e| e.designator == designator)
             .and_then(|e| swept(&e.kind))
@@ -267,9 +268,23 @@ mod tests {
 
     fn divider() -> Netlist {
         NetlistBuilder::new()
-            .element("V1", ComponentKind::VoltageSource { waveform: Waveform::Dc(10.0) }, &["in", "0"])
-            .element("R1", ComponentKind::Resistor { resistance: 1e3 }, &["in", "out"])
-            .element("R2", ComponentKind::Resistor { resistance: 1e3 }, &["out", "0"])
+            .element(
+                "V1",
+                ComponentKind::VoltageSource {
+                    waveform: Waveform::Dc(10.0),
+                },
+                &["in", "0"],
+            )
+            .element(
+                "R1",
+                ComponentKind::Resistor { resistance: 1e3 },
+                &["in", "out"],
+            )
+            .element(
+                "R2",
+                ComponentKind::Resistor { resistance: 1e3 },
+                &["out", "0"],
+            )
             .build()
     }
 
@@ -280,15 +295,31 @@ mod tests {
         let ops = dc_sweep(&n, &ModelLibrary::new(), "R1", &values).unwrap();
         for (r, op) in values.iter().zip(&ops) {
             let want = 10.0 * 1e3 / (r + 1e3);
-            assert!((op.voltage_by_name("out").unwrap() - want).abs() < 1e-9, "{r}");
+            assert!(
+                (op.voltage_by_name("out").unwrap() - want).abs() < 1e-9,
+                "{r}"
+            );
         }
     }
 
     #[test]
     fn only_parts_with_a_dc_value_can_be_swept() {
         let n = NetlistBuilder::new()
-            .element("C1", ComponentKind::Capacitor { capacitance: 1e-6, initial_voltage: None }, &["a", "0"])
-            .element("V1", ComponentKind::VoltageSource { waveform: Waveform::Dc(1.0) }, &["a", "0"])
+            .element(
+                "C1",
+                ComponentKind::Capacitor {
+                    capacitance: 1e-6,
+                    initial_voltage: None,
+                },
+                &["a", "0"],
+            )
+            .element(
+                "V1",
+                ComponentKind::VoltageSource {
+                    waveform: Waveform::Dc(1.0),
+                },
+                &["a", "0"],
+            )
             .build();
         let mut s = DcSweeper::new(&n, &ModelLibrary::new()).unwrap();
         assert!(s.set_value("C1", 2e-6).is_err());
@@ -309,15 +340,32 @@ mod tests {
 
     fn diode_circuit() -> Netlist {
         NetlistBuilder::new()
-            .element("V1", ComponentKind::VoltageSource { waveform: Waveform::Dc(5.0) }, &["in", "0"])
-            .element("R1", ComponentKind::Resistor { resistance: 1e3 }, &["in", "a"])
-            .element("D1", ComponentKind::Diode { model: "D".into() }, &["a", "0"])
+            .element(
+                "V1",
+                ComponentKind::VoltageSource {
+                    waveform: Waveform::Dc(5.0),
+                },
+                &["in", "0"],
+            )
+            .element(
+                "R1",
+                ComponentKind::Resistor { resistance: 1e3 },
+                &["in", "a"],
+            )
+            .element(
+                "D1",
+                ComponentKind::Diode { model: "D".into() },
+                &["a", "0"],
+            )
             .build()
     }
 
     fn models() -> ModelLibrary {
         let mut m = ModelLibrary::new();
-        m.insert(dunbrec_core::DeviceModel::new("D", dunbrec_core::ModelKind::Diode));
+        m.insert(dunbrec_core::DeviceModel::new(
+            "D",
+            dunbrec_core::ModelKind::Diode,
+        ));
         m
     }
 
@@ -325,7 +373,10 @@ mod tests {
     fn a_diode_drops_about_two_millivolts_less_for_each_degree() {
         let n = diode_circuit();
         let ops = temperature_sweep(&n, &models(), &[-25.0, 27.0, 77.0, 127.0]).unwrap();
-        let v: Vec<f64> = ops.iter().map(|op| op.voltage_by_name("a").unwrap()).collect();
+        let v: Vec<f64> = ops
+            .iter()
+            .map(|op| op.voltage_by_name("a").unwrap())
+            .collect();
         assert!(v.windows(2).all(|w| w[1] < w[0]), "{v:?}");
         let slope = (v[3] - v[0]) / 152.0;
         assert!((-3.0e-3..-1.5e-3).contains(&slope), "{slope}");
@@ -336,10 +387,7 @@ mod tests {
         let n = diode_circuit();
         let plain = dc_sweep(&n, &models(), "V1", &[5.0]).unwrap();
         let hot = temperature_sweep(&n, &models(), &[NOMINAL_CELSIUS]).unwrap();
-        assert_eq!(
-            plain[0].voltage_by_name("a"),
-            hot[0].voltage_by_name("a")
-        );
+        assert_eq!(plain[0].voltage_by_name("a"), hot[0].voltage_by_name("a"));
         assert!(temperature_sweep(&n, &models(), &[-300.0]).is_err());
     }
 

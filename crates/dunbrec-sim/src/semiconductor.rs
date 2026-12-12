@@ -413,7 +413,8 @@ impl Diode {
     pub(crate) fn new(name: String, anode: NodeId, cathode: NodeId, p: DiodeParams) -> Self {
         let nvt = p.n * p.vt;
         let nvt_brk = p.nbv * p.vt;
-        let bv_eff = p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt_brk, p.vt));
+        let bv_eff =
+            p.bv.map(|bv| breakdown_voltage(bv, p.ibv, p.is, nvt_brk, p.vt));
         Self {
             name,
             anode,
@@ -681,7 +682,11 @@ impl BjtParams {
     pub(crate) fn from_model(m: &DeviceModel) -> Self {
         let fc = m.get_or("FC", 0.5);
         let heat = Heat::now();
-        let (eg, xti, xtb) = (m.get_or("EG", 1.11), m.get_or("XTI", 3.0), m.get_or("XTB", 0.0));
+        let (eg, xti, xtb) = (
+            m.get_or("EG", 1.11),
+            m.get_or("XTI", 3.0),
+            m.get_or("XTB", 0.0),
+        );
         let gain = heat.ratio.powf(xtb);
         let (ne, nc) = (m.get_or("NE", 1.5), m.get_or("NC", 2.0));
         Self {

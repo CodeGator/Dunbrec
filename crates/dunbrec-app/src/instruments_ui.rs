@@ -222,16 +222,20 @@ impl Bench {
         let mut lost = 0;
         let mut follow = |p: &mut Option<Point>| {
             let Some(at) = *p else { return };
-            let moved = old_map
-                .node_at(old, &old_nets, at)
-                .and_then(|node| {
-                    // The first pin on that net, by part and pin number.
-                    let (id, pin) = old_nets.elements.iter().find_map(|e| {
-                        e.nodes.iter().position(|n| *n == node).map(|i| (e.component, i))
-                    })?;
-                    // The same pin in the new drawing: its net is the same one.
-                    new.component(id)?.pin_positions().nth(pin).map(|(_, at)| at)
-                });
+            let moved = old_map.node_at(old, &old_nets, at).and_then(|node| {
+                // The first pin on that net, by part and pin number.
+                let (id, pin) = old_nets.elements.iter().find_map(|e| {
+                    e.nodes
+                        .iter()
+                        .position(|n| *n == node)
+                        .map(|i| (e.component, i))
+                })?;
+                // The same pin in the new drawing: its net is the same one.
+                new.component(id)?
+                    .pin_positions()
+                    .nth(pin)
+                    .map(|(_, at)| at)
+            });
             lost += usize::from(moved.is_none());
             *p = moved;
         };

@@ -978,19 +978,27 @@ mod tests {
 
     #[test]
     fn a_whole_circuit_can_be_tidied_in_place() {
-        let list = parts("V1 vcc 0 12
+        let list = parts(
+            "V1 vcc 0 12
 R1 vcc b 47k
 R2 b 0 10k
 C1 b out 1u
 RL out 0 100k
-");
+",
+        );
         // The labelled drawing is the untidy one.
         let mut s = layout(&list, ModelLibrary::new());
         s.speed = Some(2.0);
         let tidy = tidy_schematic(&s).expect("tidied");
         assert!(joins_as(&tidy, &list));
         assert_eq!(tidy.speed, Some(2.0));
-        assert_eq!(tidy.components.iter().filter(|c| c.designator == "R1").count(), 1);
+        assert_eq!(
+            tidy.components
+                .iter()
+                .filter(|c| c.designator == "R1")
+                .count(),
+            1
+        );
         assert!(tidy.labels.len() < s.labels.len());
     }
 }

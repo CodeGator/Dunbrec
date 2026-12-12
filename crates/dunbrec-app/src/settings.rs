@@ -317,7 +317,10 @@ mod tests {
         s.temperature_unit = TempUnit::Fahrenheit;
         let text = ron::to_string(&s).unwrap();
         assert_eq!(Settings::load(&text).temperature_unit, TempUnit::Fahrenheit);
-        assert_eq!(Settings::load("(theme: Dark)").temperature_unit, TempUnit::Celsius);
+        assert_eq!(
+            Settings::load("(theme: Dark)").temperature_unit,
+            TempUnit::Celsius
+        );
     }
 
     use super::*;

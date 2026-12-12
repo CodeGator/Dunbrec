@@ -1154,17 +1154,43 @@ mod tests {
     fn a_sweep_offers_sources_resistors_and_pots_with_a_range_around_each() {
         use dunbrec_core::{NetlistBuilder, Waveform};
         let n = NetlistBuilder::new()
-            .element("V1", K::VoltageSource { waveform: Waveform::Dc(9.0) }, &["a", "0"])
+            .element(
+                "V1",
+                K::VoltageSource {
+                    waveform: Waveform::Dc(9.0),
+                },
+                &["a", "0"],
+            )
             .element("R1", K::Resistor { resistance: 2e3 }, &["a", "b"])
-            .element("C1", K::Capacitor { capacitance: 1e-6, initial_voltage: None }, &["b", "0"])
-            .element("RV1", K::Potentiometer { resistance: 1e4, wiper: 0.3 }, &["b", "c", "0"])
+            .element(
+                "C1",
+                K::Capacitor {
+                    capacitance: 1e-6,
+                    initial_voltage: None,
+                },
+                &["b", "0"],
+            )
+            .element(
+                "RV1",
+                K::Potentiometer {
+                    resistance: 1e4,
+                    wiper: 0.3,
+                },
+                &["b", "c", "0"],
+            )
             .build();
         let parts = sweepable(&n);
         let names: Vec<&str> = parts.iter().map(|p| p.0.as_str()).collect();
         assert_eq!(names, ["V1", "R1", "RV1"], "a capacitor does nothing at DC");
         // With a junction in the circuit, the temperature can be swept too.
         let n = NetlistBuilder::new()
-            .element("V1", K::VoltageSource { waveform: Waveform::Dc(5.0) }, &["a", "0"])
+            .element(
+                "V1",
+                K::VoltageSource {
+                    waveform: Waveform::Dc(5.0),
+                },
+                &["a", "0"],
+            )
             .element("D1", K::Diode { model: "D".into() }, &["a", "0"])
             .build();
         let names: Vec<String> = sweepable(&n).into_iter().map(|p| p.0).collect();

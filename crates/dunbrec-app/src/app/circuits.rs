@@ -34,7 +34,6 @@ impl DunbrecApp {
     }
 }
 
-
 impl DunbrecApp {
     // ------------------------------------------ circuits and their code ---
 
