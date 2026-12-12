@@ -400,9 +400,9 @@ impl DunbrecApp {
         let saved = self.active().doc.schematic().temperature;
         let unit = self.settings.temperature_unit;
         // What is shown is in the chosen scale; the circuit keeps Celsius.
-        let mut shown = unit.from_celsius(saved.unwrap_or(NOMINAL));
-        let range = unit.from_celsius(dunbrec_core::MIN_CELSIUS)
-            ..=unit.from_celsius(dunbrec_core::MAX_CELSIUS);
+        let mut shown = unit.in_unit(saved.unwrap_or(NOMINAL));
+        let range =
+            unit.in_unit(dunbrec_core::MIN_CELSIUS)..=unit.in_unit(dunbrec_core::MAX_CELSIUS);
         let (mut dragging, mut changed) = (false, false);
         let mut chosen = None;
         let mut new_unit = unit;

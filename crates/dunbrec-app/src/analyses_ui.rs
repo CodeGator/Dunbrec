@@ -546,7 +546,7 @@ impl Transfer {
                     drag = drag
                         .speed(0.5)
                         .suffix(format!(" {}", unit.symbol()))
-                        .custom_formatter(move |c, _| format!("{:.1}", unit.from_celsius(c)))
+                        .custom_formatter(move |c, _| format!("{:.1}", unit.in_unit(c)))
                         .custom_parser(move |s| {
                             s.trim().parse::<f64>().ok().map(|t| unit.to_celsius(t))
                         });
@@ -609,7 +609,7 @@ impl Transfer {
                     points: if r.swept == Swept::Temperature {
                         r.points
                             .iter()
-                            .map(|&(c, v)| (r.unit.from_celsius(c), v))
+                            .map(|&(c, v)| (r.unit.in_unit(c), v))
                             .collect()
                     } else {
                         r.points.clone()

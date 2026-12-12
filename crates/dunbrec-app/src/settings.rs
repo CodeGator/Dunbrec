@@ -55,7 +55,7 @@ impl TempUnit {
     }
 
     /// A temperature given in degrees Celsius, in this scale.
-    pub(crate) fn from_celsius(self, c: f64) -> f64 {
+    pub(crate) fn in_unit(self, c: f64) -> f64 {
         match self {
             TempUnit::Celsius => c,
             TempUnit::Fahrenheit => c * 9.0 / 5.0 + 32.0,
@@ -73,7 +73,7 @@ impl TempUnit {
     /// `c` degrees Celsius written in this scale, with one decimal at most:
     /// "27 °C", "80.6 °F".
     pub(crate) fn show(self, c: f64) -> String {
-        let t = (self.from_celsius(c) * 10.0).round() / 10.0;
+        let t = (self.in_unit(c) * 10.0).round() / 10.0;
         format!("{t} {}", self.symbol())
     }
 }
@@ -300,11 +300,11 @@ mod tests {
     #[test]
     fn temperatures_convert_between_the_scales_and_say_so_with_a_decimal_at_most() {
         use super::TempUnit::{Celsius, Fahrenheit};
-        assert_eq!(Fahrenheit.from_celsius(0.0), 32.0);
-        assert_eq!(Fahrenheit.from_celsius(100.0), 212.0);
-        assert_eq!(Fahrenheit.from_celsius(-40.0), -40.0);
+        assert_eq!(Fahrenheit.in_unit(0.0), 32.0);
+        assert_eq!(Fahrenheit.in_unit(100.0), 212.0);
+        assert_eq!(Fahrenheit.in_unit(-40.0), -40.0);
         assert!((Fahrenheit.to_celsius(80.6) - 27.0).abs() < 1e-9);
-        assert_eq!(Celsius.from_celsius(27.0), 27.0);
+        assert_eq!(Celsius.in_unit(27.0), 27.0);
         assert_eq!(Celsius.show(27.0), "27 °C");
         assert_eq!(Fahrenheit.show(27.0), "80.6 °F");
         assert_eq!(Fahrenheit.show(0.0), "32 °F");

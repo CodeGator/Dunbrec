@@ -830,6 +830,10 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
 /// and speed stay as they were. The reason is the error when the circuit
 /// cannot be redrawn, or when the redrawing would not join what the original
 /// does; the circuit is then left as it was.
+///
+/// # Errors
+///
+/// The reason, as text, when the circuit cannot be redrawn.
 pub fn tidy_schematic(s: &Schematic) -> Result<Schematic, String> {
     if !s.buses.is_empty() {
         return Err("it has buses".into());
