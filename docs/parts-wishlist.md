@@ -24,7 +24,7 @@ The CD4511 example puts one resistor on the digit's common pin, not one for each
 Also built since (12 December 2026): the TIP120 power Darlington (a transistor model with no diode across it,
 as the real one has, and a Vce(sat) and base voltage fitted to typical figures), the bridge rectifier (four
 1 A rectifier diodes) and the TL431 shunt regulator (about 2 V needed across it, up to 100 mA, no
-temperature drift). None has an example yet.
+temperature drift). Each has an example (Power supplies, and Timers and switches for the TIP120).
 
 | Group | Parts | Notes |
 |---|---|---|

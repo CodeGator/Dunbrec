@@ -268,6 +268,26 @@ pub(crate) fn examples() -> &'static [Example] {
             about: "Four LEDs show a counter or four switches, as the SEL switch says",
             build: source_selector,
         },
+        Example {
+            name: "Bridge rectifier supply",
+            category: Category::Power,
+            about: "The transformer supply again, with a bridge rectifier in place of four \
+                    diodes",
+            build: bridge_supply,
+        },
+        Example {
+            name: "TL431 shunt regulator",
+            category: Category::Power,
+            about: "A TL431 and a divider hold 5 V from 12 V: try DC transfer on the supply",
+            build: tl431_regulator,
+        },
+        Example {
+            name: "TIP120 load switch",
+            category: Category::Timers,
+            about: "4 mA from a logic switch turns a 0.9 A load on through a Darlington: \
+                    double-click the switch",
+            build: tip120_switch,
+        },
     ]
 }
 
@@ -1503,6 +1523,116 @@ pub(crate) fn transformer_supply() -> Schematic {
     s
 }
 
+/// Mains stepped down 20:1 and rectified by a bridge rectifier part, which
+/// does the work of the four diodes of [`transformer_supply`]: about 14 V
+/// with a little ripple across 470 µF and 1 kΩ. Scope VOUT, and AC1 and AC2.
+pub(crate) fn bridge_supply() -> Schematic {
+    let mut s = Schematic::new();
+    place(&mut s, sine(325.0, 50.0), -18, 0, Rotation::R0); // (-18,-2) (-18,2)
+    let mut transformer = K::transformer(false);
+    if let K::Transformer {
+        ratio,
+        primary_resistance,
+        secondary_resistance,
+        ..
+    } = &mut transformer
+    {
+        (*ratio, *primary_resistance, *secondary_resistance) = (20.0, 40.0, 0.2);
+    }
+    // P1 (-8,-2) P2 (-8,2) S1 (-2,-2) S2 (-2,2).
+    place(&mut s, transformer, -5, 0, Rotation::R0);
+    place(&mut s, K::Ground, -13, 2, Rotation::R0);
+    wire(&mut s, &[(-18, -2), (-8, -2)]);
+    wire(&mut s, &[(-18, 2), (-8, 2)]);
+    // AC1 (5,0), AC2 (11,0), + (8,-3), - (8,3). The second end of the
+    // secondary comes round by its name, not by a wire across the outputs.
+    place(&mut s, K::BridgeRectifier, 8, 0, Rotation::R0);
+    wire(&mut s, &[(-2, -2), (2, -2), (2, 0), (5, 0)]);
+    named_wire(&mut s, (-2, 2), (1, 2), (0, 2), "AC2");
+    named_wire(&mut s, (11, 0), (14, 0), (13, 0), "AC2");
+    wire(&mut s, &[(8, -3), (8, -8), (22, -8)]);
+    wire(&mut s, &[(8, 3), (8, 8), (22, 8)]);
+    place(&mut s, K::Ground, 13, 8, Rotation::R0);
+    place(&mut s, c(470e-6), 16, 0, Rotation::R90); // (16,-2) (16,2)
+    place(&mut s, r(1e3), 22, 0, Rotation::R90); // (22,-2) (22,2)
+    for x in [16, 22] {
+        across_the_rails(&mut s, x);
+    }
+    s.add_label("VIN", Point::new(-14, -2));
+    s.add_label("AC1", Point::new(0, -2));
+    s.add_label("VOUT", Point::new(19, -8));
+    s
+}
+
+/// 12 V through 1 kΩ to a TL431 with a divider of two 10 kΩ resistors from
+/// its K to REF to A: it takes what current it must to hold K at 2.495 V
+/// times (1 + 10 / 10), 5 V, whatever the supply or the 2.2 kΩ load do. Try
+/// DC transfer on the supply, or change a divider resistor.
+pub(crate) fn tl431_regulator() -> Schematic {
+    let mut s = Schematic::new();
+    let supply = K::VoltageSource {
+        waveform: Waveform::Dc(12.0),
+    };
+    place(&mut s, supply, 0, 0, Rotation::R0); // + (0,-2) - (0,2)
+    wire(&mut s, &[(0, -2), (0, -8), (4, -8)]);
+    place(&mut s, r(1e3), 6, -8, Rotation::R0); // (4,-8) (8,-8)
+    wire(&mut s, &[(8, -8), (26, -8)]);
+    wire(&mut s, &[(0, 2), (0, 8), (26, 8)]);
+    place(&mut s, K::Ground, 4, 8, Rotation::R0);
+    // The load.
+    place(&mut s, r(2.2e3), 14, 0, Rotation::R90); // (14,-2) (14,2)
+    across_the_rails(&mut s, 14);
+    // The divider, and the TL431: REF (24,0), K (26,-2), A (26,2).
+    place(&mut s, r(10e3), 20, -4, Rotation::R90); // (20,-6) (20,-2)
+    place(&mut s, r(10e3), 20, 4, Rotation::R90); // (20,2) (20,6)
+    wire(&mut s, &[(20, -8), (20, -6)]);
+    wire(&mut s, &[(20, -2), (20, 2)]);
+    wire(&mut s, &[(20, 6), (20, 8)]);
+    place(&mut s, K::Tl431, 26, 0, Rotation::R0);
+    wire(&mut s, &[(20, 0), (24, 0)]);
+    wire(&mut s, &[(26, -2), (26, -8)]);
+    wire(&mut s, &[(26, 2), (26, 8)]);
+    s.add_label("VIN", Point::new(2, -8));
+    s.add_label("VOUT", Point::new(17, -8));
+    s.add_label("REF", Point::new(22, 0));
+    s
+}
+
+/// A 5 V logic switch turns a 12 Ω load on and off through a TIP120: 4 mA
+/// into its base is enough for about 0.9 A, with about 0.7 V left across the
+/// transistor. Double-click the switch.
+pub(crate) fn tip120_switch() -> Schematic {
+    tip120_switch_with(true)
+}
+
+fn tip120_switch_with(on: bool) -> Schematic {
+    let mut s = Schematic::new();
+    let supply = K::VoltageSource {
+        waveform: Waveform::Dc(12.0),
+    };
+    place(&mut s, supply, 18, 0, Rotation::R0); // + (18,-2) - (18,2)
+    wire(&mut s, &[(18, -2), (18, -8), (10, -8)]);
+    wire(&mut s, &[(18, 2), (18, 8), (10, 8)]);
+    place(&mut s, K::Ground, 14, 8, Rotation::R0);
+    // The load, and the transistor under it: C (10,0), B (6,2), E (10,4).
+    place(&mut s, r(12.0), 10, -4, Rotation::R90); // (10,-6) (10,-2)
+    wire(&mut s, &[(10, -8), (10, -6)]);
+    wire(&mut s, &[(10, -2), (10, 0)]);
+    let tip120 = K::Bjt {
+        polarity: Polarity::N,
+        model: "TIP120".into(),
+    };
+    place(&mut s, tip120, 8, 2, Rotation::R0);
+    wire(&mut s, &[(10, 4), (10, 8)]);
+    // The logic switch, and 1 kΩ to the base.
+    place(&mut s, K::LogicSwitch { high: on }, -4, 2, Rotation::R0); // Y (-1,2)
+    wire(&mut s, &[(-1, 2), (0, 2)]);
+    place(&mut s, r(1e3), 2, 2, Rotation::R0); // (0,2) (4,2)
+    named_wire(&mut s, (4, 2), (6, 2), (5, 2), "BASE");
+    s.add_label("LOAD", Point::new(10, -1));
+    s
+}
+
 /// The rectifier of [`transformer_supply`] feeding a 7805, with the
 /// capacitors its data sheet asks for, and 50 Ω drawing 100 mA from it: a
 /// steady 5 V from about 14 V with 2 V of ripple. Scope VDC and VOUT.
@@ -1972,6 +2102,12 @@ mod tests {
                     assert!((0..4).all(|k| !high(&format!("Y{k}"))));
                     continue;
                 }
+                // The switch is on: the load pulls the collector down.
+                "TIP120 load switch" => {
+                    let load = op.voltage_by_name("LOAD").unwrap();
+                    assert!((0.4..1.2).contains(&load), "{load}");
+                    continue;
+                }
                 "Binary counter" => {
                     assert!(
                         ["Q0", "Q1", "Q2", "Q3"].iter().all(|q| !high(q)),
@@ -1990,6 +2126,7 @@ mod tests {
                 | "Half-wave rectifier"
                 | "Transformer power supply"
                 | "Centre-tapped power supply"
+                | "Bridge rectifier supply"
                 | "Split ±15 V power supply" => {
                     assert!(vout.abs() < 1e-6, "{vout}")
                 }
@@ -2003,6 +2140,7 @@ mod tests {
                     assert!((vout - 6.0).abs() < 0.2, "{vout}");
                     assert!(at("SPK").abs() < 1e-3);
                 }
+                "TL431 shunt regulator" => assert!((4.9..5.1).contains(&vout), "VOUT = {vout}"),
                 "Zener regulator" => assert!(vout > 4.4 && vout < 4.9, "VOUT = {vout}"),
                 "CMOS inverter" => assert!(vout > 0.0 && vout < 5.0, "VOUT = {vout}"),
                 // Sine input at 0 V: only the input offset shows.
@@ -2301,6 +2439,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_bridge_supply_gives_a_smooth_dc_output() {
+        let [out] = swings(&bridge_supply(), 0.12, 0.08, ["VOUT"]);
+        assert!(out.0 > 12.5 && out.1 < 16.0, "{out:?}");
+        assert!(out.1 - out.0 < 1.5, "ripple {out:?}");
+    }
+
+    #[test]
+    fn the_tip120_example_switches_its_load() {
+        let load = |on| {
+            let s = tip120_switch_with(on);
+            let netlist = build_netlist(&s);
+            let circuit = Circuit::from_netlist(&netlist, &s.models).unwrap();
+            let op = operating_point(&circuit).unwrap();
+            (
+                op.voltage_by_name("LOAD").unwrap(),
+                op.voltage_by_name("BASE").unwrap(),
+            )
+        };
+        let (on, base) = load(true);
+        assert!((0.4..1.2).contains(&on), "{on}");
+        assert!((1.5..3.0).contains(&base), "{base}");
+        let (off, _) = load(false);
+        assert!(off > 11.9, "{off}");
+    }
+
     /// Times at which `v` crosses `level` upwards.
     fn rising(times: &[f64], v: &[f64], level: f64) -> Vec<f64> {
         (1..v.len())
@@ -2428,6 +2592,7 @@ mod tests {
             ("555 one-shot", true),
             ("Binary counter", true),
             ("Logic gates", true),
+            ("TIP120 load switch", true),
             ("74HC165 parallel to serial", true),
             ("CD4511 digit counter", true),
             ("74HC14 Schmitt oscillator", true),

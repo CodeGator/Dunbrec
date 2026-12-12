@@ -23,10 +23,11 @@ quotes; git has those.
 - Also in 0.17.0 (12 December, not yet tried by the user): the 74HC165, 74HC138, CD4511, 74HC151,
   74HC157 and 74HC14 (`ComponentKind::LogicIc`). The CD4511's 6 and 9 without tails and the 74HC14's
   2.2 V / 1.4 V switching points are from memory, not checked against data sheets. Six examples
-  use them (28 to 33; two use a bus). Their layouts have not been looked at in the app.
+  use them (29 to 34; two use a bus). Their layouts have not been looked at in the app.
 - Also in 0.17.0 (12 December, not yet tried by the user): the TIP120 (a library transistor), the bridge
   rectifier (`BridgeRectifier`) and the TL431 (`Tl431`), the last two made from a chip circuit as the SCR
-  is. Their figures are fits to typical data sheet values. No examples yet.
+  is. Their figures are fits to typical data sheet values. Examples 35 to 37 use them. Not looked at
+  in the app.
 - Also in 0.17.0: an example or import given on the command line is said to be waiting on the
   Projects screen (it was silently held there before).
 - In 0.16.0, released (7 December): one-click self-updating (`updates/`, `app/update.rs`). The user did a real update
@@ -80,13 +81,13 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 1018 tests pass (4 ignored); clippy and fmt clean.
+- 1020 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
 
 ```sh
-cargo run --release -p dunbrec-app -- --example 12   # examples 1–34; shown once a project is open
+cargo run --release -p dunbrec-app -- --example 12   # examples 1–37; shown once a project is open
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
