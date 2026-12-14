@@ -8,8 +8,8 @@ quotes; git has those.
 
 ## Status (2026-12-12)
 
-- **0.17.0** is released and published. **0.18.0** is built (14 December; the layout work was seen in the
-  app only in part). Edit > Layout circuit… asks for the flow and the labels (`tidy::Options`, kept in
+- **0.18.0** is released and published (14 December). **0.19.0** is on branch `0.19.0`, with nothing in it yet.
+  In 0.18.0 (the layout work was seen in the app only in part): Edit > Layout circuit… asks for the flow and the labels (`tidy::Options`, kept in
   settings) and draws every example (38) and imports of up to 150 parts, with chips, relays, buses of
   switches or lights, and parts of one or two pins beside a chip; other buses become plain wires.
   Wire suggestion (`suggest.rs`, Tab accepts) and Edit > Group (collapsible box, `Schematic::groups`,
