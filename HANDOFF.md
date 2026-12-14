@@ -79,7 +79,7 @@ quotes; git has those.
 - In 0.14.0, released, said by the user to look good but the parts not yet tested (they will
   over time): the first batch of new parts
   (electrolytic capacitor, 7812/7815/7905/7912/7915/LM337, named diodes and transistors, six
-  connectors with "Plugged in") and a ±15 V supply example. See the wish list for the limits.
+  connectors with "Plugged in") and a ±15 V supply example. See the roadmap for the limits.
 - Also in 0.14.0, released, not yet confirmed working by the user: the 74HC595, MAX7219,
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
@@ -119,7 +119,9 @@ cargo fmt --all
 - Nothing is copied from the `storytold` organisation's repositories (copyright). The one copied
   file, the release workflow, was rewritten in 0.7.0; older commits and tags still hold it.
 - Explain technical options in plain terms, recommend one, and get agreement before planning it.
-- No roadmap document: what is open is listed here. If one is wanted, it gets its own file.
+- Features still to build are in one list, [docs/roadmap.md](docs/roadmap.md) (agreed 14 December; it replaced
+  `ideas.md` and the parts wish list). Open items below are about the state of
+  things, not features. A feature is added to the roadmap, not to another list.
 - Feedback comes through GitHub Issues. Pull requests are taken, against the current version
   branch, under GPL-3.0-only: no sign-off or contributor agreement. Contributors get no write
   access.
@@ -243,6 +245,6 @@ cargo fmt --all
 
 ## Offered, not agreed (ask first)
 
-- New parts, connectors and controller boards: [docs/parts-wishlist.md](docs/parts-wishlist.md).
+- New parts, connectors and controller boards: the roadmap.
 
 - Ask to add a circuit file opened from outside the project (today it is not asked about).
