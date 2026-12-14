@@ -10,8 +10,7 @@ Suggested first two: "why isn't this working?" checks, and the rest of the param
 
 ## Layout and editing
 
-- [ ] Layout: keep a bus between two chips as a bus (today it is drawn as plain wires).
-- [ ] Groups: use again as a part.
+_Nothing open: what was left is put aside, below._
 
 ## Simulation
 
@@ -148,3 +147,5 @@ Unsupported today:
 - Reopening circuits at startup or when a project opens.
 - Tidy selection only: redrawing just the selected parts (14 December).
 - Align and distribute selected parts (14 December): the same idea as tidying a selection, which is put aside.
+- A bus between two chips kept as a bus: Layout draws it as plain wires (14 December).
+- A group used again as a part: groups are a collapsible box only (14 December).

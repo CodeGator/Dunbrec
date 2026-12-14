@@ -8,18 +8,12 @@ quotes; git has those.
 
 ## Status (2026-12-12)
 
-- **0.17.0** is released and published. **0.18.0** is on branch `0.18.0`. In it so far (14 December,
-  not yet looked at in the app): smarter routing in `tidy.rs` (`route_best`: retries other net orders;
-  crossings in the examples 52 to 42; up to about 1.6 s in a debug build for the largest); Edit > Layout
-  circuit… now opens a window for the flow (left to right or turned top to bottom) and the labels
-  (`tidy::Options`, kept in settings). The turned drawing has not been looked at in the app. Layout circuit and imports now take
-  parts of more than 8 pins (stage 1 of the roadmap's tidy item; not looked at in the app: parts with one pin on a chip
-  (switches, LEDs) are put in a column beside it, and chips are ordered by which of their pins join
-  which (left in, right out): CD4511 and 74HC157 no crossings, all drawn examples 47; stage 2). Stage 3: relays and the Arduino counter are drawn too, columns
-  with many nets between them get more room, parts are met depth first (all drawn 55 crossings;
-  a bus from switches or lights to a chip is kept (stage 4); all 38 examples can be laid out;
-  stage 5: pins left alone are accepted, and the limit is 150 parts, since the slowness was the
-  order parts were met in, not the router).
+- **0.17.0** is released and published. **0.18.0** is built (14 December; the layout work was seen in the
+  app only in part). Edit > Layout circuit… asks for the flow and the labels (`tidy::Options`, kept in
+  settings) and draws every example (38) and imports of up to 150 parts, with chips, relays, buses of
+  switches or lights, and parts of one or two pins beside a chip; other buses become plain wires.
+  Wire suggestion (`suggest.rs`, Tab accepts) and Edit > Group (collapsible box, `Schematic::groups`,
+  file version 2) are in too. Menus show key bindings in a column. The roadmap holds nothing open for layout.
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
   reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
   keeping the folder through an update is not yet tried.
@@ -95,7 +89,7 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 1045 tests pass (5 ignored); clippy and fmt clean.
+- 1050 tests pass (6 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
