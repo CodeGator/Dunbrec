@@ -1625,14 +1625,58 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
                 .map(|l| l.id)
                 .collect();
             out.labels.retain(|l| taps.contains(&l.id));
-            if !joins_as_named(&out, &parts, false) {
-                return Err(
-                    "without labels the drawing would not join the parts as they are".into(),
-                );
-            }
         }
     }
+    // A label that is left out may have been all a short wire led to.
+    trim_loose_ends(&mut out);
+    if options.labels == Labels::None && !joins_as_named(&out, &parts, false) {
+        return Err("without labels the drawing would not join the parts as they are".into());
+    }
+    if !joins_as_named(&out, &parts, false) {
+        return Err("the new drawing would not join the parts as they are joined now".into());
+    }
     Ok(out)
+}
+
+/// Shorten each wire to the points where something is joined to it, and
+/// remove the ones nothing is joined to, so that none ends in the air. Wires
+/// that only cross are not joined.
+fn trim_loose_ends(s: &mut Schematic) {
+    loop {
+        let mut changed = false;
+        for i in 0..s.wires.len() {
+            let (a, b) = (s.wires[i].a, s.wires[i].b);
+            let id = s.wires[i].id;
+            let held = |p: Point, end: bool| {
+                s.components
+                    .iter()
+                    .any(|c| c.pin_positions().any(|(_, q)| q == p))
+                    || s.labels.iter().any(|l| l.position == p)
+                    || s.buses.iter().any(|x| x.contains(p))
+                    || s.wires.iter().any(|o| {
+                        o.id != id && (o.a == p || o.b == p || (end && o.contains_interior(p)))
+                    })
+            };
+            let cells = cells_of(a, b);
+            let last = cells.len() - 1;
+            let joined: Vec<usize> = (0..=last)
+                .filter(|&k| held(cells[k], k == 0 || k == last))
+                .collect();
+            let (Some(&lo), Some(&hi)) = (joined.first(), joined.last()) else {
+                s.wires[i].b = s.wires[i].a;
+                changed = true;
+                continue;
+            };
+            if (lo, hi) != (0, last) {
+                (s.wires[i].a, s.wires[i].b) = (cells[lo], cells[hi]);
+                changed = true;
+            }
+        }
+        s.wires.retain(|w| w.a != w.b);
+        if !changed {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]

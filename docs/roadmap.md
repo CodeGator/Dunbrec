@@ -10,7 +10,6 @@ Suggested first two: "why isn't this working?" checks, and the rest of the param
 
 ## Layout and editing
 
-- [ ] Layout: a real top-to-bottom placement, if turning the drawing over looks poor.
 - [ ] Layout: buses of other kinds (between two chips, with more than two ends on a net), and
   turning labels off for a bus's taps.
 - [ ] Layout: a part with two pins, one on a chip pin, follows the chip only by being next to it in

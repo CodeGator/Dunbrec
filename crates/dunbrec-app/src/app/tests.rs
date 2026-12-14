@@ -3528,6 +3528,75 @@ fn every_example_that_can_be_laid_out_can_be_laid_out_in_each_style() {
 }
 
 #[test]
+fn no_laid_out_wire_dangles_in_any_style() {
+    use dunbrec_io::tidy::{Flow, Labels, Options, tidy_schematic_with};
+    let mut bad = Vec::new();
+    for e in crate::examples::examples() {
+        let s = (e.build)();
+        for flow in [Flow::LeftToRight, Flow::TopToBottom] {
+            let options = Options {
+                flow,
+                labels: Labels::Named,
+            };
+            let Ok(t) = tidy_schematic_with(&s, options) else {
+                continue;
+            };
+            for w in &t.wires {
+                for end in [w.a, w.b] {
+                    let held = t
+                        .components
+                        .iter()
+                        .any(|c| c.pin_positions().any(|(_, q)| q == end))
+                        || t.labels.iter().any(|l| l.position == end)
+                        || t.buses.iter().any(|b| b.contains(end))
+                        || t.wires.iter().any(|o| {
+                            o.id != w.id && (o.a == end || o.b == end || o.contains_interior(end))
+                        });
+                    if !held {
+                        bad.push(format!(
+                            "{} {flow:?}: wire {:?}-{:?} ends at {end:?}",
+                            e.name, w.a, w.b
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{}",
+        bad.join(
+            "
+"
+        )
+    );
+}
+
+/// Writes the examples laid out each way into `target/layouts`, to open and look at:
+/// `cargo test -p dunbrec-app write_the_layouts -- --ignored`.
+#[test]
+#[ignore = "writes files for a person to look at"]
+fn write_the_layouts() {
+    use dunbrec_io::tidy::{Flow, Labels, Options, tidy_schematic_with};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/layouts");
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in crate::examples::examples() {
+        let s = (e.build)();
+        for (flow, tag) in [(Flow::LeftToRight, "across"), (Flow::TopToBottom, "down")] {
+            let options = Options {
+                flow,
+                labels: Labels::Named,
+            };
+            if let Ok(t) = tidy_schematic_with(&s, options) {
+                let name = e.name.replace(['/', '±', ' '], "_");
+                let text = dunbrec_io::dbr::to_string(&t).unwrap();
+                std::fs::write(dir.join(format!("{name}-{tag}.dbr")), text).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
 fn the_layout_window_lays_out_with_the_chosen_style_and_remembers_it() {
     use dunbrec_io::tidy::{Flow, Labels};
     let mut f = fixture("layout-window");
