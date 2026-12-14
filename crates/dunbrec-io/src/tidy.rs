@@ -1525,10 +1525,11 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
     }
     // The nets that run along a bus: only a switch or a light to a chip pin can
     // be drawn that way.
+    // With no labels there are no taps, so a bus is drawn as plain wires.
     let bus: HashSet<String> = netlist
         .nodes
         .iter()
-        .filter(|n| n.tap)
+        .filter(|n| n.tap && options.labels != Labels::None)
         .map(|n| n.name.clone())
         .collect();
     let Some(fresh) = tidy_with_buses(&parts, s.models.clone(), options.flow, &bus) else {
@@ -1614,16 +1615,8 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
     match options.labels {
         Labels::Named => out.labels.retain(|l| kept.contains(l.name.as_str())),
         Labels::All => {}
-        Labels::None => {
-            // A tap is what joins a bus to its net, so it stays.
-            let taps: Vec<_> = out
-                .labels
-                .iter()
-                .filter(|l| out.bus_at(l.position).is_some())
-                .map(|l| l.id)
-                .collect();
-            out.labels.retain(|l| taps.contains(&l.id));
-        }
+        // There are no taps then: a bus was drawn as plain wires.
+        Labels::None => out.labels.clear(),
     }
     // A label that is left out may have been all a short wire led to.
     trim_loose_ends(&mut out);

@@ -153,7 +153,7 @@ const GUIDE: &[Section] = &[
                 "• Layout and buses: A bus is kept when it joins a row of switches or lights to a ",
                 "chip; it is drawn between them with a tap of each net's name at both ends. Any other ",
                 "bus, such as one between two chips, is drawn as plain wires. Turning ",
-                "labels off does not remove those taps. A group keeps its parts but is opened, ",
+                "labels off draws every bus as plain wires. A group keeps its parts but is opened, ",
                 "because the parts may now have others between them."
             ),
             concat!(

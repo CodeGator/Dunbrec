@@ -3682,6 +3682,23 @@ fn laying_out_a_circuit_keeps_its_groups_but_opens_them() {
 }
 
 #[test]
+fn laying_out_with_no_labels_draws_a_bus_as_plain_wires() {
+    use dunbrec_io::tidy::{Flow, Labels, Options, tidy_schematic_with};
+    let e = crate::examples::examples()
+        .iter()
+        .find(|e| e.name == "74HC138 chaser")
+        .expect("the example");
+    let s = (e.build)();
+    assert!(!s.buses.is_empty());
+    let options = Options {
+        flow: Flow::LeftToRight,
+        labels: Labels::None,
+    };
+    let t = tidy_schematic_with(&s, options).expect("laid out");
+    assert!(t.buses.is_empty() && t.labels.is_empty());
+}
+
+#[test]
 fn a_bus_between_two_chips_is_laid_out_as_plain_wires() {
     use dunbrec_core::{ComponentKind, Point, Schematic};
     let mut s = Schematic::new();
