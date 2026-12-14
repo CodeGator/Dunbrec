@@ -20,9 +20,9 @@ the parameter sweeps.
   crossings are tried first or last, keeping what has fewer. Crossings in the examples went from
   52 to 42, and the Binary counter can now be redrawn. Still to do: moving parts to cut
   crossings, and a cap on time for very large circuits.
-- [ ] Tidy for circuits it refuses today, in stages. None of the 38 examples is refused now (before stage 1 it was 13); a circuit
-  with another kind of bus, or an import with unconnected pins or over 60 parts, still is.
-  Unconnected pins and more than 60 parts only affect imports; no example hits them.
+- [x] Tidy for circuits it refuses today, in stages (0.18.0). None of the 38 examples is refused now
+  (before stage 1 it was 13). Still refused: a bus that joins anything but a row of switches or
+  lights to one chip, or a circuit of more than 150 parts.
   - [x] Stage 1 (0.18.0): parts of more than 8 pins are let in. 33 of the 38 examples are now
     drawn. A drawing is refused if a part sits on another or a wire runs through one, and the
     retry search stops after a fixed amount of work (the 74HC157 takes about 2 s in a debug
@@ -47,8 +47,14 @@ the parameter sweeps.
     crossings. Not yet looked at in the app. Still open: any other kind of bus (between two
     chips, with more than two ends on a net) is refused, and so is turning the bus's taps off
     with "no labels" (the taps stay).
-  - [ ] Stage 5: imports. Allow unconnected pins (a lone pin is already drawn as a stub), and
-    raise the 60-part limit once routing is fast enough to afford it.
+  - [x] Stage 5 (0.18.0): imports. Pins left alone are accepted (no wire or label is drawn to
+    them, as in the source). The limit went from 60 to 150 parts. Speed was not the router's:
+    drawing a ladder of 100 parts took 15 s and failed, because each capacitor was met after
+    all the resistors and so ended up at the far end. Parts are now met with the simplest
+    neighbour first, and a circuit of up to 40 parts is drawn both ways with the neater kept
+    (the examples went from 57 to 53 crossings). 200 parts now take about 45 ms in a release
+    build, and 800 about a second, so the limit is about how readable a long strip is, not
+    time: say if you want it higher.
 - [ ] Align and distribute selected parts.
 - [ ] Wire auto-complete: drag from a pin and suggest where it goes (nearest compatible pin, a rail).
 - [ ] Hierarchical blocks: collapse a selection into a sub-circuit with its own symbol.

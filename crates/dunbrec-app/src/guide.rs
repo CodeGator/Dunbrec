@@ -140,7 +140,7 @@ const GUIDE: &[Section] = &[
                 "case nets lose the names you gave them. Dunbrec remembers your choices. Undo ",
                 "brings the old drawing back. A bus is kept when it joins a row of switches or ",
                 "lights to a chip; it will not redraw a circuit with any other bus, or with more ",
-                "than 60 parts, and says why."
+                "than 150 parts, and says why."
             ),
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",
@@ -415,7 +415,7 @@ const GUIDE: &[Section] = &[
         title: "Importing and exporting",
         text: &[
             "To bring in a design, choose File > Import SPICE netlist… or Import KiCad \
-             schematic…. Designs with up to 60 parts are drawn with wires. Larger ones are \
+             schematic…. Designs with up to 150 parts are drawn with wires. Larger ones are \
              connected using net labels. The original layout of a KiCad schematic is not kept.",
             "File > Export SPICE netlist… saves the circuit for use in other simulators.",
             "• Cannot be exported: Logic parts, microcontrollers, NE555 and TLC555 timers, \

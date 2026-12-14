@@ -586,9 +586,12 @@ fn one_pin_cells(pins: &[Point], at: Point) -> Vec<Point> {
         .collect()
 }
 
+/// The most parts of a circuit that is drawn both ways, to keep the neater.
+const BOTH_WAYS: usize = 40;
+
 /// The most parts an imported circuit is drawn with wires: more make a strip
 /// too wide to follow, and take long to route.
-pub const MOST_WIRED: usize = 60;
+pub const MOST_WIRED: usize = 150;
 
 /// Draw the parts of an imported circuit: with wires if there are few enough
 /// and the drawing joins exactly what they say, and otherwise joined by net
@@ -613,6 +616,11 @@ fn joins_as(s: &Schematic, parts: &[Part]) -> bool {
 /// false.
 fn joins_as_named(s: &Schematic, parts: &[Part], by_name: bool) -> bool {
     let netlist = build_netlist(s);
+    // How many pins are on each node: a pin left alone must be the only one.
+    let mut pins_on: HashMap<usize, usize> = HashMap::new();
+    for node in netlist.elements.iter().flat_map(|e| &e.nodes) {
+        *pins_on.entry(node.0).or_default() += 1;
+    }
     // The node each net came to, and the net each node stands for.
     let mut node_of = HashMap::new();
     let mut net_of = HashMap::new();
@@ -626,6 +634,9 @@ fn joins_as_named(s: &Schematic, parts: &[Part], by_name: bool) -> bool {
         };
         element.nodes.len() == part.nets.len()
             && part.nets.iter().zip(&element.nodes).all(|(net, &node)| {
+                if net == UNJOINED {
+                    return node.0 != 0 && pins_on.get(&node.0) == Some(&1);
+                }
                 let net = if is_ground(net) { "0" } else { net.as_str() };
                 let named_so = if net == "0" {
                     node.0 == 0
@@ -659,9 +670,41 @@ pub fn tidy_with_buses(
     flow: Flow,
     bus: &HashSet<String>,
 ) -> Option<Schematic> {
-    // Pins left alone are for the labelled layout.
-    let beyond = |p: &Part| p.nets.iter().any(|n| n == UNJOINED);
-    if parts.is_empty() || parts.iter().any(beyond) {
+    // Parts are met either side by side or along a chain, and neither is the
+    // better order for every circuit: draw a small one both ways and keep the
+    // neater. Side by side can leave long wires that are slow to route, so a big
+    // circuit is only drawn along its chains.
+    let mut best: Option<((usize, i32), Schematic)> = None;
+    let both = parts.len() <= BOTH_WAYS;
+    for depth_first in [true, false] {
+        if !both && !depth_first {
+            continue;
+        }
+        let Some(s) = tidy_once(parts, models.clone(), flow, bus, depth_first) else {
+            continue;
+        };
+        let length: i32 = s
+            .wires
+            .iter()
+            .map(|w| (w.a.x - w.b.x).abs() + (w.a.y - w.b.y).abs())
+            .sum();
+        let score = (wire_crossings(&s), length);
+        if best.as_ref().is_none_or(|b| score < b.0) {
+            best = Some((score, s));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// One way of drawing `parts`: see [`tidy_with_buses`].
+fn tidy_once(
+    parts: &[Part],
+    models: ModelLibrary,
+    flow: Flow,
+    bus: &HashSet<String>,
+    depth_first: bool,
+) -> Option<Schematic> {
+    if parts.is_empty() {
         return None;
     }
     let n = parts.len();
@@ -684,7 +727,8 @@ pub fn tidy_with_buses(
         }
     }
     let rail = |net: &str| rails.iter().any(|r| r == net);
-    let signal = |net: &str| !is_ground(net) && !rail(net);
+    // A pin left alone is on no net at all.
+    let signal = |net: &str| !is_ground(net) && !rail(net) && net != UNJOINED;
 
     // ---- what each part is, and how it is turned ----
     let mut class = Vec::with_capacity(n);
@@ -693,7 +737,7 @@ pub fn tidy_with_buses(
         let (c, t) = match (p.kind.pins().len(), &p.kind) {
             (2, kind) => {
                 let (a, b) = (p.nets[0].as_str(), p.nets[1].as_str());
-                if a == b {
+                if a == b && a != UNJOINED {
                     return None;
                 }
                 let (c, top) = if (rail(a) && is_ground(b)) || (is_ground(a) && rail(b)) {
@@ -794,18 +838,27 @@ pub fn tidy_with_buses(
         if std::mem::replace(&mut seen[root], true) {
             continue;
         }
-        // Depth first, so that a chain of parts stays together.
         let mut queue = VecDeque::from([root]);
-        while let Some(i) = queue.pop_back() {
+        while let Some(i) = if depth_first {
+            queue.pop_back()
+        } else {
+            queue.pop_front()
+        } {
             order.push(i);
+            let mut fresh = Vec::new();
             for net in parts[i].nets.iter().filter(|x| signal(x)) {
                 for &j in &by_net[net.as_str()] {
                     if !std::mem::replace(&mut seen[j], true) {
                         found_from[j] = Some(i);
-                        queue.push_back(j);
+                        fresh.push(j);
                     }
                 }
             }
+            // The ones with the fewest nets of their own are taken first: a
+            // resistor's capacitor to ground goes beside it, and the chain goes on.
+            let nets_of = |j: usize| parts[j].nets.iter().filter(|x| signal(x)).count();
+            fresh.sort_by_key(|&j| Reverse(nets_of(j)));
+            queue.extend(fresh);
         }
     }
     // A chip takes its signal in on the left and gives it out on the right, so
@@ -1058,6 +1111,9 @@ pub fn tidy_with_buses(
     for pl in &placed {
         let p = &parts[pl.part];
         for (k, net) in p.nets.iter().enumerate() {
+            if net == UNJOINED {
+                continue;
+            }
             let off = pin_offsets[pl.part][k];
             let at = pl.at + off;
             if is_ground(net) {
@@ -1658,6 +1714,131 @@ RL out 0 100k
         // However labelled, the parts are joined as before.
         for drawn in [&named, &all, &none] {
             assert!(joins_as_named(drawn, &list, false));
+        }
+    }
+
+    /// Prints how long it takes to draw bigger and bigger circuits.
+    #[test]
+    fn a_long_ladder_is_drawn_with_wires_in_good_time() {
+        // Each capacitor must go beside its resistor, not after all of them: met
+        // the other way, the long wires of a ladder this size could not be routed.
+        let mut text = String::from(
+            "V1 n0 0 5
+",
+        );
+        for i in 0..MOST_WIRED / 2 - 1 {
+            text.push_str(&format!(
+                "R{i} n{i} n{} 1k
+C{i} n{} 0 1n
+",
+                i + 1,
+                i + 1
+            ));
+        }
+        let list = parts(&text);
+        let start = std::time::Instant::now();
+        let (s, wired) = draw(&list, ModelLibrary::new());
+        assert!(wired && joins_as(&s, &list));
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(wire_crossings(&s), 0);
+    }
+
+    #[test]
+    fn pins_left_alone_do_not_stop_a_circuit_being_drawn_with_wires() {
+        let mut list = parts(
+            "V1 in 0 5
+R1 in a 1k
+R2 a b 1k
+R3 b 0 1k
+R4 a 0 2k
+",
+        );
+        // R2 is left hanging at one end, and R4 at both.
+        list[2].nets[1] = UNJOINED.to_string();
+        list[4].nets = vec![UNJOINED.to_string(), UNJOINED.to_string()];
+        let (s, wired) = draw(&list, ModelLibrary::new());
+        assert!(wired);
+        assert!(joins_as(&s, &list));
+        // The lone pins stay alone: no wire or label is drawn to them.
+        let netlist = build_netlist(&s);
+        assert!(netlist.nodes.iter().all(|n| n.name != "-"));
+    }
+
+    #[test]
+    fn a_pin_that_is_not_alone_is_not_accepted_as_left_alone() {
+        let mut want = parts(
+            "V1 in 0 5
+R1 in a 1k
+R2 a 0 1k
+",
+        );
+        want[2].nets[0] = UNJOINED.to_string();
+        // R2's first pin is joined to R1 here, so it is not left alone.
+        let joined = parts(
+            "V1 in 0 5
+R1 in a 1k
+R2 a 0 1k
+",
+        );
+        let drawn = draw(&joined, ModelLibrary::new()).0;
+        assert!(!joins_as(&drawn, &want));
+    }
+
+    #[test]
+    #[ignore = "prints a report"]
+    fn scaling_probe() {
+        let ladder = |n: usize| {
+            let mut t = String::from(
+                "V1 n0 0 5
+",
+            );
+            for i in 0..n / 2 {
+                t.push_str(&format!(
+                    "R{i} n{i} n{} 1k
+C{i} n{} 0 1n
+",
+                    i + 1,
+                    i + 1
+                ));
+            }
+            parts(&t)
+        };
+        let stages = |n: usize| {
+            let mut t = String::from(
+                "V1 vcc 0 12
+VIN in0 0 SIN(0 10m 1k)
+.model QN NPN
+",
+            );
+            for i in 0..n / 5 {
+                t.push_str(&format!(
+                    "C{i}a in{i} b{i} 10u
+R{i}a vcc b{i} 47k
+R{i}b b{i} 0 10k
+RC{i} vcc in{} 4.7k
+Q{i} in{} b{i} 0 QN
+",
+                    i + 1,
+                    i + 1
+                ));
+            }
+            parts(&t)
+        };
+        for (name, make) in [
+            ("ladder", &ladder as &dyn Fn(usize) -> Vec<Part>),
+            ("stages", &stages),
+        ] {
+            for n in [100usize, 200, 400, 800] {
+                let list = make(n);
+                let start = std::time::Instant::now();
+                let t = tidy(&list, ModelLibrary::new());
+                println!(
+                    "{name} {n:>3} parts ({}): {} ms, {}",
+                    list.len(),
+                    start.elapsed().as_millis(),
+                    if t.is_some() { "drawn" } else { "refused" }
+                );
+            }
         }
     }
 }
