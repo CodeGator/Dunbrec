@@ -3,8 +3,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use dunbrec_core::{
-    BusId, ComponentId, ComponentKind, Diagnostic, LabelId, NetLabel, Netlist, NodeId, Point,
-    Rotation, Schematic, Waveform, WireId,
+    BusId, ComponentId, ComponentKind, Diagnostic, Group, GroupId, LabelId, NetLabel, Netlist,
+    NodeId, Point, Rotation, Schematic, Waveform, WireId,
     units::{format_ratio, format_value},
 };
 use egui::{
@@ -28,6 +28,8 @@ pub(crate) enum Item {
     Wire(WireId),
     Label(LabelId),
     Bus(BusId),
+    /// A group of parts, drawn as one box while it is collapsed.
+    Group(GroupId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -301,6 +303,9 @@ pub(crate) struct Canvas {
     /// Point where the user clicked with the label tool; the app asks for a
     /// name and then calls [`Canvas::take_label_request`].
     label_request: Option<Point>,
+    /// Set when the user asks to group the selection; the app asks for a
+    /// name and then groups the selection.
+    pub(crate) group_request: bool,
     /// Internal clipboard, and how many times it has been pasted (each
     /// paste lands a little further along so copies do not stack).
     pub clipboard: Option<Clipboard>,
@@ -334,6 +339,7 @@ impl Default for Canvas {
             reversed: false,
             drag: None,
             label_request: None,
+            group_request: false,
             probe_request: None,
             held_button: None,
             borrowed: None,
@@ -546,8 +552,69 @@ fn wires_of_labelled_nets(
         .collect()
 }
 
+/// The area a group's parts take up, in grid units.
+pub(crate) fn group_box(s: &Schematic, g: &Group) -> Option<Rect> {
+    let parts = s
+        .components
+        .iter()
+        .filter(|c| g.components.contains(&c.id))
+        .map(symbols::bounds);
+    let wires = s
+        .wires
+        .iter()
+        .filter(|w| g.wires.contains(&w.id))
+        .map(|w| Rect::from_two_pos(to_pos(w.a), to_pos(w.b)));
+    let labels = s
+        .labels
+        .iter()
+        .filter(|l| g.labels.contains(&l.id))
+        .map(|l| text_area(s, l));
+    parts
+        .chain(wires)
+        .chain(labels)
+        .reduce(Rect::union)
+        .map(|r| r.expand(0.6))
+}
+
+/// The parts, wires and labels a group stands for.
+fn group_members(g: &Group) -> impl Iterator<Item = Item> + '_ {
+    g.components
+        .iter()
+        .map(|&i| Item::Component(i))
+        .chain(g.wires.iter().map(|&i| Item::Wire(i)))
+        .chain(g.labels.iter().map(|&i| Item::Label(i)))
+}
+
+/// `items` with each group replaced by what it holds.
+pub(crate) fn expanded(s: &Schematic, items: &BTreeSet<Item>) -> BTreeSet<Item> {
+    let mut out = BTreeSet::new();
+    for &item in items {
+        match item {
+            Item::Group(id) => {
+                if let Some(g) = s.groups.iter().find(|g| g.id == id) {
+                    out.extend(group_members(g));
+                }
+            }
+            other => {
+                out.insert(other);
+            }
+        }
+    }
+    out
+}
+
+/// Whether a group's parts are hidden behind its box.
+fn collapsed_box(s: &Schematic, g: &Group) -> Option<Rect> {
+    g.collapsed.then(|| group_box(s, g)).flatten()
+}
+
 /// Topmost item at grid position `p`.
 pub(crate) fn hit_test(s: &Schematic, p: Pos2) -> Option<Item> {
+    for g in s.groups.iter().rev() {
+        if collapsed_box(s, g).is_some_and(|r| r.contains(p)) {
+            return Some(Item::Group(g.id));
+        }
+    }
     // Labels and wires are thin, so test them before component boxes.
     for l in s.labels.iter().rev() {
         if text_area(s, l).contains(p) {
@@ -581,18 +648,30 @@ pub(crate) fn hit_test(s: &Schematic, p: Pos2) -> Option<Item> {
 /// Items lying entirely inside `rect` (grid units).
 pub(crate) fn items_in_rect(s: &Schematic, rect: Rect) -> Vec<Item> {
     let mut items = Vec::new();
+    let mut hidden = BTreeSet::new();
+    for g in &s.groups {
+        if let Some(r) = collapsed_box(s, g) {
+            hidden.extend(group_members(g));
+            if rect.contains_rect(r) {
+                items.push(Item::Group(g.id));
+            }
+        }
+    }
     for c in &s.components {
-        if rect.contains_rect(symbols::bounds(c)) {
+        if !hidden.contains(&Item::Component(c.id)) && rect.contains_rect(symbols::bounds(c)) {
             items.push(Item::Component(c.id));
         }
     }
     for w in &s.wires {
-        if rect.contains(to_pos(w.a)) && rect.contains(to_pos(w.b)) {
+        if !hidden.contains(&Item::Wire(w.id))
+            && rect.contains(to_pos(w.a))
+            && rect.contains(to_pos(w.b))
+        {
             items.push(Item::Wire(w.id));
         }
     }
     for l in &s.labels {
-        if rect.contains(to_pos(l.position)) {
+        if !hidden.contains(&Item::Label(l.id)) && rect.contains(to_pos(l.position)) {
             items.push(Item::Label(l.id));
         }
     }
@@ -683,6 +762,7 @@ pub(crate) fn route(a: Point, b: Point) -> Vec<(Point, Point)> {
 /// labels: those that follow when the selection moves, so that connections are
 /// kept. To be asked once, before the move begins.
 fn joined_to(s: &Schematic, items: &BTreeSet<Item>) -> Joined {
+    let items = &expanded(s, items);
     let mut moving: Vec<Point> = Vec::new();
     // A bus takes its taps with it, and the wires on them.
     let mut labels = Vec::new();
@@ -717,7 +797,7 @@ fn joined_to(s: &Schematic, items: &BTreeSet<Item>) -> Joined {
                     moving.push(l.position);
                 }
             }
-            Item::Bus(_) => {}
+            Item::Bus(_) | Item::Group(_) => {}
         }
     }
     let mut ends = Vec::new();
@@ -740,6 +820,7 @@ fn joined_to(s: &Schematic, items: &BTreeSet<Item>) -> Joined {
 
 /// Move the selected items by `d`, and the wire ends `joined` to them.
 fn move_items(s: &mut Schematic, items: &BTreeSet<Item>, joined: &Joined, d: Point) {
+    let items = &expanded(s, items);
     for c in &mut s.components {
         if items.contains(&Item::Component(c.id)) {
             c.position = c.position + d;
@@ -786,6 +867,7 @@ pub(crate) struct Clipboard {
 
 /// Copy the selected items, or `None` if nothing is selected.
 pub(crate) fn copy_items(s: &Schematic, items: &BTreeSet<Item>) -> Option<Clipboard> {
+    let items = &expanded(s, items);
     let components: Vec<_> = s
         .components
         .iter()
@@ -881,6 +963,7 @@ pub(crate) fn toggle_switch(s: &mut Schematic, id: ComponentId) {
 }
 
 pub(crate) fn delete_items(s: &mut Schematic, items: &BTreeSet<Item>) {
+    let items = &expanded(s, items);
     s.components
         .retain(|c| !items.contains(&Item::Component(c.id)));
     s.wires.retain(|w| !items.contains(&Item::Wire(w.id)));
@@ -898,6 +981,7 @@ pub(crate) fn delete_items(s: &mut Schematic, items: &BTreeSet<Item>) {
         !items.contains(&Item::Label(l.id))
             && (!taps.contains(&l.id) || buses.iter().any(|b| b.contains(l.position)))
     });
+    s.prune_groups();
 }
 
 /// Drag-and-drop payload: a part dragged from the palette onto the canvas.
@@ -2024,6 +2108,7 @@ impl Canvas {
                 );
             }
         }
+        self.draw_groups(&p, s, &colors);
         for a in annotations {
             let font = FontId::monospace(12.0);
             let galley = painter.layout_no_wrap(a.text.clone(), font, colors.annotation_fg);
@@ -2336,6 +2421,74 @@ impl Canvas {
             Stroke::new(1.0_f32, colors.text),
             StrokeKind::Outside,
         );
+    }
+
+    /// Collapsed groups as boxes over their parts, with a pin where each
+    /// wire from outside meets the edge; expanded ones as an outline.
+    fn draw_groups(&self, p: &Painter, s: &Schematic, colors: &Palette) {
+        let painter = p.painter;
+        for g in &s.groups {
+            let Some(area) = group_box(s, g) else {
+                continue;
+            };
+            let shown = Rect::from_min_max(p.screen(area.min), p.screen(area.max));
+            let selected = self.selection.contains(&Item::Group(g.id));
+            let color = if selected {
+                colors.selected
+            } else {
+                colors.symbol
+            };
+            let font = FontId::proportional((self.camera.scale * 0.8).clamp(10.0, 18.0));
+            if !g.collapsed {
+                painter.rect_stroke(
+                    shown,
+                    4.0,
+                    Stroke::new(1.0_f32, colors.ghost),
+                    egui::StrokeKind::Outside,
+                );
+                painter.text(shown.left_top(), Align2::LEFT_BOTTOM, &g.name, font, color);
+                continue;
+            }
+            painter.rect_filled(shown, 4.0, colors.background);
+            painter.rect_stroke(
+                shown,
+                4.0,
+                Stroke::new(2.0_f32, color),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(shown.center(), Align2::CENTER_CENTER, &g.name, font, color);
+            let inside = |q: Point| area.contains(to_pos(q));
+            let mut pins: Vec<Point> = Vec::new();
+            for w in s.wires.iter().filter(|w| !g.wires.contains(&w.id)) {
+                for (end, far) in [(w.a, w.b), (w.b, w.a)] {
+                    if inside(end) && !inside(far) {
+                        pins.push(end);
+                    }
+                }
+            }
+            pins.sort();
+            pins.dedup();
+            for q in pins {
+                let at = p.screen(to_pos(q));
+                let edge = pos2(
+                    at.x.clamp(shown.left(), shown.right()),
+                    at.y.clamp(shown.top(), shown.bottom()),
+                );
+                // The way out: to whichever side is nearest.
+                let gaps = [
+                    ((at.x - shown.left()).abs(), pos2(shown.left(), at.y)),
+                    ((at.x - shown.right()).abs(), pos2(shown.right(), at.y)),
+                    ((at.y - shown.top()).abs(), pos2(at.x, shown.top())),
+                    ((at.y - shown.bottom()).abs(), pos2(at.x, shown.bottom())),
+                ];
+                let out = gaps
+                    .iter()
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+                    .map_or(edge, |g| g.1);
+                painter.line_segment([at, out], Stroke::new(p.stroke_width(), colors.wire));
+                painter.circle_filled(out, 3.0, colors.wire);
+            }
+        }
     }
 
     fn draw_grid(&self, painter: &egui::Painter, rect: Rect, colors: &Palette) {

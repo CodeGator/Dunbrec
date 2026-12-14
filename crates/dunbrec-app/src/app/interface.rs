@@ -228,6 +228,36 @@ impl DunbrecApp {
                             ui.separator();
                             if ui
                                 .add_enabled(
+                                    self.circuit_in_front() && self.active().can_group(),
+                                    egui::Button::new("Group").shortcut_text("Ctrl+G"),
+                                )
+                                .on_hover_text(
+                                    "Gather the selected parts under a name, drawn as one box. The circuit does not change.",
+                                )
+                                .clicked()
+                            {
+                                self.group_name = "Block".into();
+                                self.active_mut().canvas.group_request = true;
+                                ui.close();
+                            }
+                            let in_group = self.circuit_in_front() && self.active().has_selected_group();
+                            if ui
+                                .add_enabled(in_group, egui::Button::new("Collapse or expand group"))
+                                .clicked()
+                            {
+                                self.active_mut().toggle_group();
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(in_group, egui::Button::new("Ungroup").shortcut_text("Ctrl+Shift+G"))
+                                .clicked()
+                            {
+                                self.active_mut().ungroup_selection();
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
+                                .add_enabled(
                                     self.circuit_in_front(),
                                     egui::Button::new("Layout circuit…"),
                                 )
@@ -705,6 +735,37 @@ impl DunbrecApp {
                 let name = std::mem::take(&mut self.label_name).trim().to_string();
                 if let (0, Some(at), false) = (choice, at, name.is_empty()) {
                     self.active_mut().doc.edit(|s| s.add_label(name, at));
+                }
+            }
+        }
+
+        if self.circuit_open && self.active().canvas.group_request {
+            let answer = Dialog {
+                id: "group",
+                kind: dialog::Kind::Question,
+                title: "Group",
+                buttons: &["OK", "Cancel"],
+                default: 0,
+                cancel: Some(1),
+            }
+            .show(ctx, |ui| {
+                dialog::paragraph(
+                    ui,
+                    "Name this group. It is drawn as one box until you expand it.",
+                );
+                ui.add_space(8.0);
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.group_name)
+                        .hint_text("e.g. Power supply")
+                        .desired_width(f32::INFINITY),
+                );
+                r.request_focus();
+            });
+            if let Some(choice) = answer {
+                self.active_mut().canvas.group_request = false;
+                let name = std::mem::take(&mut self.group_name).trim().to_string();
+                if choice == 0 && !name.is_empty() {
+                    self.active_mut().group_selection(&name);
                 }
             }
         }

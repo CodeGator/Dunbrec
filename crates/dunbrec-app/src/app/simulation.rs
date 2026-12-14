@@ -75,6 +75,12 @@ impl DunbrecApp {
         if pressed(cmd(Key::A)) {
             self.active_mut().select_all();
         }
+        if pressed(cmd_shift(Key::G)) {
+            self.active_mut().ungroup_selection();
+        } else if pressed(cmd(Key::G)) && self.active().can_group() {
+            self.group_name = "Block".into();
+            self.active_mut().canvas.group_request = true;
+        }
         let plain = |key| ctx.input(|i| i.key_pressed(key) && i.modifiers.is_none());
         if plain(Key::W) {
             self.active_mut().canvas.tool = Tool::Wire;

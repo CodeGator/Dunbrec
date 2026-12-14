@@ -148,6 +148,14 @@ const GUIDE: &[Section] = &[
                 "pin, or a supply label for a supply pin. Press Tab to draw it. Clicking carries on ",
                 "as usual, and nothing is joined unless you press Tab."
             ),
+            concat!(
+                "• Group: Select some parts and choose Edit > Group (Ctrl+G), then name it. They ",
+                "are drawn as one box, with a pin where each wire from outside meets it. The ",
+                "circuit does not change, so it simulates exactly as before. Select the box and ",
+                "choose Collapse or expand group to see inside, Ungroup (Ctrl+Shift+G) to break it ",
+                "up. Moving, copying or deleting the box does the same to what is in it. Laying ",
+                "out the circuit ungroups it. A group is not a part you can use again."
+            ),
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",
             "• Values: Change them in the Properties panel. You can type values such as 4k7, \

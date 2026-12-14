@@ -3548,6 +3548,51 @@ fn the_layout_window_lays_out_with_the_chosen_style_and_remembers_it() {
 }
 
 #[test]
+fn a_group_is_one_box_that_leaves_the_circuit_as_it_was() {
+    use crate::canvas::{self, Item};
+    let mut f = fixture("group-box");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    let before = f.rig.app.active().doc.schematic().clone();
+    let parts = before.components.len();
+    assert!(parts >= 2);
+    f.rig.app.active_mut().select_all();
+    assert!(f.rig.app.active().can_group());
+    f.rig.app.active_mut().group_selection("Divider");
+    let s = f.rig.app.active().doc.schematic().clone();
+    assert_eq!(s.groups.len(), 1);
+    assert!(s.groups[0].collapsed);
+    assert_eq!(s.components, before.components, "no part moved");
+    assert_eq!(s.wires, before.wires);
+    // The box is what is found where the parts are, and it is what is selected.
+    let gid = s.groups[0].id;
+    let area = canvas::group_box(&s, &s.groups[0]).expect("a box");
+    assert_eq!(canvas::hit_test(&s, area.center()), Some(Item::Group(gid)));
+    assert_eq!(
+        f.rig.app.active().canvas.selection,
+        std::collections::BTreeSet::from([Item::Group(gid)])
+    );
+    // A box in a box-select takes its parts with it, once.
+    assert_eq!(
+        canvas::items_in_rect(&s, area.expand(1.0)),
+        vec![Item::Group(gid)]
+    );
+    // Expanded, the parts can be picked again.
+    f.rig.app.active_mut().toggle_group();
+    assert!(!f.rig.app.active().doc.schematic().groups[0].collapsed);
+    f.rig.app.active_mut().toggle_group();
+    // Deleting the box deletes what is in it, and the group with it.
+    f.rig.app.active_mut().delete_selection();
+    let s = f.rig.app.active().doc.schematic();
+    assert!(s.components.is_empty() && s.groups.is_empty());
+    f.rig.app.active_mut().doc.undo();
+    assert_eq!(f.rig.app.active().doc.schematic().groups.len(), 1);
+    f.rig.app.active_mut().canvas.selection = std::collections::BTreeSet::from([Item::Group(gid)]);
+    f.rig.app.active_mut().ungroup_selection();
+    assert!(f.rig.app.active().doc.schematic().groups.is_empty());
+}
+
+#[test]
 fn a_chip_is_drawn_between_what_feeds_it_and_what_it_feeds() {
     let e = crate::examples::examples()
         .iter()

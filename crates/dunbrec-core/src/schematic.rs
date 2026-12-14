@@ -99,6 +99,9 @@ pub struct LabelId(pub u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct BusId(pub u32);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct GroupId(pub u32);
+
 /// Which simulation domain a pin belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PinDomain {
@@ -2290,6 +2293,22 @@ impl Component {
     }
 }
 
+/// Parts, wires and labels gathered under a name. When collapsed the drawing
+/// shows one box in their place; the circuit itself does not change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: GroupId,
+    pub name: String,
+    #[serde(default)]
+    pub components: Vec<ComponentId>,
+    #[serde(default)]
+    pub wires: Vec<WireId>,
+    #[serde(default)]
+    pub labels: Vec<LabelId>,
+    #[serde(default)]
+    pub collapsed: bool,
+}
+
 /// A straight wire segment. Wires connect at their endpoints; an endpoint (or
 /// pin, or label) touching the middle of a wire forms a T-junction. Two wires
 /// that merely cross are *not* connected.
@@ -2400,6 +2419,8 @@ pub struct Schematic {
     pub labels: Vec<NetLabel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buses: Vec<Bus>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
     #[serde(default)]
     pub models: ModelLibrary,
     /// Firmware source files by name. Files saved before this field existed
@@ -2453,7 +2474,8 @@ impl Schematic {
             .map(|c| c.id.0)
             .chain(self.wires.iter().map(|w| w.id.0))
             .chain(self.labels.iter().map(|l| l.id.0))
-            .chain(self.buses.iter().map(|b| b.id.0));
+            .chain(self.buses.iter().map(|b| b.id.0))
+            .chain(self.groups.iter().map(|g| g.id.0));
         for id in ids {
             if id >= ID_LIMIT || !seen.insert(id) {
                 return Err("an item's number is repeated or out of range");
@@ -2487,6 +2509,7 @@ impl Schematic {
             .chain(self.wires.iter().map(|w| w.id.0))
             .chain(self.labels.iter().map(|l| l.id.0))
             .chain(self.buses.iter().map(|b| b.id.0))
+            .chain(self.groups.iter().map(|g| g.id.0))
             .max()
             .map_or(0, |m| m + 1);
         let id = self.next_id.max(floor);
@@ -2539,6 +2562,42 @@ impl Schematic {
         let id = BusId(self.alloc_id());
         self.buses.push(Bus { id, a, b });
         id
+    }
+
+    /// Gather the given parts, wires and labels under `name`, expanded.
+    pub fn add_group(
+        &mut self,
+        name: &str,
+        components: Vec<ComponentId>,
+        wires: Vec<WireId>,
+        labels: Vec<LabelId>,
+    ) -> GroupId {
+        let id = GroupId(self.alloc_id());
+        self.groups.push(Group {
+            id,
+            name: name.to_string(),
+            components,
+            wires,
+            labels,
+            collapsed: false,
+        });
+        id
+    }
+
+    /// Forget members that are gone, and groups left empty.
+    pub fn prune_groups(&mut self) {
+        let (c, w, l) = (
+            self.components.iter().map(|c| c.id).collect::<HashSet<_>>(),
+            self.wires.iter().map(|w| w.id).collect::<HashSet<_>>(),
+            self.labels.iter().map(|l| l.id).collect::<HashSet<_>>(),
+        );
+        for g in &mut self.groups {
+            g.components.retain(|i| c.contains(i));
+            g.wires.retain(|i| w.contains(i));
+            g.labels.retain(|i| l.contains(i));
+        }
+        self.groups
+            .retain(|g| !(g.components.is_empty() && g.wires.is_empty() && g.labels.is_empty()));
     }
 
     /// Which bus each segment belongs to, as a number shared by the segments

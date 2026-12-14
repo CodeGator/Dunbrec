@@ -1478,6 +1478,8 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
     out.wires.clear();
     out.labels.clear();
     out.buses.clear();
+    // The parts are moved and every wire is new: a group would hold nothing.
+    out.groups.clear();
     out.components
         .retain(|c| !matches!(c.kind, ComponentKind::Ground | ComponentKind::Junction));
     for c in &mut out.components {

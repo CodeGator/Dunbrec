@@ -977,9 +977,100 @@ impl OpenCircuit {
 
     /// Turn the selected parts, or mirror them.
     pub(crate) fn transform_selection(&mut self, mirror: bool) {
-        let items = self.canvas.selection.clone();
+        let items = canvas::expanded(self.doc.schematic(), &self.canvas.selection);
         self.doc
             .edit(|s| canvas::transform_components(s, &items, mirror));
+    }
+
+    /// Whether the selection holds enough to make a group of: two parts.
+    pub(crate) fn can_group(&self) -> bool {
+        let items = canvas::expanded(self.doc.schematic(), &self.canvas.selection);
+        items
+            .iter()
+            .filter(|i| matches!(i, Item::Component(_)))
+            .count()
+            >= 2
+    }
+
+    /// Gather the selection under `name`, collapsed to one box.
+    pub(crate) fn group_selection(&mut self, name: &str) {
+        let items = canvas::expanded(self.doc.schematic(), &self.canvas.selection);
+        let (mut parts, mut wires, mut labels) = (Vec::new(), Vec::new(), Vec::new());
+        for item in items {
+            match item {
+                Item::Component(i) => parts.push(i),
+                Item::Wire(i) => wires.push(i),
+                Item::Label(i) => labels.push(i),
+                Item::Bus(_) | Item::Group(_) => {}
+            }
+        }
+        if parts.len() < 2 {
+            return;
+        }
+        let id = self.doc.edit(|s| {
+            // A part belongs to one group.
+            for g in &mut s.groups {
+                g.components.retain(|c| !parts.contains(c));
+                g.wires.retain(|w| !wires.contains(w));
+                g.labels.retain(|l| !labels.contains(l));
+            }
+            s.prune_groups();
+            let id = s.add_group(name, parts, wires, labels);
+            if let Some(g) = s.groups.iter_mut().find(|g| g.id == id) {
+                g.collapsed = true;
+            }
+            id
+        });
+        self.canvas.selection = std::collections::BTreeSet::from([Item::Group(id)]);
+    }
+
+    /// The groups the selection touches: a selected box, or a selected part
+    /// inside one.
+    fn selected_groups(&self) -> Vec<dunbrec_core::GroupId> {
+        let s = self.doc.schematic();
+        let sel = &self.canvas.selection;
+        s.groups
+            .iter()
+            .filter(|g| {
+                sel.contains(&Item::Group(g.id))
+                    || g.components
+                        .iter()
+                        .any(|&c| sel.contains(&Item::Component(c)))
+            })
+            .map(|g| g.id)
+            .collect()
+    }
+
+    pub(crate) fn has_selected_group(&self) -> bool {
+        !self.selected_groups().is_empty()
+    }
+
+    /// Show or hide what is inside the selected groups.
+    pub(crate) fn toggle_group(&mut self) {
+        let ids = self.selected_groups();
+        self.doc.edit(|s| {
+            for g in s.groups.iter_mut().filter(|g| ids.contains(&g.id)) {
+                g.collapsed = !g.collapsed;
+            }
+        });
+        // What was selected may now be out of sight: select the box instead.
+        let s = self.doc.schematic();
+        let boxes: Vec<_> = s
+            .groups
+            .iter()
+            .filter(|g| g.collapsed && ids.contains(&g.id))
+            .map(|g| Item::Group(g.id))
+            .collect();
+        if !boxes.is_empty() {
+            self.canvas.selection = boxes.into_iter().collect();
+        }
+    }
+
+    /// Break the selected groups up; the parts stay where they are.
+    pub(crate) fn ungroup_selection(&mut self) {
+        let ids = self.selected_groups();
+        self.doc.edit(|s| s.groups.retain(|g| !ids.contains(&g.id)));
+        self.prune_selection();
     }
 
     pub(crate) fn select_all(&mut self) {
@@ -1002,6 +1093,7 @@ impl OpenCircuit {
             Item::Wire(id) => s.wires.iter().any(|w| w.id == *id),
             Item::Label(id) => s.labels.iter().any(|l| l.id == *id),
             Item::Bus(id) => s.buses.iter().any(|b| b.id == *id),
+            Item::Group(id) => s.groups.iter().any(|g| g.id == *id),
         });
     }
 }

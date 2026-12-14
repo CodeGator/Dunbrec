@@ -531,6 +531,7 @@ impl DunbrecApp {
             || self.shared_edit.is_some()
             || self.assign_ask.is_some()
             || (self.circuit_open && self.active().canvas.has_label_request())
+            || (self.circuit_open && self.active().canvas.group_request)
     }
 
     /// Put the active circuit's tab in front, adding or removing circuit tabs

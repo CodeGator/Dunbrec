@@ -58,7 +58,10 @@ the parameter sweeps.
 - [x] Wire auto-complete (0.18.0): once a wire is started at a pin, a faint wire shows the one likely
   target (nearest free pin; ground symbol for a ground pin; supply label for VCC/VDD) and Tab draws it.
   Nothing is joined without Tab. Still to do: suggestions from a wire end, not only a pin.
-- [ ] Hierarchical blocks: collapse a selection into a sub-circuit with its own symbol.
+- [x] Hierarchical blocks (0.18.0): Edit > Group collapses selected parts to a named box with a pin where
+  each outside wire meets it; expand to see inside. The parts stay in the one circuit, so the
+  simulation does not change. Still to do: pins named for their nets, a group that can be used
+  again as a part, and groups that survive Layout circuit.
 
 ## Simulation
 
