@@ -151,14 +151,14 @@ const GUIDE: &[Section] = &[
             ),
             concat!(
                 "• Layout and buses: A bus is kept when it joins a row of switches or lights to a ",
-                "chip; it is drawn between them with a tap of each net's name at both ends. Turning ",
+                "chip; it is drawn between them with a tap of each net's name at both ends. Any other ",
+                "bus, such as one between two chips, is drawn as plain wires. Turning ",
                 "labels off does not remove those taps. A group keeps its parts but is opened, ",
                 "because the parts may now have others between them."
             ),
             concat!(
-                "• When Layout will not: It refuses a circuit with any other kind of bus, with more ",
-                "than 150 parts, or that it cannot draw without a part on a part or a wire through ",
-                "one, and says why. Nothing changes then. Very large circuits are drawn as a long ",
+                "• When Layout will not: It refuses a circuit with more than 150 parts, or that it ",
+                "cannot draw without a part on a part or a wire through one, and says why. Nothing changes then. Very large circuits are drawn as a long ",
                 "strip, which is hard to read; the limit is about that, not about time."
             ),
             concat!(

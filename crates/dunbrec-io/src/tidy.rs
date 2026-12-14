@@ -1259,8 +1259,17 @@ fn tidy_once(
             let Some(id) = net_names.iter().position(|n| n == name) else {
                 continue;
             };
-            let j = (0..n).find(|&j| leaf[j].is_some() && parts[j].nets[0] == *name)?;
-            let (chip, k, left) = leaf[j]?;
+            // Only a switch or a light to a chip pin goes along a bus: any other
+            // net of a bus is drawn as a plain wire.
+            if terms[id].len() != 2 {
+                continue;
+            }
+            let Some(j) = (0..n).find(|&j| leaf[j].is_some() && parts[j].nets[0] == *name) else {
+                continue;
+            };
+            let Some((chip, k, left)) = leaf[j] else {
+                continue;
+            };
             let leaf_pin = at_of(j)? + pin_offsets[j][0];
             let chip_pin = at_of(chip)? + pin_offsets[chip][k];
             bus_net[id] = true;
@@ -1268,12 +1277,6 @@ fn tidy_once(
                 .entry((chip, left))
                 .or_default()
                 .push((id, leaf_pin, chip_pin));
-        }
-        // Every net asked for must have been found, or it would be left undrawn.
-        if bus_net.iter().filter(|b| **b).count()
-            != bus.iter().filter(|n| net_names.contains(n)).count()
-        {
-            return None;
         }
         let mut lane_list: Vec<_> = lanes.into_iter().collect();
         lane_list.sort_by_key(|((chip, left), _)| (*chip, *left));
@@ -1529,12 +1532,7 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
         .map(|n| n.name.clone())
         .collect();
     let Some(fresh) = tidy_with_buses(&parts, s.models.clone(), options.flow, &bus) else {
-        return Err(if bus.is_empty() {
-            "its parts do not fit the way circuits are drawn here"
-        } else {
-            "its parts, or a bus that joins more than a switch or a light to a chip pin, do not fit the way circuits are drawn here"
-        }
-        .into());
+        return Err("its parts do not fit the way circuits are drawn here".into());
     };
 
     // Keep the circuit itself, and take only the drawing from the new one.

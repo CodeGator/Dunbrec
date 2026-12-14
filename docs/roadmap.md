@@ -10,8 +10,8 @@ Suggested first two: "why isn't this working?" checks, and the rest of the param
 
 ## Layout and editing
 
-- [ ] Layout: buses of other kinds (between two chips, with more than two ends on a net), and
-  turning labels off for a bus's taps.
+- [ ] Layout: turning labels off for a bus's taps, and keeping a bus between two chips as a bus
+  (today it is drawn as plain wires).
 - [ ] Layout: a part with two pins, one on a chip pin, follows the chip only by being next to it in
   the order.
 - [ ] Groups: pins named for their nets, and use again as a part.

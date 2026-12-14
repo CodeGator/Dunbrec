@@ -3682,6 +3682,37 @@ fn laying_out_a_circuit_keeps_its_groups_but_opens_them() {
 }
 
 #[test]
+fn a_bus_between_two_chips_is_laid_out_as_plain_wires() {
+    use dunbrec_core::{ComponentKind, Point, Schematic};
+    let mut s = Schematic::new();
+    let a = s.add_component(ComponentKind::Hc595, Point::new(0, 0));
+    let b = s.add_component(ComponentKind::Hc595, Point::new(40, 0));
+    let pins = |s: &Schematic, id, right: bool| -> Vec<Point> {
+        let c = s.component(id).unwrap();
+        c.pin_positions()
+            .filter(|&(_, p)| (p.x > c.position.x) == right && p.x != c.position.x)
+            .map(|(_, p)| p)
+            .take(3)
+            .collect()
+    };
+    let (from, to) = (pins(&s, a, true), pins(&s, b, false));
+    assert_eq!((from.len(), to.len()), (3, 3));
+    s.add_bus(Point::new(20, -20), Point::new(20, 40));
+    for (i, (p, q)) in from.iter().zip(&to).enumerate() {
+        for end in [*p, *q] {
+            let tap = Point::new(20, end.y);
+            s.add_wire(end, tap);
+            s.add_label(format!("N{i}"), tap);
+        }
+    }
+    let laid = dunbrec_io::tidy::tidy_schematic(&s).expect("is laid out, not refused");
+    assert!(laid.buses.is_empty(), "drawn as plain wires");
+    let before = dunbrec_core::netlist::build_netlist(&s);
+    let after = dunbrec_core::netlist::build_netlist(&laid);
+    assert_eq!(before.elements.len(), after.elements.len());
+}
+
+#[test]
 fn a_chip_is_drawn_between_what_feeds_it_and_what_it_feeds() {
     let e = crate::examples::examples()
         .iter()
