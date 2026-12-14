@@ -1,5 +1,8 @@
 //! Wire auto-complete: where a wire started at a pin most likely goes.
 
+use std::collections::HashSet;
+
+use dunbrec_core::schematic::PinDef;
 use dunbrec_core::{ComponentKind, PinDomain, Point, Schematic};
 
 /// How far away (in grid units, along the axes) a target may be.
@@ -30,15 +33,43 @@ fn distance(a: Point, b: Point) -> i32 {
     (a.x - b.x).abs() + (a.y - b.y).abs()
 }
 
-/// The one place a wire begun at the pin at `start` should go, if there is a
-/// sensible one. Never suggests a pin that is already wired, a pin of the
+/// The pins a wire begun at `start` already reaches, along wires: the parts
+/// they belong to, and the pin to go by (the one at `start` if there is one).
+fn origin(s: &Schematic, start: Point) -> Option<(HashSet<usize>, &'static PinDef)> {
+    let mut reached = HashSet::from([start]);
+    loop {
+        let before = reached.len();
+        for w in &s.wires {
+            if reached
+                .iter()
+                .any(|&p| w.a == p || w.b == p || w.contains_interior(p))
+            {
+                reached.insert(w.a);
+                reached.insert(w.b);
+            }
+        }
+        if reached.len() == before {
+            break;
+        }
+    }
+    let mut owners = HashSet::new();
+    let mut pin = None;
+    for (i, c) in s.components.iter().enumerate() {
+        for (def, q) in c.pin_positions().filter(|(_, q)| reached.contains(q)) {
+            owners.insert(i);
+            if pin.is_none() || q == start {
+                pin = Some(def);
+            }
+        }
+    }
+    pin.map(|p| (owners, p))
+}
+
+/// The one place a wire begun at `start` should go, if there is a
+/// sensible one: from a pin, or from the end of a wire that reaches one. Never suggests a pin that is already wired, a pin of the
 /// same part, or two digital outputs together.
 pub(crate) fn suggest(s: &Schematic, start: Point) -> Option<Suggestion> {
-    let (own, pin) = s.components.iter().enumerate().find_map(|(i, c)| {
-        c.pin_positions()
-            .find(|&(_, q)| q == start)
-            .map(|(def, _)| (i, def))
-    })?;
+    let (owners, pin) = origin(s, start)?;
     let name = pin.name.to_ascii_lowercase();
     let wants_ground = GROUND_NAMES.contains(&name.as_str());
     let wants_supply = SUPPLY_NAMES.contains(&name.as_str());
@@ -55,7 +86,12 @@ pub(crate) fn suggest(s: &Schematic, start: Point) -> Option<Suggestion> {
                 .filter(|l| rail.contains(&l.name.to_ascii_lowercase().as_str()))
                 .map(|l| l.position),
         );
-        for (i, c) in s.components.iter().enumerate().filter(|&(i, _)| i != own) {
+        for (i, c) in s
+            .components
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !owners.contains(i))
+        {
             let ground = matches!(c.kind, ComponentKind::Ground);
             if wants_ground && ground {
                 found.extend(c.pin_positions().map(|(_, q)| q));
@@ -68,7 +104,12 @@ pub(crate) fn suggest(s: &Schematic, start: Point) -> Option<Suggestion> {
             }
         }
     } else {
-        for (i, c) in s.components.iter().enumerate().filter(|&(i, _)| i != own) {
+        for (i, c) in s
+            .components
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !owners.contains(i))
+        {
             if matches!(c.kind, ComponentKind::Ground | ComponentKind::Junction) {
                 continue;
             }
@@ -155,6 +196,24 @@ mod tests {
         s.add_component(ComponentKind::Ground, Point::new(12, 12));
         let ground = s.components[2].pin_positions().next().unwrap().1;
         assert_eq!(suggest(&s, gnd), Some(Suggestion { target: ground }));
+    }
+
+    #[test]
+    fn a_wire_end_goes_where_its_pin_would() {
+        let mut s = Schematic::new();
+        s.add_component(ComponentKind::Lm7805, Point::new(0, 0));
+        let gnd = s.components[0]
+            .pin_positions()
+            .find(|&(d, _)| d.name == "GND")
+            .unwrap()
+            .1;
+        s.add_component(ComponentKind::Ground, Point::new(12, 12));
+        let ground = s.components[1].pin_positions().next().unwrap().1;
+        let corner = Point::new(gnd.x, gnd.y + 3);
+        s.add_wire(gnd, corner);
+        assert_eq!(suggest(&s, corner), Some(Suggestion { target: ground }));
+        // Not from a loose end that reaches nothing.
+        assert_eq!(suggest(&s, Point::new(30, 30)), None);
     }
 
     #[test]

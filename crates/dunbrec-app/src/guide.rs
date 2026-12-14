@@ -162,7 +162,7 @@ const GUIDE: &[Section] = &[
                 "strip, which is hard to read; the limit is about that, not about time."
             ),
             concat!(
-                "• Wire suggestion: Once a wire is started at a pin, a faint wire shows where it ",
+                "• Wire suggestion: Once a wire is started at a pin, or carried on from a corner, a faint wire shows where it ",
                 "probably goes: the nearest pin with nothing on it, or a ground symbol for a ground ",
                 "pin, or a supply label for a supply pin. Press Tab to draw it. Clicking carries on ",
                 "as usual, and nothing is joined unless you press Tab."

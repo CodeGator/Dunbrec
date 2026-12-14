@@ -15,7 +15,6 @@ Suggested first two: "why isn't this working?" checks, and the rest of the param
   turning labels off for a bus's taps.
 - [ ] Layout: a part with two pins, one on a chip pin, follows the chip only by being next to it in
   the order.
-- [ ] Wire auto-complete: suggestions from a wire end, not only a pin.
 - [ ] Groups: pins named for their nets, use again as a part, and surviving Layout circuit.
 
 ## Simulation
