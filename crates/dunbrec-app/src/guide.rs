@@ -142,6 +142,12 @@ const GUIDE: &[Section] = &[
                 "lights to a chip; it will not redraw a circuit with any other bus, or with more ",
                 "than 150 parts, and says why."
             ),
+            concat!(
+                "• Wire suggestion: Once a wire is started at a pin, a faint wire shows where it ",
+                "probably goes: the nearest pin with nothing on it, or a ground symbol for a ground ",
+                "pin, or a supply label for a supply pin. Press Tab to draw it. Clicking carries on ",
+                "as usual, and nothing is joined unless you press Tab."
+            ),
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",
             "• Values: Change them in the Properties panel. You can type values such as 4k7, \

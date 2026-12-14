@@ -55,8 +55,9 @@ the parameter sweeps.
     (the examples went from 57 to 53 crossings). 200 parts now take about 45 ms in a release
     build, and 800 about a second, so the limit is about how readable a long strip is, not
     time: say if you want it higher.
-- [ ] Align and distribute selected parts.
-- [ ] Wire auto-complete: drag from a pin and suggest where it goes (nearest compatible pin, a rail).
+- [x] Wire auto-complete (0.18.0): once a wire is started at a pin, a faint wire shows the one likely
+  target (nearest free pin; ground symbol for a ground pin; supply label for VCC/VDD) and Tab draws it.
+  Nothing is joined without Tab. Still to do: suggestions from a wire end, not only a pin.
 - [ ] Hierarchical blocks: collapse a selection into a sub-circuit with its own symbol.
 
 ## Simulation
@@ -198,3 +199,4 @@ Unsupported today:
 - Local models explaining circuits poorly is accepted: the guide says so.
 - Reopening circuits at startup or when a project opens.
 - Tidy selection only: redrawing just the selected parts (14 December).
+- Align and distribute selected parts (14 December): the same idea as tidying a selection, which is put aside.

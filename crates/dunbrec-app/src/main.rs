@@ -54,6 +54,7 @@ mod settings;
 mod settings_ui;
 mod speakers;
 mod style;
+mod suggest;
 mod symbols;
 mod tour;
 mod updates;

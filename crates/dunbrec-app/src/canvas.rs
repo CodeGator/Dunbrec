@@ -18,6 +18,7 @@ use crate::earphones;
 use crate::leds::{self, Lights};
 use crate::library::ensure_model;
 use crate::speakers;
+use crate::suggest;
 use crate::symbols::{self, Prim};
 
 /// Something on the schematic that can be selected.
@@ -1772,6 +1773,7 @@ impl Canvas {
                 }
             }
             Tool::Wire => {
+                self.accept_suggestion(ui, doc);
                 let press = if response.drag_started_by(PointerButton::Primary) {
                     ui.input(|i| i.pointer.press_origin())
                         .map(|p| self.camera.to_grid(origin, p))
@@ -2136,6 +2138,16 @@ impl Canvas {
                     let cursor = p.screen(to_pos(at));
                     painter.circle_stroke(cursor, 4.0, Stroke::new(1.0_f32, colors.wire));
                     if let Some(start) = self.wire_start {
+                        if let Some(hint) = suggest::suggest(doc.schematic(), start) {
+                            let hint_stroke = Stroke::new(width, colors.ghost.gamma_multiply(0.6));
+                            for (a, b) in bus::route(doc.schematic(), start, hint.target) {
+                                painter.line_segment(
+                                    [p.screen(to_pos(a)), p.screen(to_pos(b))],
+                                    hint_stroke,
+                                );
+                            }
+                            painter.circle_stroke(p.screen(to_pos(hint.target)), 6.0, hint_stroke);
+                        }
                         for (a, b) in bus::route(&doc.schematic().clone(), start, at) {
                             painter.line_segment(
                                 [p.screen(to_pos(a)), p.screen(to_pos(b))],
@@ -2685,6 +2697,26 @@ impl Canvas {
             rotation: Rotation::R0,
             mirrored: false,
         };
+    }
+
+    /// Tab joins the wire under way to the suggested target (see
+    /// [`suggest`]). Nothing is joined without it.
+    fn accept_suggestion(&mut self, ui: &Ui, doc: &mut Document) {
+        let Some(start) = self.wire_start else { return };
+        if !ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Tab)) {
+            return;
+        }
+        let Some(hint) = suggest::suggest(doc.schematic(), start) else {
+            return;
+        };
+        doc.edit(|s| {
+            for (a, b) in bus::route(&s.clone(), start, hint.target) {
+                s.add_wire(a, b);
+            }
+            bus::tap(s, start);
+            bus::tap(s, hint.target);
+        });
+        self.wire_start = None;
     }
 
     fn wire_tool(&mut self, response: &egui::Response, doc: &mut Document, snapped: Option<Point>) {
