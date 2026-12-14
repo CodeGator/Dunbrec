@@ -170,7 +170,8 @@ const GUIDE: &[Section] = &[
             ),
             concat!(
                 "• Group: Select some parts and choose Edit > Group (Ctrl+G), then name it. They ",
-                "are drawn as one box, with a pin where each wire from outside meets it. The ",
+                "are drawn as one box, with a pin where each wire from outside meets it, named for ",
+                "its net if you named it, or else for the part's pin. The ",
                 "circuit does not change, so it simulates exactly as before. Select the box and ",
                 "choose Collapse or expand group to see inside, Ungroup (Ctrl+Shift+G) to break it ",
                 "up. Moving, copying or deleting the box does the same to what is in it. Laying ",

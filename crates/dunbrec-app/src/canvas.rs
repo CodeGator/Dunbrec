@@ -2108,7 +2108,7 @@ impl Canvas {
                 );
             }
         }
-        self.draw_groups(&p, s, &colors);
+        self.draw_groups(&p, s, netlist, &colors);
         for a in annotations {
             let font = FontId::monospace(12.0);
             let galley = painter.layout_no_wrap(a.text.clone(), font, colors.annotation_fg);
@@ -2425,8 +2425,9 @@ impl Canvas {
 
     /// Collapsed groups as boxes over their parts, with a pin where each
     /// wire from outside meets the edge; expanded ones as an outline.
-    fn draw_groups(&self, p: &Painter, s: &Schematic, colors: &Palette) {
+    fn draw_groups(&self, p: &Painter, s: &Schematic, netlist: &Netlist, colors: &Palette) {
         let painter = p.painter;
+        let nodes = NodeMap::new(s, netlist);
         for g in &s.groups {
             let Some(area) = group_box(s, g) else {
                 continue;
@@ -2487,6 +2488,32 @@ impl Canvas {
                     .map_or(edge, |g| g.1);
                 painter.line_segment([at, out], Stroke::new(p.stroke_width(), colors.wire));
                 painter.circle_filled(out, 3.0, colors.wire);
+                // Named for its net if it has a name of its own, else for the pin.
+                let net = nodes
+                    .node_at(s, netlist, q)
+                    .map(|n| &netlist.nodes[n.0])
+                    .filter(|n| n.labelled)
+                    .map(|n| n.name.clone());
+                let pin = s
+                    .components
+                    .iter()
+                    .filter(|c| g.components.contains(&c.id))
+                    .flat_map(|c| c.pin_positions())
+                    .find(|&(_, pos)| pos == q)
+                    .map(|(d, _)| d.name.to_string());
+                if let Some(name) = net.or(pin) {
+                    let font = FontId::proportional((self.camera.scale * 0.55).clamp(8.0, 13.0));
+                    let (align, nudge) = if out.x == shown.left() {
+                        (Align2::LEFT_CENTER, vec2(5.0, 0.0))
+                    } else if out.x == shown.right() {
+                        (Align2::RIGHT_CENTER, vec2(-5.0, 0.0))
+                    } else if out.y == shown.top() {
+                        (Align2::CENTER_TOP, vec2(0.0, 4.0))
+                    } else {
+                        (Align2::CENTER_BOTTOM, vec2(0.0, -4.0))
+                    };
+                    painter.text(out + nudge, align, name, font, color);
+                }
             }
         }
     }

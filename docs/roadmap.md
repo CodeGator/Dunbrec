@@ -11,7 +11,7 @@ Suggested first two: "why isn't this working?" checks, and the rest of the param
 ## Layout and editing
 
 - [ ] Layout: keep a bus between two chips as a bus (today it is drawn as plain wires).
-- [ ] Groups: pins named for their nets, and use again as a part.
+- [ ] Groups: use again as a part.
 
 ## Simulation
 
