@@ -79,7 +79,13 @@ const SHORTCUTS: &[(&str, &str)] = &[
         "Double-click while wiring",
         "Finish the wire (it also ends on a pin or another wire)",
     ),
+    (
+        "Tab while wiring",
+        "Draw the wire the faint line suggests, to the likely pin",
+    ),
     ("Right-click while using a tool", "Stop using it"),
+    ("Ctrl+G", "Group the selected parts under a name"),
+    ("Ctrl+Shift+G", "Ungroup"),
     ("Del", "Delete the selection"),
     ("R / X", "Rotate / mirror (selection or part being placed)"),
     (
