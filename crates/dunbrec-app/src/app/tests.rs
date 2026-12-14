@@ -1326,8 +1326,8 @@ fn the_window_menu_lists_the_circuits_and_goes_to_them() {
     let (mut f, third) = three_open("window");
     f.rig.click("Window");
     for item in [
-        "Next circuit   Ctrl+Tab",
-        "Previous circuit   Ctrl+Shift+Tab",
+        "Next circuit Ctrl+Tab",
+        "Previous circuit Ctrl+Shift+Tab",
         "Close all but this one",
         "Close all circuits",
         "Blink",
@@ -2219,7 +2219,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
     assert!(!shows(&f, "Preferences…") && !shows(&f, "Quit"));
     // The greyed headings do not open.
     for (heading, item) in [
-        ("Edit", "Undo   Ctrl+Z"),
+        ("Edit", "Undo Ctrl+Z"),
         ("Simulate", "Recalculate DC now"),
         ("View", "Reset layout"),
         ("Window", "Close all circuits"),
@@ -2228,11 +2228,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
         assert!(!shows(&f, item), "{heading} opened");
     }
     // The greyed items of File do nothing.
-    for item in [
-        "New circuit…   Ctrl+N",
-        "Close project",
-        "Save       Ctrl+S",
-    ] {
+    for item in ["New circuit… Ctrl+N", "Close project", "Save Ctrl+S"] {
         choose_in_file_menu(&mut f, item);
         assert!(!f.rig.app.asking() && !f.rig.app.circuit_open, "{item}");
     }
@@ -2905,7 +2901,7 @@ fn the_help_menu_leads_to_the_user_guide() {
     // itself at the bottom.
     let order = [
         "About Dunbrec",
-        "User guide   F1",
+        "User guide F1",
         "Keyboard shortcuts",
         "Check for updates…",
     ];
@@ -2926,7 +2922,7 @@ fn the_help_menu_leads_to_the_user_guide() {
     let gap = |i: usize| boxes[i + 1].top() - boxes[i].bottom();
     assert!(gap(2) > gap(0) + 3.0, "{boxes:?}");
 
-    f.rig.click("User guide   F1");
+    f.rig.click("User guide F1");
     f.rig.settle();
     assert!(
         f.rig.app.guide.open && !f.rig.app.asking(),
