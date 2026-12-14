@@ -3443,7 +3443,9 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
 /// (the CD4511 from 35 crossings to 16, the 74HC157 from 29 to 7), at the price of
 /// one more among the small circuits, as one-pin parts now keep wires out; and
 /// 47 once chips were put in the order their pins say (left pins in, right pins
-/// out), which took both of those to no crossings at all.
+/// out), which took both of those to no crossings at all; and 55 with relays and
+/// the Arduino counter drawn too, more room between columns that many nets run
+/// between, and the parts of a chain kept together (depth first).
 #[test]
 fn tidy_routing_of_the_examples() {
     let (mut drawn, mut refused, mut small_crossings, mut crossings, mut wires) = (0, 0, 0, 0, 0);
@@ -3474,25 +3476,18 @@ fn tidy_routing_of_the_examples() {
             Err(why) => {
                 println!("{:>2} {:<34} NO  {why}  {ms} ms", i + 1, e.name);
                 refused += 1;
-                // Only relays and buses are left out.
-                assert!(
-                    !small
-                        || s.components
-                            .iter()
-                            .any(|c| matches!(c.kind, dunbrec_core::ComponentKind::Relay { .. })),
-                    "{}: {why}",
-                    e.name
-                );
+                // Only the circuits with buses are left out.
+                assert!(!s.buses.is_empty(), "{}: {why}", e.name);
             }
         }
     }
     println!("drawn {drawn}, refused {refused}, crossings {crossings}, wires {wires}");
-    assert!(drawn >= 33, "{drawn} drawn");
+    assert!(drawn >= 35, "{drawn} drawn");
     assert!(
         small_crossings <= 43,
         "{small_crossings} crossings among the small circuits"
     );
-    assert!(crossings <= 47, "{crossings} crossings in all");
+    assert!(crossings <= 55, "{crossings} crossings in all");
     for (name, most) in [("CD4511 digit counter", 0), ("74HC157 source selector", 0)] {
         let (_, x) = chips.iter().find(|c| c.0 == name).expect(name);
         assert!(*x <= most, "{name}: {x} crossings");
@@ -3576,4 +3571,18 @@ fn a_chip_is_drawn_between_what_feeds_it_and_what_it_feeds() {
     );
     // The clock is on the left of the counter, as it feeds it.
     assert!(x("CLK1") < x("U2"));
+}
+
+#[test]
+fn laying_out_an_example_adds_no_problem_the_example_did_not_have() {
+    for e in crate::examples::examples() {
+        let s = (e.build)();
+        let Ok(t) = dunbrec_io::tidy::tidy_schematic(&s) else {
+            continue;
+        };
+        let before = dunbrec_core::build_netlist(&s).diagnostics;
+        for problem in dunbrec_core::build_netlist(&t).diagnostics {
+            assert!(before.contains(&problem), "{}: {problem:?}", e.name);
+        }
+    }
 }

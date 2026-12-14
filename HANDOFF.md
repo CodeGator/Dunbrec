@@ -15,7 +15,9 @@ quotes; git has those.
   (`tidy::Options`, kept in settings). The turned drawing has not been looked at in the app. Layout circuit and imports now take
   parts of more than 8 pins (stage 1 of the roadmap's tidy item; not looked at in the app: parts with one pin on a chip
   (switches, LEDs) are put in a column beside it, and chips are ordered by which of their pins join
-  which (left in, right out): CD4511 and 74HC157 no crossings, all drawn examples 47; stage 2).
+  which (left in, right out): CD4511 and 74HC157 no crossings, all drawn examples 47; stage 2). Stage 3: relays and the Arduino counter are drawn too, columns
+  with many nets between them get more room, parts are met depth first (all drawn 55 crossings;
+  only the three bus examples are refused).
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
   reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
   keeping the folder through an update is not yet tried.

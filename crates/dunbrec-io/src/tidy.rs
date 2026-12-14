@@ -646,10 +646,8 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
 
 /// [`tidy`], with the signal running the way `flow` says.
 pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Schematic> {
-    // Relays, and pins left alone, are for the labelled layout.
-    let beyond = |p: &Part| {
-        matches!(p.kind, ComponentKind::Relay { .. }) || p.nets.iter().any(|n| n == UNJOINED)
-    };
+    // Pins left alone are for the labelled layout.
+    let beyond = |p: &Part| p.nets.iter().any(|n| n == UNJOINED);
     if parts.is_empty() || parts.iter().any(beyond) {
         return None;
     }
@@ -783,8 +781,9 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         if std::mem::replace(&mut seen[root], true) {
             continue;
         }
+        // Depth first, so that a chain of parts stays together.
         let mut queue = VecDeque::from([root]);
-        while let Some(i) = queue.pop_front() {
+        while let Some(i) = queue.pop_back() {
             order.push(i);
             for net in parts[i].nets.iter().filter(|x| signal(x)) {
                 for &j in &by_net[net.as_str()] {
@@ -945,6 +944,7 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
     let mut placed: Vec<Placed> = Vec::new();
     let mut spine = 0;
     let mut right_prev: Option<i32> = None;
+    let mut prev_members: Vec<usize> = Vec::new();
     for col in &columns {
         let members: Vec<(usize, i32)> = [(col.top, TOP_Y), (col.mid, MID_Y), (col.bot, BOT_Y)]
             .into_iter()
@@ -970,11 +970,29 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
             left += room(leaves_of(i, true).len());
             right += room(leaves_of(i, false).len());
         }
+        // The more nets run between this column and the last, the more room their
+        // wires need to turn in.
+        let shared = prev_members.iter().fold(0, |count, &a| {
+            count
+                + parts[a]
+                    .nets
+                    .iter()
+                    .filter(|net| signal(net))
+                    .collect::<HashSet<_>>()
+                    .into_iter()
+                    .filter(|net| {
+                        members
+                            .iter()
+                            .any(|&(b, _)| a != b && parts[b].nets.contains(net))
+                    })
+                    .count()
+        }) as i32;
         spine = match right_prev {
             None => left,
-            Some(r) => spine + r + GAP + left,
+            Some(r) => spine + r + GAP.max(shared + 3) + left,
         };
         right_prev = Some(right);
+        prev_members = members.iter().map(|&(i, _)| i).collect();
         for &(i, y) in &members {
             let at = Point::new(spine - anchor(i), y);
             placed.push(Placed {
@@ -1346,6 +1364,27 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
     }
     for l in &fresh.labels {
         out.add_label(l.name.clone(), l.position);
+    }
+    // A ground symbol that no pin was on (it only gives the circuit its 0 V
+    // reference) has nothing to be redrawn beside: keep one, under the drawing.
+    let is_ground_symbol = |c: &&dunbrec_core::Component| matches!(c.kind, ComponentKind::Ground);
+    if s.components.iter().any(|c| is_ground_symbol(&c))
+        && !out.components.iter().any(|c| is_ground_symbol(&c))
+    {
+        let left = out
+            .components
+            .iter()
+            .map(|c| c.position.x)
+            .min()
+            .unwrap_or(0);
+        let below = out
+            .components
+            .iter()
+            .map(|c| c.position.y)
+            .max()
+            .unwrap_or(0)
+            + 6;
+        out.add_component(ComponentKind::Ground, Point::new(left, below));
     }
     if !joins_as(&out, &parts) {
         return Err("the new drawing would not join the parts as they are joined now".into());

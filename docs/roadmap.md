@@ -20,8 +20,8 @@ the parameter sweeps.
   crossings are tried first or last, keeping what has fewer. Crossings in the examples went from
   52 to 42, and the Binary counter can now be redrawn. Still to do: moving parts to cut
   crossings, and a cap on time for very large circuits.
-- [ ] Tidy for circuits it refuses today, in stages. 5 of the 38 examples are still refused (a relay,
-  the Arduino counter, and three with buses; before stage 1 it was 13).
+- [ ] Tidy for circuits it refuses today, in stages. 3 of the 38 examples are still refused (the ones with buses;
+  before stage 1 it was 13).
   Unconnected pins and more than 60 parts only affect imports; no example hits them.
   - [x] Stage 1 (0.18.0): parts of more than 8 pins are let in. 33 of the 38 examples are now
     drawn. A drawing is refused if a part sits on another or a wire runs through one, and the
@@ -33,9 +33,13 @@ the parameter sweeps.
     right. The CD4511 went from 35 crossings to 0 and the 74HC157 from 29 to 0; all the drawn
     examples from 113 to 47. Not yet looked at in the app. Still open: parts with two pins, one
     on a chip pin, only follow the chip by being next to it in the order.
-  - [ ] Stage 3: relays, and the circuit with two chips and a display (Arduino counter), which
-    fails in routing even with the limit off. A relay reaches further to one side of its middle
-    than the other, so it needs placing as a block.
+  - [x] Stage 3 (0.18.0): relays, and the Arduino counter. Relays are no longer refused (the relay
+    driver has 2 crossings). The counter failed because 12 wires had to turn between the two
+    chips in a gap of 5 columns; the gap now grows with the number of nets between two columns.
+    Parts are also met depth first, so a chain (resistor, then its LED) stays together: all the
+    drawn examples went from 47 crossings to 55 with two more circuits drawn. Trying the eight
+    turns of a relay was tried and left out: it saved one wire for five times the time. Not yet
+    looked at in the app.
   - [ ] Stage 4: buses. Keep each bus and its taps, drawn as a run between the chips. Turning a
     bus into plain wires is simpler but throws away what the user drew, so not that. Needs
     stage 1, as every example with a bus has a big chip.
