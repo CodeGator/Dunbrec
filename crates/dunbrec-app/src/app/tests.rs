@@ -3435,13 +3435,16 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
 }
 
 /// How the tidy router does on every example. `cargo test -p dunbrec-app
-/// tidy_routing_of_the_examples -- --nocapture` prints the report. Before the
-/// router could try other net orders: 24 drawn, 52 crossings.
+/// tidy_routing_of_the_examples -- --nocapture` prints the report. History:
+/// 24 drawn and 52 crossings before the router could try other net orders;
+/// 25 and 42 after; 33 once parts of more than 8 pins were let in (the
+/// crossings of those, mostly the CD4511 and 74HC157, are for stage 2).
 #[test]
 fn tidy_routing_of_the_examples() {
-    let (mut drawn, mut refused, mut crossings, mut wires) = (0, 0, 0, 0);
+    let (mut drawn, mut refused, mut small_crossings, mut crossings, mut wires) = (0, 0, 0, 0, 0);
     for (i, e) in crate::examples::examples().iter().enumerate() {
         let s = (e.build)();
+        let small = s.components.iter().all(|c| c.kind.pins().len() <= 8);
         let start = std::time::Instant::now();
         let result = dunbrec_io::tidy::tidy_schematic(&s);
         let ms = start.elapsed().as_millis();
@@ -3456,18 +3459,33 @@ fn tidy_routing_of_the_examples() {
                 );
                 drawn += 1;
                 crossings += x;
+                if small {
+                    small_crossings += x;
+                }
                 wires += t.wires.len();
             }
             Err(why) => {
                 println!("{:>2} {:<34} NO  {why}  {ms} ms", i + 1, e.name);
                 refused += 1;
+                // Only relays and buses are left out.
+                assert!(
+                    !small
+                        || s.components
+                            .iter()
+                            .any(|c| matches!(c.kind, dunbrec_core::ComponentKind::Relay { .. })),
+                    "{}: {why}",
+                    e.name
+                );
             }
         }
     }
     println!("drawn {drawn}, refused {refused}, crossings {crossings}, wires {wires}");
-    // The rest are refused for their parts or buses, not for routing.
-    assert!(drawn >= 25, "{drawn} drawn");
-    assert!(crossings <= 42, "{crossings} crossings");
+    assert!(drawn >= 33, "{drawn} drawn");
+    assert!(
+        small_crossings <= 42,
+        "{small_crossings} crossings among the small circuits"
+    );
+    assert!(crossings <= 115, "{crossings} crossings in all");
 }
 
 #[test]

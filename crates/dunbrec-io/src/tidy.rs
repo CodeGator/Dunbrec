@@ -25,7 +25,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use dunbrec_core::{ComponentKind, ModelLibrary, Point, Rotation, Schematic, build_netlist};
 use serde::{Deserialize, Serialize};
 
-use crate::layout::{MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, layout, outward};
+use crate::layout::{Part, STUB, UNJOINED, ground_rotation, is_ground, layout, outward};
 
 /// Clear columns between neighbouring columns.
 const GAP: i32 = 6;
@@ -240,7 +240,13 @@ const DIRS: [Point; 4] = [
 /// The cheapest right-angled path from `from` to a cell of `tree`, as the
 /// cells along it. It never enters a part, never ends or bends on another
 /// net's wire, and crosses one only straight across.
-fn route(g: &Grid, me: usize, tree: &HashSet<Point>, from: Point) -> Option<Vec<Point>> {
+fn route(
+    g: &Grid,
+    me: usize,
+    tree: &HashSet<Point>,
+    from: Point,
+    work: &mut u64,
+) -> Option<Vec<Point>> {
     type State = (Point, usize);
     const NONE: usize = 4;
     let mut best: HashMap<State, i32> = HashMap::new();
@@ -249,6 +255,7 @@ fn route(g: &Grid, me: usize, tree: &HashSet<Point>, from: Point) -> Option<Vec<
     best.insert((from, NONE), 0);
     heap.push(Reverse((0, from.x, from.y, NONE)));
     while let Some(Reverse((cost, x, y, din))) = heap.pop() {
+        *work += 1;
         let c = Point::new(x, y);
         let st = (c, din);
         if best.get(&st).is_some_and(|&b| b < cost) {
@@ -392,7 +399,7 @@ struct Routed {
 
 /// Draw the nets one after another in `order`. The error is the net that could
 /// not be reached, because earlier ones were in its way.
-fn route_all(base: &Grid, nets: &Nets, order: &[usize]) -> Result<Routed, usize> {
+fn route_all(base: &Grid, nets: &Nets, order: &[usize], work: &mut u64) -> Result<Routed, usize> {
     let mut grid = base.clone();
     let mut wires = Vec::new();
     let mut labels = Vec::new();
@@ -427,7 +434,7 @@ fn route_all(base: &Grid, nets: &Nets, order: &[usize]) -> Result<Routed, usize>
             let (k, path) = pending
                 .iter()
                 .enumerate()
-                .find_map(|(k, &p)| route(&grid, id, &tree, p).map(|path| (k, path)))
+                .find_map(|(k, &p)| route(&grid, id, &tree, p, work).map(|path| (k, path)))
                 .ok_or(id)?;
             pending.remove(k);
             for (a, b) in runs(&path) {
@@ -492,6 +499,10 @@ fn score(r: &Routed) -> (usize, i32) {
 const MOST_RETRIES: usize = 12;
 /// The most orders tried, once every net is drawn, to get fewer crossings.
 const MOST_TRIES: usize = 40;
+/// The most search steps spent on those tries, whatever their number: a big
+/// circuit costs more for each, and is not worth waiting for. About a second
+/// in a debug build, a tenth of that in a release one.
+const MOST_WORK: u64 = 2_500_000;
 
 /// Draw the nets, starting from `order` (rails first). A net that cannot be
 /// reached is drawn first on the next try, so that what boxed it in is drawn
@@ -504,6 +515,7 @@ fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed>
         .iter()
         .take_while(|&&id| nets.rail_y[id].is_some())
         .count();
+    let mut work = 0u64;
     let moved = |order: &[usize], id: usize, to_front: bool| {
         let mut o: Vec<usize> = order.iter().copied().filter(|&x| x != id).collect();
         o.insert(if to_front { first } else { o.len() }, id);
@@ -511,7 +523,7 @@ fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed>
     };
     let mut best = None;
     for _ in 0..=MOST_RETRIES {
-        match route_all(base, nets, &order) {
+        match route_all(base, nets, &order, &mut work) {
             Ok(r) => {
                 best = Some(r);
                 break;
@@ -535,7 +547,7 @@ fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed>
         candidates.sort_by_key(|&id| (Reverse(crossed[id]), id));
         for id in candidates {
             for to_front in [true, false] {
-                if tries == MOST_TRIES {
+                if tries == MOST_TRIES || work >= MOST_WORK {
                     break 'improve;
                 }
                 tries += 1;
@@ -543,7 +555,7 @@ fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed>
                 if other == order {
                     continue;
                 }
-                if let Ok(r) = route_all(base, nets, &other) {
+                if let Ok(r) = route_all(base, nets, &other, &mut work) {
                     let sc = score(&r);
                     if sc < best_score {
                         (best, best_score, order) = (r, sc, other);
@@ -617,11 +629,9 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
 
 /// [`tidy`], with the signal running the way `flow` says.
 pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Schematic> {
-    // Large parts, relays, and pins left alone, are for the labelled layout.
+    // Relays, and pins left alone, are for the labelled layout.
     let beyond = |p: &Part| {
-        p.kind.pins().len() > MANY_PINS
-            || matches!(p.kind, ComponentKind::Relay { .. })
-            || p.nets.iter().any(|n| n == UNJOINED)
+        matches!(p.kind, ComponentKind::Relay { .. }) || p.nets.iter().any(|n| n == UNJOINED)
     };
     if parts.is_empty() || parts.iter().any(beyond) {
         return None;
@@ -952,6 +962,25 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         labels,
     } = route_best(&grid, &nets, first_order)?;
     let (mut wires, mut labels) = (wires, labels);
+    // No part may sit on another, and no wire may run through one.
+    let bodies: Vec<HashSet<Point>> = placed
+        .iter()
+        .map(|pl| {
+            let pins: Vec<Point> = pin_offsets[pl.part].iter().map(|o| pl.at + *o).collect();
+            body_cells(&pins).into_iter().chain(pins).collect()
+        })
+        .collect();
+    let mut covered: HashSet<Point> = HashSet::new();
+    if !bodies.iter().flatten().all(|c| covered.insert(*c)) {
+        return None;
+    }
+    if wires
+        .iter()
+        .flat_map(|&(a, b)| cells_of(a, b))
+        .any(|c| grid.blocked.contains(&c))
+    {
+        return None;
+    }
     let mut grid = grid;
 
     // ---- a label on every net, so it keeps its name ----
