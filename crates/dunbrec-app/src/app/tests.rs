@@ -3441,7 +3441,9 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
 /// crossings of those, mostly the CD4511 and 74HC157, are for stage 2); 70 once
 /// the parts that hang from one pin of a chip were put in a column beside it
 /// (the CD4511 from 35 crossings to 16, the 74HC157 from 29 to 7), at the price of
-/// one more among the small circuits, as one-pin parts now keep wires out.
+/// one more among the small circuits, as one-pin parts now keep wires out; and
+/// 47 once chips were put in the order their pins say (left pins in, right pins
+/// out), which took both of those to no crossings at all.
 #[test]
 fn tidy_routing_of_the_examples() {
     let (mut drawn, mut refused, mut small_crossings, mut crossings, mut wires) = (0, 0, 0, 0, 0);
@@ -3490,8 +3492,8 @@ fn tidy_routing_of_the_examples() {
         small_crossings <= 43,
         "{small_crossings} crossings among the small circuits"
     );
-    assert!(crossings <= 72, "{crossings} crossings in all");
-    for (name, most) in [("CD4511 digit counter", 16), ("74HC157 source selector", 7)] {
+    assert!(crossings <= 47, "{crossings} crossings in all");
+    for (name, most) in [("CD4511 digit counter", 0), ("74HC157 source selector", 0)] {
         let (_, x) = chips.iter().find(|c| c.0 == name).expect(name);
         assert!(*x <= most, "{name}: {x} crossings");
     }
@@ -3548,4 +3550,30 @@ fn the_layout_window_lays_out_with_the_chosen_style_and_remembers_it() {
     assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
     assert_ne!(*f.rig.app.active().doc.schematic(), before);
     assert_eq!(f.rig.app.settings.layout.flow, Flow::TopToBottom);
+}
+
+#[test]
+fn a_chip_is_drawn_between_what_feeds_it_and_what_it_feeds() {
+    let e = crate::examples::examples()
+        .iter()
+        .find(|e| e.name == "CD4511 digit counter")
+        .expect("the example");
+    let t = dunbrec_io::tidy::tidy_schematic(&(e.build)()).expect("laid out");
+    let x = |name: &str| {
+        t.components
+            .iter()
+            .find(|c| c.designator == name)
+            .map(|c| c.position.x)
+            .expect(name)
+    };
+    // The counter feeds the decoder, which feeds the display.
+    assert!(
+        x("U2") < x("U1") && x("U1") < x("DS1"),
+        "{} {} {}",
+        x("U2"),
+        x("U1"),
+        x("DS1")
+    );
+    // The clock is on the left of the counter, as it feeds it.
+    assert!(x("CLK1") < x("U2"));
 }

@@ -778,6 +778,7 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
     });
     let mut order = Vec::with_capacity(n);
     let mut seen = vec![false; n];
+    let mut found_from: Vec<Option<usize>> = vec![None; n];
     for root in input.into_iter().chain(0..n) {
         if std::mem::replace(&mut seen[root], true) {
             continue;
@@ -788,11 +789,59 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
             for net in parts[i].nets.iter().filter(|x| signal(x)) {
                 for &j in &by_net[net.as_str()] {
                     if !std::mem::replace(&mut seen[j], true) {
+                        found_from[j] = Some(i);
                         queue.push_back(j);
                     }
                 }
             }
         }
+    }
+    // A chip takes its signal in on the left and gives it out on the right, so
+    // what is joined to a pin on the right of one goes to the right of it: parts
+    // are put in the order that makes that so where it can be, and a part with
+    // no say of its own goes beside the one it was found from.
+    let mut ends: HashMap<&str, Vec<(usize, i32)>> = HashMap::new();
+    for (i, p) in parts.iter().enumerate() {
+        if class[i] == Class::Other {
+            for (k, net) in p.nets.iter().enumerate().filter(|(_, x)| signal(x)) {
+                ends.entry(net)
+                    .or_default()
+                    .push((i, pin_offsets[i][k].x.signum()));
+            }
+        }
+    }
+    let mut before: Vec<(usize, usize)> = Vec::new();
+    for pins in ends.values() {
+        for &(a, side_a) in pins {
+            for &(b, side_b) in pins {
+                if a != b && side_a > 0 && side_b < 0 {
+                    before.push((a, b));
+                }
+            }
+        }
+    }
+    if !before.is_empty() {
+        let mut rank = vec![0usize; n];
+        for _ in 0..n {
+            for &(a, b) in &before {
+                rank[b] = rank[b].max((rank[a] + 1).min(n));
+            }
+        }
+        let mut says = vec![false; n];
+        for &(a, b) in &before {
+            says[a] = true;
+            says[b] = true;
+        }
+        let key = |mut i: usize| {
+            while !says[i] {
+                match found_from[i] {
+                    Some(from) => i = from,
+                    None => return 0,
+                }
+            }
+            rank[i]
+        };
+        order.sort_by_key(|&i| key(i));
     }
 
     // ---- columns ----

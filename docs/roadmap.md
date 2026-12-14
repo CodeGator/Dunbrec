@@ -27,11 +27,12 @@ the parameter sweeps.
     drawn. A drawing is refused if a part sits on another or a wire runs through one, and the
     retry search stops after a fixed amount of work (the 74HC157 takes about 2 s in a debug
     build). Imports of SPICE and KiCad circuits with big chips are now drawn with wires too.
-  - [ ] Stage 2: draw chips well. Done so far: a part with one pin hanging from one pin of a chip
-    (the logic switches, LEDs) goes in a column beside the chip, level with its pin. The CD4511
-    went from 35 crossings to 16 and the 74HC157 from 29 to 7. Still to do: the parts between
-    chips (the counter feeding the CD4511), parts with two pins on a chip pin and ground, and
-    the order of columns by the chip's pins.
+  - [x] Stage 2 (0.18.0): chips drawn well. A part with one pin hanging from one pin of a chip
+    (the logic switches, LEDs) goes in a column beside the chip, level with its pin. Chips are
+    put in the order their pins say: what is joined to a pin on the right of one goes to its
+    right. The CD4511 went from 35 crossings to 0 and the 74HC157 from 29 to 0; all the drawn
+    examples from 113 to 47. Not yet looked at in the app. Still open: parts with two pins, one
+    on a chip pin, only follow the chip by being next to it in the order.
   - [ ] Stage 3: relays, and the circuit with two chips and a display (Arduino counter), which
     fails in routing even with the limit off. A relay reaches further to one side of its middle
     than the other, so it needs placing as a block.
