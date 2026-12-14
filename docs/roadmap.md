@@ -14,7 +14,10 @@ the parameter sweeps.
   takes it back, and instrument probes follow their nets (0.17.0).
 - [ ] Tidy selection only: redraw just the selected parts and leave the rest alone.
 - [ ] Tidy options: signal flow left to right or top to bottom, keep or drop labels.
-- [ ] Smarter routing: fewer wire crossings, rip up and reroute stubborn nets.
+- [x] Smarter routing (0.18.0): a net that can't be reached is drawn first on a retry, and nets in
+  crossings are tried first or last, keeping what has fewer. Crossings in the examples went from
+  52 to 42, and the Binary counter can now be redrawn. Still to do: moving parts to cut
+  crossings, and a cap on time for very large circuits.
 - [ ] Tidy for circuits it refuses today: relays, parts with more than 8 pins, unconnected pins,
   buses, more than 60 parts.
 - [ ] Align and distribute selected parts.

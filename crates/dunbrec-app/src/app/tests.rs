@@ -3437,3 +3437,39 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
     assert!(f.rig.app.temperature_open);
     assert_eq!(f.rig.app.active().doc.schematic().temperature, None);
 }
+
+/// How the tidy router does on every example. `cargo test -p dunbrec-app
+/// tidy_routing_of_the_examples -- --nocapture` prints the report. Before the
+/// router could try other net orders: 24 drawn, 52 crossings.
+#[test]
+fn tidy_routing_of_the_examples() {
+    let (mut drawn, mut refused, mut crossings, mut wires) = (0, 0, 0, 0);
+    for (i, e) in crate::examples::examples().iter().enumerate() {
+        let s = (e.build)();
+        let start = std::time::Instant::now();
+        let result = dunbrec_io::tidy::tidy_schematic(&s);
+        let ms = start.elapsed().as_millis();
+        match result {
+            Ok(t) => {
+                let x = dunbrec_io::tidy::wire_crossings(&t);
+                println!(
+                    "{:>2} {:<34} ok  crossings {x:>3}  wires {:>4}  {ms} ms",
+                    i + 1,
+                    e.name,
+                    t.wires.len()
+                );
+                drawn += 1;
+                crossings += x;
+                wires += t.wires.len();
+            }
+            Err(why) => {
+                println!("{:>2} {:<34} NO  {why}  {ms} ms", i + 1, e.name);
+                refused += 1;
+            }
+        }
+    }
+    println!("drawn {drawn}, refused {refused}, crossings {crossings}, wires {wires}");
+    // The rest are refused for their parts or buses, not for routing.
+    assert!(drawn >= 25, "{drawn} drawn");
+    assert!(crossings <= 42, "{crossings} crossings");
+}

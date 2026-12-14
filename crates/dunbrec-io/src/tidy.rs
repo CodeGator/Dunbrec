@@ -131,6 +131,7 @@ struct Placed {
 }
 
 /// What is on a grid cell: wire runs and pins of one net.
+#[derive(Clone)]
 struct Own {
     net: usize,
     h: bool,
@@ -138,6 +139,7 @@ struct Own {
     node: bool,
 }
 
+#[derive(Clone)]
 struct Grid {
     occ: HashMap<Point, Vec<Own>>,
     blocked: HashSet<Point>,
@@ -323,6 +325,190 @@ fn body_cells(pins: &[Point]) -> Vec<Point> {
     }
     out.retain(|c| !pins.contains(c));
     out
+}
+
+/// What the nets are: their names, the pins of each, and the row of the supply
+/// rail a net is, if it is one.
+struct Nets<'a> {
+    names: &'a [String],
+    terms: &'a [Vec<Point>],
+    rail_y: &'a [Option<i32>],
+}
+
+/// Every net drawn: the grid with their wires on it, the wires, the wires of
+/// each net, and a label for each supply rail.
+struct Routed {
+    grid: Grid,
+    wires: Vec<(Point, Point)>,
+    net_runs: Vec<Vec<(Point, Point)>>,
+    labels: Vec<(String, Point)>,
+}
+
+/// Draw the nets one after another in `order`. The error is the net that could
+/// not be reached, because earlier ones were in its way.
+fn route_all(base: &Grid, nets: &Nets, order: &[usize]) -> Result<Routed, usize> {
+    let mut grid = base.clone();
+    let mut wires = Vec::new();
+    let mut labels = Vec::new();
+    let mut net_runs: Vec<Vec<(Point, Point)>> = vec![Vec::new(); nets.terms.len()];
+    for &id in order {
+        let mut tree: HashSet<Point> = HashSet::new();
+        let mut pending: Vec<Point> = nets.terms[id].clone();
+        if let Some(y) = nets.rail_y[id] {
+            let x0 = nets.terms[id].iter().map(|p| p.x).min().ok_or(id)? - 2;
+            let x1 = nets.terms[id].iter().map(|p| p.x).max().ok_or(id)?;
+            let (a, b) = (Point::new(x0, y), Point::new(x1, y));
+            grid.mark_run(a, b, id);
+            tree.extend(cells_of(a, b));
+            wires.push((a, b));
+            net_runs[id].push((a, b));
+            labels.push((nets.names[id].clone(), a));
+        } else {
+            tree.insert(pending.remove(0));
+        }
+        while !pending.is_empty() {
+            pending.retain(|p| !tree.contains(p));
+            if pending.is_empty() {
+                break;
+            }
+            let gap = |p: &Point| {
+                tree.iter()
+                    .map(|q| (p.x - q.x).abs() + (p.y - q.y).abs())
+                    .min()
+                    .unwrap_or(0)
+            };
+            pending.sort_by_key(gap);
+            let (k, path) = pending
+                .iter()
+                .enumerate()
+                .find_map(|(k, &p)| route(&grid, id, &tree, p).map(|path| (k, path)))
+                .ok_or(id)?;
+            pending.remove(k);
+            for (a, b) in runs(&path) {
+                grid.mark_run(a, b, id);
+                tree.extend(cells_of(a, b));
+                wires.push((a, b));
+                net_runs[id].push((a, b));
+            }
+        }
+    }
+    Ok(Routed {
+        grid,
+        wires,
+        net_runs,
+        labels,
+    })
+}
+
+/// Whether a horizontal wire and a vertical one cross square-on, away from
+/// both their ends.
+fn cross(h: (Point, Point), v: (Point, Point)) -> bool {
+    let between = |x: i32, a: i32, b: i32| x > a.min(b) && x < a.max(b);
+    h.0.y == h.1.y
+        && h.0.x != h.1.x
+        && v.0.x == v.1.x
+        && v.0.y != v.1.y
+        && between(v.0.x, h.0.x, h.1.x)
+        && between(h.0.y, v.0.y, v.1.y)
+}
+
+/// For each net, how many crossings its wires are in.
+fn crossings_by_net(net_runs: &[Vec<(Point, Point)>]) -> Vec<usize> {
+    let mut count = vec![0; net_runs.len()];
+    for (i, mine) in net_runs.iter().enumerate() {
+        for (j, theirs) in net_runs.iter().enumerate().skip(i + 1) {
+            for &m in mine {
+                for &t in theirs {
+                    if cross(m, t) || cross(t, m) {
+                        count[i] += 1;
+                        count[j] += 1;
+                    }
+                }
+            }
+        }
+    }
+    count
+}
+
+/// How good a drawing of the nets is, smaller being better: the crossings,
+/// then the length of wire.
+fn score(r: &Routed) -> (usize, i32) {
+    (
+        crossings_by_net(&r.net_runs).iter().sum::<usize>() / 2,
+        r.wires
+            .iter()
+            .map(|(a, b)| (a.x - b.x).abs() + (a.y - b.y).abs())
+            .sum(),
+    )
+}
+
+/// The most times the order of the nets is changed to get every net drawn.
+const MOST_RETRIES: usize = 12;
+/// The most orders tried, once every net is drawn, to get fewer crossings.
+const MOST_TRIES: usize = 40;
+
+/// Draw the nets, starting from `order` (rails first). A net that cannot be
+/// reached is drawn first on the next try, so that what boxed it in is drawn
+/// around it. Once every net is drawn, each net that is in crossings is tried
+/// first and then last, and the order kept whenever that leaves fewer
+/// crossings or, with as many, less wire. `None` if some net cannot be drawn.
+fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed> {
+    // Where the nets that are not rails start in the order.
+    let first = order
+        .iter()
+        .take_while(|&&id| nets.rail_y[id].is_some())
+        .count();
+    let moved = |order: &[usize], id: usize, to_front: bool| {
+        let mut o: Vec<usize> = order.iter().copied().filter(|&x| x != id).collect();
+        o.insert(if to_front { first } else { o.len() }, id);
+        o
+    };
+    let mut best = None;
+    for _ in 0..=MOST_RETRIES {
+        match route_all(base, nets, &order) {
+            Ok(r) => {
+                best = Some(r);
+                break;
+            }
+            Err(stuck) => {
+                if order[first] == stuck {
+                    return None;
+                }
+                order = moved(&order, stuck, true);
+            }
+        }
+    }
+    let mut best = best?;
+    let mut best_score = score(&best);
+    let mut tries = 0;
+    'improve: while best_score.0 > 0 {
+        let crossed = crossings_by_net(&best.net_runs);
+        let mut candidates: Vec<usize> = (0..crossed.len())
+            .filter(|&id| crossed[id] > 0 && nets.rail_y[id].is_none())
+            .collect();
+        candidates.sort_by_key(|&id| (Reverse(crossed[id]), id));
+        for id in candidates {
+            for to_front in [true, false] {
+                if tries == MOST_TRIES {
+                    break 'improve;
+                }
+                tries += 1;
+                let other = moved(&order, id, to_front);
+                if other == order {
+                    continue;
+                }
+                if let Ok(r) = route_all(base, nets, &other) {
+                    let sc = score(&r);
+                    if sc < best_score {
+                        (best, best_score, order) = (r, sc, other);
+                        continue 'improve;
+                    }
+                }
+            }
+        }
+        break;
+    }
+    Some(best)
 }
 
 /// The most parts an imported circuit is drawn with wires: more make a strip
@@ -685,65 +871,31 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
     }
 
     // ---- wires ----
-    let mut wires: Vec<(Point, Point)> = Vec::new();
-    let mut net_runs: Vec<Vec<(Point, Point)>> = vec![Vec::new(); signal_nets];
-    let mut labels: Vec<(String, Point)> = Vec::new();
-    let mut order_nets: Vec<usize> = (0..signal_nets).collect();
+    let rail_y: Vec<Option<i32>> = net_names
+        .iter()
+        .map(|name| rail(name).then(|| rail_row(name)))
+        .collect();
     let extent = |id: usize| {
         let t = &terms[id];
         let w = t.iter().map(|p| p.x).max().unwrap_or(0) - t.iter().map(|p| p.x).min().unwrap_or(0);
         let h = t.iter().map(|p| p.y).max().unwrap_or(0) - t.iter().map(|p| p.y).min().unwrap_or(0);
         w + h
     };
-    order_nets.sort_by_key(|&id| (!rail(&net_names[id]), extent(id), id));
-    let mut trees: Vec<HashSet<Point>> = vec![HashSet::new(); signal_nets];
-    for &id in &order_nets {
-        let name = &net_names[id];
-        let mut tree: HashSet<Point> = HashSet::new();
-        let mut pending: Vec<Point> = terms[id].clone();
-        if rail(name) {
-            let y = rail_row(name);
-            let x0 = terms[id].iter().map(|p| p.x).min()? - 2;
-            let x1 = terms[id].iter().map(|p| p.x).max()?;
-            let (a, b) = (Point::new(x0, y), Point::new(x1, y));
-            grid.mark_run(a, b, id);
-            tree.extend(cells_of(a, b));
-            wires.push((a, b));
-            net_runs[id].push((a, b));
-            labels.push((name.clone(), a));
-        } else {
-            tree.insert(pending.remove(0));
-        }
-        while !pending.is_empty() {
-            pending.retain(|p| !tree.contains(p));
-            if pending.is_empty() {
-                break;
-            }
-            let gap = |p: &Point| {
-                tree.iter()
-                    .map(|q| (p.x - q.x).abs() + (p.y - q.y).abs())
-                    .min()
-                    .unwrap_or(0)
-            };
-            pending.sort_by_key(gap);
-            let mut done = None;
-            for (k, &p) in pending.iter().enumerate() {
-                if let Some(path) = route(&grid, id, &tree, p) {
-                    done = Some((k, path));
-                    break;
-                }
-            }
-            let (k, path) = done?;
-            pending.remove(k);
-            for (a, b) in runs(&path) {
-                grid.mark_run(a, b, id);
-                tree.extend(cells_of(a, b));
-                wires.push((a, b));
-                net_runs[id].push((a, b));
-            }
-        }
-        trees[id] = tree;
-    }
+    let mut first_order: Vec<usize> = (0..signal_nets).collect();
+    first_order.sort_by_key(|&id| (rail_y[id].is_none(), extent(id), id));
+    let nets = Nets {
+        names: &net_names,
+        terms: &terms,
+        rail_y: &rail_y,
+    };
+    let Routed {
+        grid,
+        wires,
+        net_runs,
+        labels,
+    } = route_best(&grid, &nets, first_order)?;
+    let (mut wires, mut labels) = (wires, labels);
+    let mut grid = grid;
 
     // ---- a label on every net, so it keeps its name ----
     for id in 0..signal_nets {
@@ -821,6 +973,20 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
         s.add_label(name.clone(), shift(*at));
     }
     Some(s)
+}
+
+/// How many times one wire of `s` crosses another square-on, away from both
+/// their ends. [`tidy`] never makes a wire end on another net's wire, so these
+/// are the crossings a reader has to follow past, not joins.
+pub fn wire_crossings(s: &Schematic) -> usize {
+    let ends = |w: &dunbrec_core::Wire| (w.a, w.b);
+    let mut n = 0;
+    for h in &s.wires {
+        for v in &s.wires {
+            n += usize::from(cross(ends(h), ends(v)));
+        }
+    }
+    n
 }
 
 /// Redraw a whole circuit the way [`tidy`] draws a new one: the parts keep
