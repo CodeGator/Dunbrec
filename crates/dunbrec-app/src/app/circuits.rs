@@ -7,7 +7,10 @@ impl DunbrecApp {
     /// step that Undo takes back. If it cannot be redrawn, or the new drawing
     /// would join anything differently, it is left alone and the reason shown.
     pub(super) fn tidy_circuit(&mut self) {
-        match dunbrec_io::tidy::tidy_schematic(self.active().doc.schematic()) {
+        match dunbrec_io::tidy::tidy_schematic_with(
+            self.active().doc.schematic(),
+            self.settings.layout,
+        ) {
             Ok(tidy) => {
                 let old = self.active().doc.schematic().clone();
                 let lost = self.bench.follow_redraw(&old, &tidy);
@@ -19,7 +22,7 @@ impl DunbrecApp {
                     self.message = Some(Message::info(
                         "Circuit laid out",
                         format!(
-                            "{lost} instrument probe(s) were on nets with no pin to move them                              to, so they were taken off."
+                            "{lost} instrument probe(s) were on nets with no pin to move them to, so they were taken off."
                         ),
                     ));
                 }
@@ -30,6 +33,58 @@ impl DunbrecApp {
                     format!("The circuit was left as it is: {why}."),
                 ));
             }
+        }
+    }
+}
+
+impl DunbrecApp {
+    /// The window that asks how to redraw the circuit in front, then does it.
+    /// The choices are kept for next time.
+    pub(super) fn layout_window(&mut self, ctx: &egui::Context) {
+        use dunbrec_io::tidy::{Flow, Labels};
+        if !self.layout_open {
+            return;
+        }
+        if !self.circuit_in_front() {
+            self.layout_open = false;
+            return;
+        }
+        let mut options = self.settings.layout;
+        let (mut open, mut go, mut cancel) = (true, false, false);
+        egui::Window::new("Layout circuit")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .show(ctx, |ui| {
+                ui.set_width(420.0);
+                ui.label(
+                    "Redraw the whole circuit with supply rails, ground and new wires. Undo brings the old drawing back.",
+                );
+                ui.add_space(8.0);
+                ui.strong("Which way the signal runs");
+                ui.radio_value(&mut options.flow, Flow::LeftToRight, "Left to right")
+                    .on_hover_text("Rails along the top, ground along the bottom.");
+                ui.radio_value(&mut options.flow, Flow::TopToBottom, "Top to bottom")
+                    .on_hover_text("Rails down the left, ground down the right.");
+                ui.add_space(8.0);
+                ui.strong("Net labels");
+                ui.radio_value(&mut options.labels, Labels::Named, "Only nets you named");
+                ui.radio_value(&mut options.labels, Labels::All, "Every net");
+                ui.radio_value(&mut options.labels, Labels::None, "None")
+                    .on_hover_text("Nets lose the names you gave them.");
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    go = ui.button("Lay out").clicked();
+                    cancel = ui.button("Cancel").clicked();
+                });
+            });
+        self.settings.layout = options;
+        let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        self.layout_open = open && !escape && !go && !cancel;
+        if go {
+            self.tidy_circuit();
         }
     }
 }

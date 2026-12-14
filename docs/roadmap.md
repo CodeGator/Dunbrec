@@ -12,8 +12,10 @@ the parameter sweeps.
 
 - [x] Layout circuit (Edit menu): redraw the whole circuit with rails, columns and new wires; Undo
   takes it back, and instrument probes follow their nets (0.17.0).
-- [ ] Tidy selection only: redraw just the selected parts and leave the rest alone.
-- [ ] Tidy options: signal flow left to right or top to bottom, keep or drop labels.
+- [x] Tidy options (0.18.0): Edit > Layout circuit… asks which way the signal runs (left to right, or
+  top to bottom: the drawing turned over its diagonal, rails down the left) and which nets keep a
+  label (only named, every net, none). Still to do: a real top-to-bottom placement, if the turned
+  one looks poor.
 - [x] Smarter routing (0.18.0): a net that can't be reached is drawn first on a retry, and nets in
   crossings are tried first or last, keeping what has fewer. Crossings in the examples went from
   52 to 42, and the Binary counter can now be redrawn. Still to do: moving parts to cut
@@ -162,3 +164,4 @@ Unsupported today:
 - A linked 8-pin dual op-amp package: dual op-amps are one triangle per amplifier.
 - Local models explaining circuits poorly is accepted: the guide says so.
 - Reopening circuits at startup or when a project opens.
+- Tidy selection only: redrawing just the selected parts (14 December).

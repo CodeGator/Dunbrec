@@ -10,7 +10,9 @@ quotes; git has those.
 
 - **0.17.0** is released and published. **0.18.0** is on branch `0.18.0`. In it so far (14 December,
   not yet looked at in the app): smarter routing in `tidy.rs` (`route_best`: retries other net orders;
-  crossings in the examples 52 to 42; up to about 1.6 s in a debug build for the largest).
+  crossings in the examples 52 to 42; up to about 1.6 s in a debug build for the largest); Edit > Layout
+  circuit… now opens a window for the flow (left to right or turned top to bottom) and the labels
+  (`tidy::Options`, kept in settings). The turned drawing has not been looked at in the app.
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
   reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
   keeping the folder through an update is not yet tried.
@@ -86,7 +88,7 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 1028 tests pass (4 ignored); clippy and fmt clean.
+- 1033 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing

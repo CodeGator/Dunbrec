@@ -23,6 +23,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 use dunbrec_core::{ComponentKind, ModelLibrary, Point, Rotation, Schematic, build_netlist};
+use serde::{Deserialize, Serialize};
 
 use crate::layout::{MANY_PINS, Part, STUB, UNJOINED, ground_rotation, is_ground, layout, outward};
 
@@ -38,6 +39,36 @@ const RAIL_STEP: i32 = 3;
 /// Cost of a bend, and of crossing another wire, in grid steps.
 const TURN_COST: i32 = 3;
 const CROSS_COST: i32 = 8;
+
+/// Which way the signal runs across a drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Flow {
+    /// Supply rails along the top, ground at the bottom, signal from left to right.
+    #[default]
+    LeftToRight,
+    /// The same drawing turned over its diagonal: rails down the left, ground
+    /// down the right, signal from top to bottom.
+    TopToBottom,
+}
+
+/// Which nets keep a label when a circuit is redrawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Labels {
+    /// Only nets that had a name put on them.
+    #[default]
+    Named,
+    /// Every net, under the name it has.
+    All,
+    /// None: the nets are only the wires, and lose their names.
+    None,
+}
+
+/// How a circuit is redrawn. The default is the way it has always been.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Options {
+    pub flow: Flow,
+    pub labels: Labels,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Class {
@@ -105,6 +136,21 @@ fn horizontal(kind: &ComponentKind) -> Option<Turn> {
         };
         let o = offsets(kind, t);
         (o[0].y == o[1].y && o[0].x < o[1].x).then_some(t)
+    })
+}
+
+/// The turn that puts the pins where `turn` has them after the drawing is
+/// turned over its diagonal (x and y swapped).
+fn transposed(kind: &ComponentKind, turn: Turn) -> Option<Turn> {
+    let want: Vec<Point> = offsets(kind, turn)
+        .into_iter()
+        .map(|o| Point::new(o.y, o.x))
+        .collect();
+    [false, true].into_iter().find_map(|mirrored| {
+        ROTATIONS.iter().find_map(|&rotation| {
+            let t = Turn { rotation, mirrored };
+            (offsets(kind, t) == want).then_some(t)
+        })
     })
 }
 
@@ -531,6 +577,12 @@ pub fn draw(parts: &[Part], models: ModelLibrary) -> (Schematic, bool) {
 /// Whether `s` has every one of `parts`, with two pins on one net exactly when
 /// the parts put them there, and each net under its name.
 fn joins_as(s: &Schematic, parts: &[Part]) -> bool {
+    joins_as_named(s, parts, true)
+}
+
+/// [`joins_as`], without insisting on the names of the nets when `by_name` is
+/// false.
+fn joins_as_named(s: &Schematic, parts: &[Part], by_name: bool) -> bool {
     let netlist = build_netlist(s);
     // The node each net came to, and the net each node stands for.
     let mut node_of = HashMap::new();
@@ -549,7 +601,7 @@ fn joins_as(s: &Schematic, parts: &[Part]) -> bool {
                 let named_so = if net == "0" {
                     node.0 == 0
                 } else {
-                    netlist.nodes[node.0].name == net
+                    !by_name || netlist.nodes[node.0].name == net
                 };
                 named_so
                     && *node_of.entry(net).or_insert(node) == node
@@ -560,6 +612,11 @@ fn joins_as(s: &Schematic, parts: &[Part]) -> bool {
 
 /// Draw `parts` with wires, or `None` if they cannot be laid out that way.
 pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
+    tidy_with(parts, models, Flow::default())
+}
+
+/// [`tidy`], with the signal running the way `flow` says.
+pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Schematic> {
     // Large parts, relays, and pins left alone, are for the labelled layout.
     let beyond = |p: &Part| {
         p.kind.pins().len() > MANY_PINS
@@ -941,6 +998,24 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
         labels.push((name.clone(), spot.unwrap_or(first)));
     }
 
+    // ---- turned over its diagonal, if the signal is to run downwards ----
+    if flow == Flow::TopToBottom {
+        let t = |p: Point| Point::new(p.y, p.x);
+        for pl in &mut placed {
+            pl.at = t(pl.at);
+            pl.turn = transposed(&parts[pl.part].kind, pl.turn)?;
+        }
+        for w in &mut wires {
+            *w = (t(w.0), t(w.1));
+        }
+        for l in &mut labels {
+            l.1 = t(l.1);
+        }
+        for st in &mut stubs {
+            *st = (t(st.0), t(st.1), t(st.2));
+        }
+    }
+
     // ---- build the drawing, moved so it starts at the origin ----
     let mut points: Vec<Point> = placed.iter().map(|pl| pl.at).collect();
     points.extend(wires.iter().flat_map(|w| [w.0, w.1]));
@@ -1001,6 +1076,16 @@ pub fn wire_crossings(s: &Schematic) -> usize {
 ///
 /// The reason, as text, when the circuit cannot be redrawn.
 pub fn tidy_schematic(s: &Schematic) -> Result<Schematic, String> {
+    tidy_schematic_with(s, Options::default())
+}
+
+/// [`tidy_schematic`], with the signal running and the nets labelled as
+/// `options` say.
+///
+/// # Errors
+///
+/// The reason, as text, when the circuit cannot be redrawn.
+pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic, String> {
     if !s.buses.is_empty() {
         return Err("it has buses".into());
     }
@@ -1038,7 +1123,7 @@ pub fn tidy_schematic(s: &Schematic) -> Result<Schematic, String> {
     if parts.len() > MOST_WIRED {
         return Err(format!("it has more than {MOST_WIRED} parts"));
     }
-    let Some(fresh) = tidy(&parts, s.models.clone()) else {
+    let Some(fresh) = tidy_with(&parts, s.models.clone(), options.flow) else {
         return Err("its parts do not fit the way circuits are drawn here".into());
     };
 
@@ -1084,7 +1169,18 @@ pub fn tidy_schematic(s: &Schematic) -> Result<Schematic, String> {
         .filter(|n| n.labelled)
         .map(|n| n.name.as_str())
         .collect();
-    out.labels.retain(|l| kept.contains(l.name.as_str()));
+    match options.labels {
+        Labels::Named => out.labels.retain(|l| kept.contains(l.name.as_str())),
+        Labels::All => {}
+        Labels::None => {
+            out.labels.clear();
+            if !joins_as_named(&out, &parts, false) {
+                return Err(
+                    "without labels the drawing would not join the parts as they are".into(),
+                );
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -1170,5 +1266,76 @@ RL out 0 100k
             1
         );
         assert!(tidy.labels.len() < s.labels.len());
+    }
+
+    fn amplifier() -> Vec<Part> {
+        parts(
+            "V1 vcc 0 12
+VIN in 0 SIN(0 10m 1k)
+C1 in b 10u
+R1 vcc b 47k
+R2 b 0 10k
+             RC vcc c 4.7k
+RE e 0 1k
+C2 e 0 100u
+Q1 c b e QN
+C3 c out 10u
+RL out 0 100k
+             .model QN NPN
+",
+        )
+    }
+
+    #[test]
+    fn a_circuit_can_be_drawn_with_the_signal_running_down() {
+        let list = amplifier();
+        let across = tidy_with(&list, ModelLibrary::new(), Flow::LeftToRight).unwrap();
+        let down = tidy_with(&list, ModelLibrary::new(), Flow::TopToBottom).unwrap();
+        assert!(joins_as(&down, &list));
+        let extent = |s: &Schematic| {
+            let xs = s.components.iter().map(|c| c.position.x);
+            let ys = s.components.iter().map(|c| c.position.y);
+            (
+                xs.clone().max().unwrap() - xs.min().unwrap(),
+                ys.clone().max().unwrap() - ys.min().unwrap(),
+            )
+        };
+        // Wide before, tall after.
+        assert!(extent(&across).0 > extent(&across).1);
+        assert!(extent(&down).1 > extent(&down).0);
+        // The input is above the output.
+        let at = |s: &Schematic, name: &str| {
+            s.components
+                .iter()
+                .find(|c| c.designator == name)
+                .unwrap()
+                .position
+        };
+        assert!(at(&down, "C1").y < at(&down, "C3").y);
+    }
+
+    #[test]
+    fn labels_are_kept_for_every_net_for_named_nets_or_for_none() {
+        let list = amplifier();
+        // A drawing with every net wired and none named.
+        let mut s = tidy(&list, ModelLibrary::new()).unwrap();
+        s.labels.clear();
+        let with = |labels| {
+            tidy_schematic_with(
+                &s,
+                Options {
+                    labels,
+                    ..Options::default()
+                },
+            )
+            .unwrap()
+        };
+        let (named, all, none) = (with(Labels::Named), with(Labels::All), with(Labels::None));
+        assert!(none.labels.is_empty() && named.labels.is_empty());
+        assert!(!all.labels.is_empty());
+        // However labelled, the parts are joined as before.
+        for drawn in [&named, &all, &none] {
+            assert!(joins_as_named(drawn, &list, false));
+        }
     }
 }

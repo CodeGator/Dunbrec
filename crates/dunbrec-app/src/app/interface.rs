@@ -229,14 +229,14 @@ impl DunbrecApp {
                             if ui
                                 .add_enabled(
                                     self.circuit_in_front(),
-                                    egui::Button::new("Layout circuit"),
+                                    egui::Button::new("Layout circuit…"),
                                 )
                                 .on_hover_text(
-                                    "Redraw the whole circuit with rails on top, ground at the                                      bottom and new wires. Undo brings the old drawing back.",
+                                    "Redraw the whole circuit with rails on top, ground at the bottom and new wires. Undo brings the old drawing back.",
                                 )
                                 .clicked()
                             {
-                                self.tidy_circuit();
+                                self.layout_open = true;
                                 ui.close();
                             }
                             ui.separator();

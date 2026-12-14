@@ -3473,3 +3473,56 @@ fn tidy_routing_of_the_examples() {
     assert!(drawn >= 25, "{drawn} drawn");
     assert!(crossings <= 42, "{crossings} crossings");
 }
+
+#[test]
+fn every_example_that_can_be_laid_out_can_be_laid_out_in_each_style() {
+    use dunbrec_io::tidy::{Flow, Labels, Options, tidy_schematic_with};
+    let styles = [
+        Options::default(),
+        Options {
+            flow: Flow::TopToBottom,
+            labels: Labels::Named,
+        },
+        Options {
+            flow: Flow::LeftToRight,
+            labels: Labels::All,
+        },
+        Options {
+            flow: Flow::TopToBottom,
+            labels: Labels::None,
+        },
+    ];
+    for e in crate::examples::examples() {
+        let s = (e.build)();
+        let results: Vec<bool> = styles
+            .iter()
+            .map(|&o| tidy_schematic_with(&s, o).is_ok())
+            .collect();
+        assert!(
+            results.iter().all(|&ok| ok == results[0]),
+            "{}: {results:?}",
+            e.name
+        );
+    }
+}
+
+#[test]
+fn the_layout_window_lays_out_with_the_chosen_style_and_remembers_it() {
+    use dunbrec_io::tidy::{Flow, Labels};
+    let mut f = fixture("layout-window");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    let before = f.rig.app.active().doc.schematic().clone();
+    f.rig.app.layout_open = true;
+    f.rig.settle();
+    // Opening it changes nothing by itself.
+    assert!(f.rig.app.layout_open);
+    assert_eq!(*f.rig.app.active().doc.schematic(), before);
+    f.rig.app.settings.layout.flow = Flow::TopToBottom;
+    f.rig.app.settings.layout.labels = Labels::None;
+    f.rig.click("Lay out");
+    assert!(!f.rig.app.layout_open);
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+    assert_ne!(*f.rig.app.active().doc.schematic(), before);
+    assert_eq!(f.rig.app.settings.layout.flow, Flow::TopToBottom);
+}

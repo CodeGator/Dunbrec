@@ -132,6 +132,15 @@ const GUIDE: &[Section] = &[
             "• Bus taps: Where a wire meets a bus it has a name, such as D0. Taps of one name \
              on one bus are connected. Select a tap to rename it, and point at one to see where \
              it goes. Dunbrec 0.13.0 and earlier cannot open a circuit that has a bus.",
+            concat!(
+                "• Layout circuit: Edit > Layout circuit… redraws the whole circuit tidily, with the ",
+                "supply rails along the top, ground at the bottom and new wires. Choose which way the ",
+                "signal runs (left to right, or top to bottom, with the rails down the left) and ",
+                "which nets keep a label: only the ones you named, every net, or none, in which ",
+                "case nets lose the names you gave them. Dunbrec remembers your choices. Undo ",
+                "brings the old drawing back. It will not redraw a circuit with a bus, a relay, a ",
+                "part of more than eight pins, or more than 60 parts, and says why."
+            ),
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",
             "• Values: Change them in the Properties panel. You can type values such as 4k7, \
