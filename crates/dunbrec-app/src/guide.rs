@@ -132,6 +132,51 @@ const GUIDE: &[Section] = &[
             "• Bus taps: Where a wire meets a bus it has a name, such as D0. Taps of one name \
              on one bus are connected. Select a tap to rename it, and point at one to see where \
              it goes. Dunbrec 0.13.0 and earlier cannot open a circuit that has a bus.",
+            concat!(
+                "• Layout circuit: Edit > Layout circuit… redraws the whole circuit tidily, with the ",
+                "supply rails along the top, ground at the bottom and new wires. A window asks which ",
+                "way the signal runs (left to right, or top to bottom, with the rails down the left) ",
+                "and which nets keep a label: only the ones you named, every net, or none, in which ",
+                "case nets lose the names you gave them. Dunbrec remembers your choices. Undo ",
+                "brings the old drawing back, and probes stay on their nets."
+            ),
+            concat!(
+                "• How a circuit is drawn: Parts go in columns in the order the signal reaches ",
+                "them, and wires are routed to cross as little as they can. In a small circuit, neighbouring ",
+                "columns are also tried the other way round, and kept if that crosses fewer wires. A chip is put between ",
+                "what feeds it and what it feeds, in the order its pins say. A switch, light or ",
+                "other part with one pin on a chip pin, and nothing else on that net, goes in a column ",
+                "beside the chip, level ",
+                "with its pin. Chips of any number of pins and relays are drawn. A pin you left ",
+                "alone is left alone: no wire or label is drawn to it."
+            ),
+            concat!(
+                "• Layout and buses: A bus is kept when it joins a row of switches or lights to a ",
+                "chip; it is drawn between them with a tap of each net's name at both ends. Any other ",
+                "bus, such as one between two chips, is drawn as plain wires. Turning ",
+                "labels off draws every bus as plain wires. A group keeps its parts but is opened, ",
+                "because the parts may now have others between them."
+            ),
+            concat!(
+                "• When Layout will not: It refuses a circuit with more than 150 parts, or that it ",
+                "cannot draw without a part on a part or a wire through one, and says why. Nothing changes then. Very large circuits are drawn as a long ",
+                "strip, which is hard to read; the limit is about that, not about time."
+            ),
+            concat!(
+                "• Wire suggestion: Once a wire is started at a pin, or carried on from a corner, a faint wire shows where it ",
+                "probably goes: the nearest pin with nothing on it, or a ground symbol for a ground ",
+                "pin, or a supply label for a supply pin. Press Tab to draw it. Clicking carries on ",
+                "as usual, and nothing is joined unless you press Tab."
+            ),
+            concat!(
+                "• Group: Select some parts and choose Edit > Group (Ctrl+G), then name it. They ",
+                "are drawn as one box, with a pin where each wire from outside meets it, named for ",
+                "its net if you named it, or else for the part's pin. The ",
+                "circuit does not change, so it simulates exactly as before. Select the box and ",
+                "choose Collapse or expand group to see inside, Ungroup (Ctrl+Shift+G) to break it ",
+                "up. Moving, copying or deleting the box does the same to what is in it. Laying ",
+                "out the circuit opens it. A group is not a part you can use again."
+            ),
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",
             "• Values: Change them in the Properties panel. You can type values such as 4k7, \
@@ -404,9 +449,13 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Importing and exporting",
         text: &[
-            "To bring in a design, choose File > Import SPICE netlist… or Import KiCad \
-             schematic…. Designs with up to 60 parts are drawn with wires. Larger ones are \
-             connected using net labels. The original layout of a KiCad schematic is not kept.",
+            concat!(
+                "To bring in a design, choose File > Import SPICE netlist… or Import KiCad ",
+                "schematic…. Designs with up to 150 parts are drawn with wires. Larger ones are ",
+                "connected using net labels. The original layout of a KiCad schematic is not kept: ",
+                "the circuit is drawn the way Layout circuit would draw it, and pins the file ",
+                "leaves alone stay unconnected."
+            ),
             "File > Export SPICE netlist… saves the circuit for use in other simulators.",
             "• Cannot be exported: Logic parts, microcontrollers, NE555 and TLC555 timers, \
              LM393 comparators and CD4066 switches.",

@@ -155,6 +155,8 @@ pub(crate) struct Settings {
     pub bar_size: BarSize,
     /// The scale temperatures are shown in.
     pub temperature_unit: TempUnit,
+    /// How Layout circuit redraws a circuit.
+    pub layout: dunbrec_io::tidy::Options,
     /// Most recent first.
     pub recent: Vec<PathBuf>,
     /// Project folders, most recent first.
@@ -219,6 +221,7 @@ impl Settings {
         keep!(s.text_size, text, text_size);
         keep!(s.bar_size, text, bar_size);
         keep!(s.temperature_unit, text, temperature_unit);
+        keep!(s.layout, text, layout);
         keep!(s.recent, text, recent);
         keep!(s.recent_projects, text, recent_projects);
         keep!(s.project_location, text, project_location);
@@ -308,6 +311,20 @@ mod tests {
         assert_eq!(Celsius.show(27.0), "27 °C");
         assert_eq!(Fahrenheit.show(27.0), "80.6 °F");
         assert_eq!(Fahrenheit.show(0.0), "32 °F");
+    }
+
+    #[test]
+    fn the_layout_style_is_kept_and_an_old_file_has_the_usual_one() {
+        use dunbrec_io::tidy::{Flow, Labels, Options};
+        let mut s = Settings::default();
+        assert_eq!(s.layout, Options::default());
+        s.layout = Options {
+            flow: Flow::TopToBottom,
+            labels: Labels::None,
+        };
+        let text = ron::to_string(&s).unwrap();
+        assert_eq!(Settings::load(&text).layout, s.layout);
+        assert_eq!(Settings::load("(theme: Dark)").layout, Options::default());
     }
 
     #[test]

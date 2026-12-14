@@ -70,6 +70,7 @@ struct DbrIn {
 /// newer parts at all: better that it says the file is newer.
 fn needs_version_2(schematic: &Schematic) -> bool {
     !schematic.buses.is_empty()
+        || !schematic.groups.is_empty()
         || schematic.components.iter().any(|c| {
             matches!(
                 c.kind,
@@ -550,6 +551,17 @@ mod tests {
             initial_voltage: None,
         };
         s.add_component(kind, Point::new(40, 40));
+        let text = to_string(&s).unwrap();
+        assert!(text.contains("version: 2"));
+        assert_eq!(from_str(&text).unwrap(), s);
+    }
+
+    #[test]
+    fn a_circuit_with_a_group_keeps_it() {
+        let mut s = sample();
+        let parts: Vec<_> = s.components.iter().map(|c| c.id).collect();
+        let id = s.add_group("Block", parts, Vec::new(), Vec::new());
+        s.groups.iter_mut().find(|g| g.id == id).unwrap().collapsed = true;
         let text = to_string(&s).unwrap();
         assert!(text.contains("version: 2"));
         assert_eq!(from_str(&text).unwrap(), s);

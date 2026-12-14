@@ -1326,8 +1326,8 @@ fn the_window_menu_lists_the_circuits_and_goes_to_them() {
     let (mut f, third) = three_open("window");
     f.rig.click("Window");
     for item in [
-        "Next circuit   Ctrl+Tab",
-        "Previous circuit   Ctrl+Shift+Tab",
+        "Next circuit Ctrl+Tab",
+        "Previous circuit Ctrl+Shift+Tab",
         "Close all but this one",
         "Close all circuits",
         "Blink",
@@ -2219,7 +2219,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
     assert!(!shows(&f, "Preferences…") && !shows(&f, "Quit"));
     // The greyed headings do not open.
     for (heading, item) in [
-        ("Edit", "Undo   Ctrl+Z"),
+        ("Edit", "Undo Ctrl+Z"),
         ("Simulate", "Recalculate DC now"),
         ("View", "Reset layout"),
         ("Window", "Close all circuits"),
@@ -2228,11 +2228,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
         assert!(!shows(&f, item), "{heading} opened");
     }
     // The greyed items of File do nothing.
-    for item in [
-        "New circuit…   Ctrl+N",
-        "Close project",
-        "Save       Ctrl+S",
-    ] {
+    for item in ["New circuit… Ctrl+N", "Close project", "Save Ctrl+S"] {
         choose_in_file_menu(&mut f, item);
         assert!(!f.rig.app.asking() && !f.rig.app.circuit_open, "{item}");
     }
@@ -2905,7 +2901,7 @@ fn the_help_menu_leads_to_the_user_guide() {
     // itself at the bottom.
     let order = [
         "About Dunbrec",
-        "User guide   F1",
+        "User guide F1",
         "Keyboard shortcuts",
         "Check for updates…",
     ];
@@ -2926,7 +2922,7 @@ fn the_help_menu_leads_to_the_user_guide() {
     let gap = |i: usize| boxes[i + 1].top() - boxes[i].bottom();
     assert!(gap(2) > gap(0) + 3.0, "{boxes:?}");
 
-    f.rig.click("User guide   F1");
+    f.rig.click("User guide F1");
     f.rig.settle();
     assert!(
         f.rig.app.guide.open && !f.rig.app.asking(),
@@ -3436,4 +3432,379 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
     f.rig.settle();
     assert!(f.rig.app.temperature_open);
     assert_eq!(f.rig.app.active().doc.schematic().temperature, None);
+}
+
+/// How the tidy router does on every example. `cargo test -p dunbrec-app
+/// tidy_routing_of_the_examples -- --nocapture` prints the report. History:
+/// 24 drawn and 52 crossings before the router could try other net orders;
+/// 25 and 42 after; 33 once parts of more than 8 pins were let in (the
+/// crossings of those, mostly the CD4511 and 74HC157, are for stage 2); 70 once
+/// the parts that hang from one pin of a chip were put in a column beside it
+/// (the CD4511 from 35 crossings to 16, the 74HC157 from 29 to 7), at the price of
+/// one more among the small circuits, as one-pin parts now keep wires out; and
+/// 47 once chips were put in the order their pins say (left pins in, right pins
+/// out), which took both of those to no crossings at all; and 55 with relays and
+/// the Arduino counter drawn too, more room between columns that many nets run
+/// between, and the parts of a chain kept together (depth first); and 57 with the
+/// three examples that have buses drawn too, so that all 38 are; and 53 once a
+/// small circuit is drawn with its parts met both ways and the neater kept; and 42 once
+/// neighbouring columns of a circuit of up to 24 parts are tried the other way round.
+/// 43 with 826 wires instead of 905 once parts with two pins, one on a chip pin, hang beside the
+/// chip like parts of one pin (one more crossing in the CD4066, and fewer, shorter wires).
+#[test]
+fn tidy_routing_of_the_examples() {
+    let (mut drawn, mut small_crossings, mut crossings, mut wires) = (0, 0, 0, 0);
+    let mut chips = Vec::new();
+    for (i, e) in crate::examples::examples().iter().enumerate() {
+        let s = (e.build)();
+        let small = s.components.iter().all(|c| c.kind.pins().len() <= 8);
+        let start = std::time::Instant::now();
+        let result = dunbrec_io::tidy::tidy_schematic(&s);
+        let ms = start.elapsed().as_millis();
+        match result {
+            Ok(t) => {
+                let x = dunbrec_io::tidy::wire_crossings(&t);
+                println!(
+                    "{:>2} {:<34} ok  crossings {x:>3}  wires {:>4}  {ms} ms",
+                    i + 1,
+                    e.name,
+                    t.wires.len()
+                );
+                drawn += 1;
+                crossings += x;
+                if small {
+                    small_crossings += x;
+                }
+                chips.push((e.name, x));
+                wires += t.wires.len();
+            }
+            Err(why) => {
+                println!("{:>2} {:<34} NO  {why}  {ms} ms", i + 1, e.name);
+                panic!("{}: {why}", e.name);
+            }
+        }
+    }
+    println!("drawn {drawn}, crossings {crossings}, wires {wires}");
+    assert!(drawn == 38, "{drawn} drawn");
+    assert!(
+        small_crossings <= 43,
+        "{small_crossings} crossings among the small circuits"
+    );
+    assert!(crossings <= 43, "{crossings} crossings in all");
+    for (name, most) in [("CD4511 digit counter", 0), ("74HC157 source selector", 0)] {
+        let (_, x) = chips.iter().find(|c| c.0 == name).expect(name);
+        assert!(*x <= most, "{name}: {x} crossings");
+    }
+}
+
+#[test]
+fn every_example_that_can_be_laid_out_can_be_laid_out_in_each_style() {
+    use dunbrec_io::tidy::{Flow, Labels, Options, tidy_schematic_with};
+    let styles = [
+        Options::default(),
+        Options {
+            flow: Flow::TopToBottom,
+            labels: Labels::Named,
+        },
+        Options {
+            flow: Flow::LeftToRight,
+            labels: Labels::All,
+        },
+        Options {
+            flow: Flow::TopToBottom,
+            labels: Labels::None,
+        },
+    ];
+    for e in crate::examples::examples() {
+        let s = (e.build)();
+        let results: Vec<bool> = styles
+            .iter()
+            .map(|&o| tidy_schematic_with(&s, o).is_ok())
+            .collect();
+        assert!(
+            results.iter().all(|&ok| ok == results[0]),
+            "{}: {results:?}",
+            e.name
+        );
+    }
+}
+
+#[test]
+fn no_laid_out_wire_dangles_in_any_style() {
+    use dunbrec_io::tidy::{Flow, Labels, Options, tidy_schematic_with};
+    let mut bad = Vec::new();
+    for e in crate::examples::examples() {
+        let s = (e.build)();
+        for flow in [Flow::LeftToRight, Flow::TopToBottom] {
+            let options = Options {
+                flow,
+                labels: Labels::Named,
+            };
+            let Ok(t) = tidy_schematic_with(&s, options) else {
+                continue;
+            };
+            for w in &t.wires {
+                for end in [w.a, w.b] {
+                    let held = t
+                        .components
+                        .iter()
+                        .any(|c| c.pin_positions().any(|(_, q)| q == end))
+                        || t.labels.iter().any(|l| l.position == end)
+                        || t.buses.iter().any(|b| b.contains(end))
+                        || t.wires.iter().any(|o| {
+                            o.id != w.id && (o.a == end || o.b == end || o.contains_interior(end))
+                        });
+                    if !held {
+                        bad.push(format!(
+                            "{} {flow:?}: wire {:?}-{:?} ends at {end:?}",
+                            e.name, w.a, w.b
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{}",
+        bad.join(
+            "
+"
+        )
+    );
+}
+
+/// Writes the examples laid out each way into `target/layouts`, to open and look at:
+/// `cargo test -p dunbrec-app write_the_layouts -- --ignored`.
+#[test]
+#[ignore = "writes files for a person to look at"]
+fn write_the_layouts() {
+    use dunbrec_io::tidy::{Flow, Labels, Options, tidy_schematic_with};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/layouts");
+    std::fs::create_dir_all(&dir).unwrap();
+    for e in crate::examples::examples() {
+        let s = (e.build)();
+        for (flow, tag) in [(Flow::LeftToRight, "across"), (Flow::TopToBottom, "down")] {
+            let options = Options {
+                flow,
+                labels: Labels::Named,
+            };
+            if let Ok(t) = tidy_schematic_with(&s, options) {
+                let name = e.name.replace(['/', '±', ' '], "_");
+                let text = dunbrec_io::dbr::to_string(&t).unwrap();
+                std::fs::write(dir.join(format!("{name}-{tag}.dbr")), text).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn the_layout_window_lays_out_with_the_chosen_style_and_remembers_it() {
+    use dunbrec_io::tidy::{Flow, Labels};
+    let mut f = fixture("layout-window");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    let before = f.rig.app.active().doc.schematic().clone();
+    f.rig.app.layout_open = true;
+    f.rig.settle();
+    // Opening it changes nothing by itself.
+    assert!(f.rig.app.layout_open);
+    assert_eq!(*f.rig.app.active().doc.schematic(), before);
+    f.rig.app.settings.layout.flow = Flow::TopToBottom;
+    f.rig.app.settings.layout.labels = Labels::None;
+    f.rig.click("Lay out");
+    assert!(!f.rig.app.layout_open);
+    assert!(f.rig.app.message.is_none(), "{:?}", f.rig.app.message);
+    assert_ne!(*f.rig.app.active().doc.schematic(), before);
+    assert_eq!(f.rig.app.settings.layout.flow, Flow::TopToBottom);
+}
+
+#[test]
+fn a_group_is_one_box_that_leaves_the_circuit_as_it_was() {
+    use crate::canvas::{self, Item};
+    let mut f = fixture("group-box");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    let before = f.rig.app.active().doc.schematic().clone();
+    let parts = before.components.len();
+    assert!(parts >= 2);
+    f.rig.app.active_mut().select_all();
+    assert!(f.rig.app.active().can_group());
+    f.rig.app.active_mut().group_selection("Divider");
+    let s = f.rig.app.active().doc.schematic().clone();
+    assert_eq!(s.groups.len(), 1);
+    assert!(s.groups[0].collapsed);
+    assert_eq!(s.components, before.components, "no part moved");
+    assert_eq!(s.wires, before.wires);
+    // The box is what is found where the parts are, and it is what is selected.
+    let gid = s.groups[0].id;
+    let area = canvas::group_box(&s, &s.groups[0]).expect("a box");
+    assert_eq!(canvas::hit_test(&s, area.center()), Some(Item::Group(gid)));
+    assert_eq!(
+        f.rig.app.active().canvas.selection,
+        std::collections::BTreeSet::from([Item::Group(gid)])
+    );
+    // A box in a box-select takes its parts with it, once.
+    assert_eq!(
+        canvas::items_in_rect(&s, area.expand(1.0)),
+        vec![Item::Group(gid)]
+    );
+    // Expanded, the parts can be picked again.
+    f.rig.app.active_mut().toggle_group();
+    assert!(!f.rig.app.active().doc.schematic().groups[0].collapsed);
+    f.rig.app.active_mut().toggle_group();
+    // Deleting the box deletes what is in it, and the group with it.
+    f.rig.app.active_mut().delete_selection();
+    let s = f.rig.app.active().doc.schematic();
+    assert!(s.components.is_empty() && s.groups.is_empty());
+    f.rig.app.active_mut().doc.undo();
+    assert_eq!(f.rig.app.active().doc.schematic().groups.len(), 1);
+    f.rig.app.active_mut().canvas.selection = std::collections::BTreeSet::from([Item::Group(gid)]);
+    f.rig.app.active_mut().ungroup_selection();
+    assert!(f.rig.app.active().doc.schematic().groups.is_empty());
+}
+
+#[test]
+fn laying_out_a_circuit_keeps_its_groups_but_opens_them() {
+    let mut f = fixture("group-layout");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    f.rig.app.active_mut().select_all();
+    f.rig.app.active_mut().group_selection("Amp");
+    let parts: Vec<_> = f.rig.app.active().doc.schematic().groups[0]
+        .components
+        .clone();
+    let laid =
+        dunbrec_io::tidy::tidy_schematic(f.rig.app.active().doc.schematic()).expect("lays out");
+    assert_eq!(laid.groups.len(), 1);
+    assert!(!laid.groups[0].collapsed);
+    assert!(laid.groups[0].wires.is_empty());
+    assert!(laid.groups[0].components.iter().all(|c| parts.contains(c)));
+    assert!(laid.groups[0].components.len() >= 2);
+}
+
+#[test]
+fn laying_out_with_no_labels_draws_a_bus_as_plain_wires() {
+    use dunbrec_io::tidy::{Flow, Labels, Options, tidy_schematic_with};
+    let e = crate::examples::examples()
+        .iter()
+        .find(|e| e.name == "74HC138 chaser")
+        .expect("the example");
+    let s = (e.build)();
+    assert!(!s.buses.is_empty());
+    let options = Options {
+        flow: Flow::LeftToRight,
+        labels: Labels::None,
+    };
+    let t = tidy_schematic_with(&s, options).expect("laid out");
+    assert!(t.buses.is_empty() && t.labels.is_empty());
+}
+
+#[test]
+fn a_bus_between_two_chips_is_laid_out_as_plain_wires() {
+    use dunbrec_core::{ComponentKind, Point, Schematic};
+    let mut s = Schematic::new();
+    let a = s.add_component(ComponentKind::Hc595, Point::new(0, 0));
+    let b = s.add_component(ComponentKind::Hc595, Point::new(40, 0));
+    let pins = |s: &Schematic, id, right: bool| -> Vec<Point> {
+        let c = s.component(id).unwrap();
+        c.pin_positions()
+            .filter(|&(_, p)| (p.x > c.position.x) == right && p.x != c.position.x)
+            .map(|(_, p)| p)
+            .take(3)
+            .collect()
+    };
+    let (from, to) = (pins(&s, a, true), pins(&s, b, false));
+    assert_eq!((from.len(), to.len()), (3, 3));
+    s.add_bus(Point::new(20, -20), Point::new(20, 40));
+    for (i, (p, q)) in from.iter().zip(&to).enumerate() {
+        for end in [*p, *q] {
+            let tap = Point::new(20, end.y);
+            s.add_wire(end, tap);
+            s.add_label(format!("N{i}"), tap);
+        }
+    }
+    let laid = dunbrec_io::tidy::tidy_schematic(&s).expect("is laid out, not refused");
+    assert!(laid.buses.is_empty(), "drawn as plain wires");
+    let before = dunbrec_core::netlist::build_netlist(&s);
+    let after = dunbrec_core::netlist::build_netlist(&laid);
+    assert_eq!(before.elements.len(), after.elements.len());
+}
+
+#[test]
+fn a_chip_is_drawn_between_what_feeds_it_and_what_it_feeds() {
+    let e = crate::examples::examples()
+        .iter()
+        .find(|e| e.name == "CD4511 digit counter")
+        .expect("the example");
+    let t = dunbrec_io::tidy::tidy_schematic(&(e.build)()).expect("laid out");
+    let x = |name: &str| {
+        t.components
+            .iter()
+            .find(|c| c.designator == name)
+            .map(|c| c.position.x)
+            .expect(name)
+    };
+    // The counter feeds the decoder, which feeds the display.
+    assert!(
+        x("U2") < x("U1") && x("U1") < x("DS1"),
+        "{} {} {}",
+        x("U2"),
+        x("U1"),
+        x("DS1")
+    );
+    // The clock is on the left of the counter, as it feeds it.
+    assert!(x("CLK1") < x("U2"));
+}
+
+#[test]
+fn laying_out_an_example_adds_no_problem_the_example_did_not_have() {
+    for e in crate::examples::examples() {
+        let s = (e.build)();
+        let Ok(t) = dunbrec_io::tidy::tidy_schematic(&s) else {
+            continue;
+        };
+        let before = dunbrec_core::build_netlist(&s).diagnostics;
+        for problem in dunbrec_core::build_netlist(&t).diagnostics {
+            assert!(before.contains(&problem), "{}: {problem:?}", e.name);
+        }
+    }
+}
+
+#[test]
+fn a_circuit_with_buses_keeps_them_when_laid_out() {
+    for name in [
+        "74HC165 parallel to serial",
+        "74HC138 chaser",
+        "74HC151 serialiser",
+    ] {
+        let e = crate::examples::examples()
+            .iter()
+            .find(|e| e.name == name)
+            .expect(name);
+        let s = (e.build)();
+        let t = dunbrec_io::tidy::tidy_schematic(&s).expect(name);
+        assert_eq!(t.buses.len(), s.buses.len(), "{name}");
+        // Every tap stands on a bus, and the nets are the ones there were.
+        let nets = |s: &dunbrec_core::Schematic| {
+            let n = dunbrec_core::build_netlist(s);
+            let mut v: Vec<String> = n
+                .nodes
+                .iter()
+                .filter(|x| x.tap)
+                .map(|x| x.name.clone())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(nets(&t), nets(&s), "{name}");
+        assert!(
+            t.labels
+                .iter()
+                .filter(|l| t.bus_at(l.position).is_some())
+                .count()
+                >= 2,
+            "{name}"
+        );
+    }
 }

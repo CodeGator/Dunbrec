@@ -8,7 +8,12 @@ quotes; git has those.
 
 ## Status (2026-12-12)
 
-- **0.16.0** is released and published. **0.17.0** is on branch `0.17.0`.
+- **0.17.0** is released and published. **0.18.0** is built (14 December; the layout work was seen in the
+  app only in part). Edit > Layout circuit… asks for the flow and the labels (`tidy::Options`, kept in
+  settings) and draws every example (38) and imports of up to 150 parts, with chips, relays, buses of
+  switches or lights, and parts of one or two pins beside a chip; other buses become plain wires.
+  Wire suggestion (`suggest.rs`, Tab accepts) and Edit > Group (collapsible box, `Schematic::groups`,
+  file version 2) are in too. Menus show key bindings in a column. The roadmap holds nothing open for layout.
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
   reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
   keeping the folder through an update is not yet tried.
@@ -79,12 +84,12 @@ quotes; git has those.
 - In 0.14.0, released, said by the user to look good but the parts not yet tested (they will
   over time): the first batch of new parts
   (electrolytic capacitor, 7812/7815/7905/7912/7915/LM337, named diodes and transistors, six
-  connectors with "Plugged in") and a ±15 V supply example. See the wish list for the limits.
+  connectors with "Plugged in") and a ±15 V supply example. See the roadmap for the limits.
 - Also in 0.14.0, released, not yet confirmed working by the user: the 74HC595, MAX7219,
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 1027 tests pass (4 ignored); clippy and fmt clean.
+- 1050 tests pass (6 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing
@@ -119,7 +124,9 @@ cargo fmt --all
 - Nothing is copied from the `storytold` organisation's repositories (copyright). The one copied
   file, the release workflow, was rewritten in 0.7.0; older commits and tags still hold it.
 - Explain technical options in plain terms, recommend one, and get agreement before planning it.
-- No roadmap document: what is open is listed here. If one is wanted, it gets its own file.
+- Features still to build are in one list, [docs/roadmap.md](docs/roadmap.md) (agreed 14 December; it replaced
+  `ideas.md` and the parts wish list). Open items below are about the state of
+  things, not features. A feature is added to the roadmap, not to another list.
 - Feedback comes through GitHub Issues. Pull requests are taken, against the current version
   branch, under GPL-3.0-only: no sign-off or contributor agreement. Contributors get no write
   access.
@@ -168,7 +175,7 @@ cargo fmt --all
 - A circuit or source file new to a project asks to be saved into it at once ("Save" or
   "Cancel", which closes it and adds nothing), instead of waiting for a manual save. "Not now" was
   removed (5 December).
-- Imported circuits are drawn with wires (up to 60 parts); KiCad's arrangement is not kept, and
+- Imported circuits are drawn with wires (up to 150 parts); KiCad's arrangement is not kept, and
   keeping it was turned down (3 December): don't propose it.
 
 **Files**
@@ -243,6 +250,6 @@ cargo fmt --all
 
 ## Offered, not agreed (ask first)
 
-- New parts, connectors and controller boards: [docs/parts-wishlist.md](docs/parts-wishlist.md).
+- New parts, connectors and controller boards: the roadmap.
 
 - Ask to add a circuit file opened from outside the project (today it is not asked about).

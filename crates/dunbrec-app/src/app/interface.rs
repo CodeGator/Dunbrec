@@ -44,7 +44,7 @@ impl DunbrecApp {
                         }
                         ui.separator();
                         if ui
-                            .add_enabled(in_project, egui::Button::new("New circuit…   Ctrl+N"))
+                            .add_enabled(in_project, egui::Button::new("New circuit…").shortcut_text("Ctrl+N"))
                             .on_hover_text("Make a circuit in the project")
                             .clicked()
                         {
@@ -52,7 +52,7 @@ impl DunbrecApp {
                             ui.close();
                         }
                         if ui
-                            .add_enabled(in_project, egui::Button::new("Open…      Ctrl+O"))
+                            .add_enabled(in_project, egui::Button::new("Open…").shortcut_text("Ctrl+O"))
                             .on_hover_text("Open a circuit")
                             .clicked()
                         {
@@ -136,12 +136,12 @@ impl DunbrecApp {
                         }
                         ui.separator();
                         let close = if self.program_in_front() {
-                            "Close file   Ctrl+W"
+                            "Close file"
                         } else {
-                            "Close circuit   Ctrl+W"
+                            "Close circuit"
                         };
                         if ui
-                            .add_enabled(circuit_open, egui::Button::new(close))
+                            .add_enabled(circuit_open, egui::Button::new(close).shortcut_text("Ctrl+W"))
                             .on_hover_text("Close the tab in front; the project stays open")
                             .clicked()
                         {
@@ -150,7 +150,7 @@ impl DunbrecApp {
                             ui.close();
                         }
                         if ui
-                            .add_enabled(circuit_open, egui::Button::new("Save       Ctrl+S"))
+                            .add_enabled(circuit_open, egui::Button::new("Save").shortcut_text("Ctrl+S"))
                             .clicked()
                         {
                             self.save(false);
@@ -159,7 +159,7 @@ impl DunbrecApp {
                         if ui
                             .add_enabled(
                                 circuit_in_front,
-                                egui::Button::new("Save as…   Ctrl+Shift+S"),
+                                egui::Button::new("Save as…").shortcut_text("Ctrl+Shift+S"),
                             )
                             .clicked()
                         {
@@ -185,7 +185,7 @@ impl DunbrecApp {
                             if ui
                                 .add_enabled(
                                     self.active().doc.can_undo(),
-                                    egui::Button::new("Undo   Ctrl+Z"),
+                                    egui::Button::new("Undo").shortcut_text("Ctrl+Z"),
                                 )
                                 .clicked()
                             {
@@ -195,7 +195,7 @@ impl DunbrecApp {
                             if ui
                                 .add_enabled(
                                     self.active().doc.can_redo(),
-                                    egui::Button::new("Redo   Ctrl+Y"),
+                                    egui::Button::new("Redo").shortcut_text("Ctrl+Y"),
                                 )
                                 .clicked()
                             {
@@ -205,21 +205,21 @@ impl DunbrecApp {
                             ui.separator();
                             let has_selection = !self.active().canvas.selection.is_empty();
                             if ui
-                                .add_enabled(has_selection, egui::Button::new("Rotate   R"))
+                                .add_enabled(has_selection, egui::Button::new("Rotate").shortcut_text("R"))
                                 .clicked()
                             {
                                 self.active_mut().transform_selection(false);
                                 ui.close();
                             }
                             if ui
-                                .add_enabled(has_selection, egui::Button::new("Mirror   X"))
+                                .add_enabled(has_selection, egui::Button::new("Mirror").shortcut_text("X"))
                                 .clicked()
                             {
                                 self.active_mut().transform_selection(true);
                                 ui.close();
                             }
                             if ui
-                                .add_enabled(has_selection, egui::Button::new("Delete   Del"))
+                                .add_enabled(has_selection, egui::Button::new("Delete").shortcut_text("Del"))
                                 .clicked()
                             {
                                 self.active_mut().delete_selection();
@@ -228,20 +228,50 @@ impl DunbrecApp {
                             ui.separator();
                             if ui
                                 .add_enabled(
-                                    self.circuit_in_front(),
-                                    egui::Button::new("Layout circuit"),
+                                    self.circuit_in_front() && self.active().can_group(),
+                                    egui::Button::new("Group").shortcut_text("Ctrl+G"),
                                 )
                                 .on_hover_text(
-                                    "Redraw the whole circuit with rails on top, ground at the                                      bottom and new wires. Undo brings the old drawing back.",
+                                    "Gather the selected parts under a name, drawn as one box. The circuit does not change.",
                                 )
                                 .clicked()
                             {
-                                self.tidy_circuit();
+                                self.group_name = "Block".into();
+                                self.active_mut().canvas.group_request = true;
+                                ui.close();
+                            }
+                            let in_group = self.circuit_in_front() && self.active().has_selected_group();
+                            if ui
+                                .add_enabled(in_group, egui::Button::new("Collapse or expand group"))
+                                .clicked()
+                            {
+                                self.active_mut().toggle_group();
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(in_group, egui::Button::new("Ungroup").shortcut_text("Ctrl+Shift+G"))
+                                .clicked()
+                            {
+                                self.active_mut().ungroup_selection();
                                 ui.close();
                             }
                             ui.separator();
                             if ui
-                                .add_enabled(has_selection, egui::Button::new("Copy        Ctrl+C"))
+                                .add_enabled(
+                                    self.circuit_in_front(),
+                                    egui::Button::new("Layout circuit…"),
+                                )
+                                .on_hover_text(
+                                    "Redraw the whole circuit with rails on top, ground at the bottom and new wires. Undo brings the old drawing back.",
+                                )
+                                .clicked()
+                            {
+                                self.layout_open = true;
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
+                                .add_enabled(has_selection, egui::Button::new("Copy").shortcut_text("Ctrl+C"))
                                 .clicked()
                             {
                                 self.active_mut().copy();
@@ -251,7 +281,7 @@ impl DunbrecApp {
                                 .add_enabled(
                                     self.circuit_in_front()
                                         && self.active().canvas.clipboard.is_some(),
-                                    egui::Button::new("Paste       Ctrl+V"),
+                                    egui::Button::new("Paste").shortcut_text("Ctrl+V"),
                                 )
                                 .clicked()
                             {
@@ -259,7 +289,7 @@ impl DunbrecApp {
                                 ui.close();
                             }
                             if ui
-                                .add_enabled(has_selection, egui::Button::new("Duplicate   Ctrl+D"))
+                                .add_enabled(has_selection, egui::Button::new("Duplicate").shortcut_text("Ctrl+D"))
                                 .clicked()
                             {
                                 self.active_mut().copy();
@@ -366,7 +396,9 @@ impl DunbrecApp {
                             self.show_about = true;
                             ui.close();
                         }
-                        if ui.button("User guide   F1").clicked() {
+                        if ui
+                            .add(egui::Button::new("User guide").shortcut_text("F1"))
+                            .clicked() {
                             self.guide.bring_up(ui.ctx());
                             ui.close();
                         }
@@ -403,11 +435,14 @@ impl DunbrecApp {
         let order = dock::circuit_order(&self.dock);
         let several = order.len() > 1;
         let active = self.active().id;
-        for (label, step) in [
-            ("Next circuit   Ctrl+Tab", 1),
-            ("Previous circuit   Ctrl+Shift+Tab", -1),
+        for (label, keys, step) in [
+            ("Next circuit", "Ctrl+Tab", 1),
+            ("Previous circuit", "Ctrl+Shift+Tab", -1),
         ] {
-            if ui.add_enabled(several, egui::Button::new(label)).clicked() {
+            if ui
+                .add_enabled(several, egui::Button::new(label).shortcut_text(keys))
+                .clicked()
+            {
                 self.cycle_circuits(step);
                 ui.close();
             }
@@ -704,6 +739,37 @@ impl DunbrecApp {
             }
         }
 
+        if self.circuit_open && self.active().canvas.group_request {
+            let answer = Dialog {
+                id: "group",
+                kind: dialog::Kind::Question,
+                title: "Group",
+                buttons: &["OK", "Cancel"],
+                default: 0,
+                cancel: Some(1),
+            }
+            .show(ctx, |ui| {
+                dialog::paragraph(
+                    ui,
+                    "Name this group. It is drawn as one box until you expand it.",
+                );
+                ui.add_space(8.0);
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut self.group_name)
+                        .hint_text("e.g. Power supply")
+                        .desired_width(f32::INFINITY),
+                );
+                r.request_focus();
+            });
+            if let Some(choice) = answer {
+                self.active_mut().canvas.group_request = false;
+                let name = std::mem::take(&mut self.group_name).trim().to_string();
+                if choice == 0 && !name.is_empty() {
+                    self.active_mut().group_selection(&name);
+                }
+            }
+        }
+
         if let Some(window) = &mut self.examples_window
             && let Some(answer) = window.show(ctx)
         {
@@ -853,23 +919,25 @@ impl DunbrecApp {
     /// The zoom items of the View menu.
     fn zoom_menu(&mut self, ui: &mut egui::Ui) {
         let on = self.circuit_in_front();
-        let item = |ui: &mut egui::Ui, text: &str| {
-            let clicked = ui.add_enabled(on, egui::Button::new(text)).clicked();
+        let item = |ui: &mut egui::Ui, text: &str, keys: &str| {
+            let clicked = ui
+                .add_enabled(on, egui::Button::new(text).shortcut_text(keys))
+                .clicked();
             if clicked {
                 ui.close();
             }
             clicked
         };
-        if item(ui, "Zoom in   +") {
+        if item(ui, "Zoom in", "+") {
             self.active_mut().canvas.zoom_in();
         }
-        if item(ui, "Zoom out   -") {
+        if item(ui, "Zoom out", "-") {
             self.active_mut().canvas.zoom_out();
         }
-        if item(ui, "Fit whole circuit   F") {
+        if item(ui, "Fit whole circuit", "F") {
             self.fit_circuit();
         }
-        if item(ui, "Actual size   0") {
+        if item(ui, "Actual size", "0") {
             self.active_mut().canvas.actual_size();
         }
         let mut map = !self.settings.no_overview_map;

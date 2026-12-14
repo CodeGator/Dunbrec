@@ -79,7 +79,13 @@ const SHORTCUTS: &[(&str, &str)] = &[
         "Double-click while wiring",
         "Finish the wire (it also ends on a pin or another wire)",
     ),
+    (
+        "Tab while wiring",
+        "Draw the wire the faint line suggests, to the likely pin",
+    ),
     ("Right-click while using a tool", "Stop using it"),
+    ("Ctrl+G", "Group the selected parts under a name"),
+    ("Ctrl+Shift+G", "Ungroup"),
     ("Del", "Delete the selection"),
     ("R / X", "Rotate / mirror (selection or part being placed)"),
     (
@@ -227,6 +233,7 @@ pub(crate) struct DunbrecApp {
     pending: Option<Pending>,
     allow_close: bool,
     label_name: String,
+    group_name: String,
     message: Option<Message>,
     title: String,
     pub(crate) show_about: bool,
@@ -236,6 +243,8 @@ pub(crate) struct DunbrecApp {
     settings_dialog: crate::settings_ui::SettingsDialog,
     /// The window for the temperature of the circuit in front is up.
     temperature_open: bool,
+    /// The window for how Layout circuit redraws is up.
+    layout_open: bool,
     /// The welcome tour, while it is under way.
     tour: Option<crate::tour::Tour>,
     /// A project file or folder waiting for the user to confirm deleting it.
@@ -528,6 +537,7 @@ impl DunbrecApp {
             pending: None,
             allow_close: false,
             label_name: String::new(),
+            group_name: String::new(),
             message: None,
             title: String::new(),
             show_about: false,
@@ -536,6 +546,7 @@ impl DunbrecApp {
             settings,
             settings_dialog: Default::default(),
             temperature_open: false,
+            layout_open: false,
             tour: None,
             confirm_delete: None,
             name_prompt: None,
@@ -1198,6 +1209,7 @@ impl eframe::App for DunbrecApp {
         self.dialogs(ctx);
         self.settings_dialog.show(ctx, &mut self.settings);
         self.temperature_window(ctx);
+        self.layout_window(ctx);
         self.show_tour(ctx);
         self.follow_model();
         self.keep_copies(ctx);
