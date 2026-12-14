@@ -3445,10 +3445,11 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
 /// 47 once chips were put in the order their pins say (left pins in, right pins
 /// out), which took both of those to no crossings at all; and 55 with relays and
 /// the Arduino counter drawn too, more room between columns that many nets run
-/// between, and the parts of a chain kept together (depth first).
+/// between, and the parts of a chain kept together (depth first); and 57 with the
+/// three examples that have buses drawn too, so that all 38 are.
 #[test]
 fn tidy_routing_of_the_examples() {
-    let (mut drawn, mut refused, mut small_crossings, mut crossings, mut wires) = (0, 0, 0, 0, 0);
+    let (mut drawn, mut small_crossings, mut crossings, mut wires) = (0, 0, 0, 0);
     let mut chips = Vec::new();
     for (i, e) in crate::examples::examples().iter().enumerate() {
         let s = (e.build)();
@@ -3475,19 +3476,17 @@ fn tidy_routing_of_the_examples() {
             }
             Err(why) => {
                 println!("{:>2} {:<34} NO  {why}  {ms} ms", i + 1, e.name);
-                refused += 1;
-                // Only the circuits with buses are left out.
-                assert!(!s.buses.is_empty(), "{}: {why}", e.name);
+                panic!("{}: {why}", e.name);
             }
         }
     }
-    println!("drawn {drawn}, refused {refused}, crossings {crossings}, wires {wires}");
-    assert!(drawn >= 35, "{drawn} drawn");
+    println!("drawn {drawn}, crossings {crossings}, wires {wires}");
+    assert!(drawn == 38, "{drawn} drawn");
     assert!(
         small_crossings <= 43,
         "{small_crossings} crossings among the small circuits"
     );
-    assert!(crossings <= 55, "{crossings} crossings in all");
+    assert!(crossings <= 57, "{crossings} crossings in all");
     for (name, most) in [("CD4511 digit counter", 0), ("74HC157 source selector", 0)] {
         let (_, x) = chips.iter().find(|c| c.0 == name).expect(name);
         assert!(*x <= most, "{name}: {x} crossings");
@@ -3584,5 +3583,43 @@ fn laying_out_an_example_adds_no_problem_the_example_did_not_have() {
         for problem in dunbrec_core::build_netlist(&t).diagnostics {
             assert!(before.contains(&problem), "{}: {problem:?}", e.name);
         }
+    }
+}
+
+#[test]
+fn a_circuit_with_buses_keeps_them_when_laid_out() {
+    for name in [
+        "74HC165 parallel to serial",
+        "74HC138 chaser",
+        "74HC151 serialiser",
+    ] {
+        let e = crate::examples::examples()
+            .iter()
+            .find(|e| e.name == name)
+            .expect(name);
+        let s = (e.build)();
+        let t = dunbrec_io::tidy::tidy_schematic(&s).expect(name);
+        assert_eq!(t.buses.len(), s.buses.len(), "{name}");
+        // Every tap stands on a bus, and the nets are the ones there were.
+        let nets = |s: &dunbrec_core::Schematic| {
+            let n = dunbrec_core::build_netlist(s);
+            let mut v: Vec<String> = n
+                .nodes
+                .iter()
+                .filter(|x| x.tap)
+                .map(|x| x.name.clone())
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(nets(&t), nets(&s), "{name}");
+        assert!(
+            t.labels
+                .iter()
+                .filter(|l| t.bus_at(l.position).is_some())
+                .count()
+                >= 2,
+            "{name}"
+        );
     }
 }

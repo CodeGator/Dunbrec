@@ -646,6 +646,19 @@ pub fn tidy(parts: &[Part], models: ModelLibrary) -> Option<Schematic> {
 
 /// [`tidy`], with the signal running the way `flow` says.
 pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Schematic> {
+    tidy_with_buses(parts, models, flow, &HashSet::new())
+}
+
+/// [`tidy_with`], drawing the nets named in `bus` along buses. Each must join
+/// one part of a single pin (a switch, a light) to one pin of a chip, and the
+/// ones that meet one side of a chip share a bus there, which has a tap of
+/// the net's name at each end of its wire.
+pub fn tidy_with_buses(
+    parts: &[Part],
+    models: ModelLibrary,
+    flow: Flow,
+    bus: &HashSet<String>,
+) -> Option<Schematic> {
     // Pins left alone are for the labelled layout.
     let beyond = |p: &Part| p.nets.iter().any(|n| n == UNJOINED);
     if parts.is_empty() || parts.iter().any(beyond) {
@@ -1111,6 +1124,58 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         stubs.push((at, end, dir));
     }
 
+    // ---- buses: the nets to run along one, each a wire from its switch or light
+    // to a tap of its name, and another from its chip pin to a tap ----
+    let mut bus_net = vec![false; signal_nets];
+    let mut bus_wires: Vec<(Point, Point)> = Vec::new();
+    let mut bus_labels: Vec<(String, Point)> = Vec::new();
+    let mut buses: Vec<(Point, Point)> = Vec::new();
+    {
+        let at_of = |part: usize| placed.iter().find(|pl| pl.part == part).map(|pl| pl.at);
+        // A net, the pin of its switch or light, and the pin of its chip.
+        type Wired = (usize, Point, Point);
+        let mut lanes: HashMap<(usize, bool), Vec<Wired>> = HashMap::new();
+        for name in bus {
+            let Some(id) = net_names.iter().position(|n| n == name) else {
+                continue;
+            };
+            let j = (0..n).find(|&j| leaf[j].is_some() && parts[j].nets[0] == *name)?;
+            let (chip, k, left) = leaf[j]?;
+            let leaf_pin = at_of(j)? + pin_offsets[j][0];
+            let chip_pin = at_of(chip)? + pin_offsets[chip][k];
+            bus_net[id] = true;
+            lanes
+                .entry((chip, left))
+                .or_default()
+                .push((id, leaf_pin, chip_pin));
+        }
+        // Every net asked for must have been found, or it would be left undrawn.
+        if bus_net.iter().filter(|b| **b).count()
+            != bus.iter().filter(|n| net_names.contains(n)).count()
+        {
+            return None;
+        }
+        let mut lane_list: Vec<_> = lanes.into_iter().collect();
+        lane_list.sort_by_key(|((chip, left), _)| (*chip, *left));
+        for (lane, ((_, left), members)) in lane_list.into_iter().enumerate() {
+            let x = members[0].1.x + if left { 1 } else { -1 };
+            let (mut top, mut bottom) = (i32::MAX, i32::MIN);
+            for &(id, leaf_pin, chip_pin) in &members {
+                for pin in [leaf_pin, chip_pin] {
+                    let tap = Point::new(x, pin.y);
+                    grid.mark_run(pin, tap, id);
+                    bus_wires.push((pin, tap));
+                    bus_labels.push((net_names[id].clone(), tap));
+                    top = top.min(pin.y);
+                    bottom = bottom.max(pin.y);
+                }
+            }
+            let (a, b) = (Point::new(x, top), Point::new(x, bottom));
+            grid.mark_run(a, b, signal_nets + grounds.len() + lane);
+            buses.push((a, b));
+        }
+    }
+
     // ---- wires ----
     let rail_y: Vec<Option<i32>> = net_names
         .iter()
@@ -1122,7 +1187,7 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         let h = t.iter().map(|p| p.y).max().unwrap_or(0) - t.iter().map(|p| p.y).min().unwrap_or(0);
         w + h
     };
-    let mut first_order: Vec<usize> = (0..signal_nets).collect();
+    let mut first_order: Vec<usize> = (0..signal_nets).filter(|&id| !bus_net[id]).collect();
     first_order.sort_by_key(|&id| (rail_y[id].is_none(), extent(id), id));
     let nets = Nets {
         names: &net_names,
@@ -1136,6 +1201,8 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         labels,
     } = route_best(&grid, &nets, first_order)?;
     let (mut wires, mut labels) = (wires, labels);
+    wires.extend(bus_wires);
+    labels.extend(bus_labels);
     // No part may sit on another, and no wire may run through one.
     let bodies: Vec<HashSet<Point>> = placed
         .iter()
@@ -1163,7 +1230,7 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
     // ---- a label on every net, so it keeps its name ----
     for id in 0..signal_nets {
         let name = &net_names[id];
-        if rail(name) {
+        if rail(name) || bus_net[id] {
             continue;
         }
         let first = terms[id][0];
@@ -1220,6 +1287,9 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         for st in &mut stubs {
             *st = (t(st.0), t(st.1), t(st.2));
         }
+        for b in &mut buses {
+            *b = (t(b.0), t(b.1));
+        }
     }
 
     // ---- build the drawing, moved so it starts at the origin ----
@@ -1227,6 +1297,7 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
     points.extend(wires.iter().flat_map(|w| [w.0, w.1]));
     points.extend(labels.iter().map(|l| l.1));
     points.extend(stubs.iter().flat_map(|s| [s.0, s.1]));
+    points.extend(buses.iter().flat_map(|b| [b.0, b.1]));
     let (min_x, min_y) = (
         points.iter().map(|p| p.x).min()?,
         points.iter().map(|p| p.y).min()?,
@@ -1249,6 +1320,9 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         s.add_wire(shift(at), shift(end));
         let g = s.add_component(ComponentKind::Ground, shift(end));
         s.component_mut(g)?.rotation = ground_rotation(dir);
+    }
+    for &(a, b) in &buses {
+        s.add_bus(shift(a), shift(b));
     }
     for (name, at) in &labels {
         s.add_label(name.clone(), shift(*at));
@@ -1292,9 +1366,6 @@ pub fn tidy_schematic(s: &Schematic) -> Result<Schematic, String> {
 ///
 /// The reason, as text, when the circuit cannot be redrawn.
 pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic, String> {
-    if !s.buses.is_empty() {
-        return Err("it has buses".into());
-    }
     if s.components.len() > MOST_WIRED * 4 {
         return Err("it is too big".into());
     }
@@ -1329,14 +1400,28 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
     if parts.len() > MOST_WIRED {
         return Err(format!("it has more than {MOST_WIRED} parts"));
     }
-    let Some(fresh) = tidy_with(&parts, s.models.clone(), options.flow) else {
-        return Err("its parts do not fit the way circuits are drawn here".into());
+    // The nets that run along a bus: only a switch or a light to a chip pin can
+    // be drawn that way.
+    let bus: HashSet<String> = netlist
+        .nodes
+        .iter()
+        .filter(|n| n.tap)
+        .map(|n| n.name.clone())
+        .collect();
+    let Some(fresh) = tidy_with_buses(&parts, s.models.clone(), options.flow, &bus) else {
+        return Err(if bus.is_empty() {
+            "its parts do not fit the way circuits are drawn here"
+        } else {
+            "its parts, or a bus that joins more than a switch or a light to a chip pin, do not fit the way circuits are drawn here"
+        }
+        .into());
     };
 
     // Keep the circuit itself, and take only the drawing from the new one.
     let mut out = s.clone();
     out.wires.clear();
     out.labels.clear();
+    out.buses.clear();
     out.components
         .retain(|c| !matches!(c.kind, ComponentKind::Ground | ComponentKind::Junction));
     for c in &mut out.components {
@@ -1351,6 +1436,9 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
     }
     for w in &fresh.wires {
         out.add_wire(w.a, w.b);
+    }
+    for b in &fresh.buses {
+        out.add_bus(b.a, b.b);
     }
     for c in fresh
         .components
@@ -1400,7 +1488,14 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
         Labels::Named => out.labels.retain(|l| kept.contains(l.name.as_str())),
         Labels::All => {}
         Labels::None => {
-            out.labels.clear();
+            // A tap is what joins a bus to its net, so it stays.
+            let taps: Vec<_> = out
+                .labels
+                .iter()
+                .filter(|l| out.bus_at(l.position).is_some())
+                .map(|l| l.id)
+                .collect();
+            out.labels.retain(|l| taps.contains(&l.id));
             if !joins_as_named(&out, &parts, false) {
                 return Err(
                     "without labels the drawing would not join the parts as they are".into(),

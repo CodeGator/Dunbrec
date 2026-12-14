@@ -138,8 +138,9 @@ const GUIDE: &[Section] = &[
                 "signal runs (left to right, or top to bottom, with the rails down the left) and ",
                 "which nets keep a label: only the ones you named, every net, or none, in which ",
                 "case nets lose the names you gave them. Dunbrec remembers your choices. Undo ",
-                "brings the old drawing back. It will not redraw a circuit with a bus, or with ",
-                "more than 60 parts, and says why."
+                "brings the old drawing back. A bus is kept when it joins a row of switches or ",
+                "lights to a chip; it will not redraw a circuit with any other bus, or with more ",
+                "than 60 parts, and says why."
             ),
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",

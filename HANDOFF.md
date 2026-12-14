@@ -17,7 +17,7 @@ quotes; git has those.
   (switches, LEDs) are put in a column beside it, and chips are ordered by which of their pins join
   which (left in, right out): CD4511 and 74HC157 no crossings, all drawn examples 47; stage 2). Stage 3: relays and the Arduino counter are drawn too, columns
   with many nets between them get more room, parts are met depth first (all drawn 55 crossings;
-  only the three bus examples are refused).
+  a bus from switches or lights to a chip is kept (stage 4); all 38 examples can be laid out).
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
   reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
   keeping the folder through an update is not yet tried.
@@ -93,7 +93,7 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 1033 tests pass (4 ignored); clippy and fmt clean.
+- 1036 tests pass (4 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing

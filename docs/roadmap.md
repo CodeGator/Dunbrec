@@ -20,8 +20,8 @@ the parameter sweeps.
   crossings are tried first or last, keeping what has fewer. Crossings in the examples went from
   52 to 42, and the Binary counter can now be redrawn. Still to do: moving parts to cut
   crossings, and a cap on time for very large circuits.
-- [ ] Tidy for circuits it refuses today, in stages. 3 of the 38 examples are still refused (the ones with buses;
-  before stage 1 it was 13).
+- [ ] Tidy for circuits it refuses today, in stages. None of the 38 examples is refused now (before stage 1 it was 13); a circuit
+  with another kind of bus, or an import with unconnected pins or over 60 parts, still is.
   Unconnected pins and more than 60 parts only affect imports; no example hits them.
   - [x] Stage 1 (0.18.0): parts of more than 8 pins are let in. 33 of the 38 examples are now
     drawn. A drawing is refused if a part sits on another or a wire runs through one, and the
@@ -40,9 +40,13 @@ the parameter sweeps.
     drawn examples went from 47 crossings to 55 with two more circuits drawn. Trying the eight
     turns of a relay was tried and left out: it saved one wire for five times the time. Not yet
     looked at in the app.
-  - [ ] Stage 4: buses. Keep each bus and its taps, drawn as a run between the chips. Turning a
-    bus into plain wires is simpler but throws away what the user drew, so not that. Needs
-    stage 1, as every example with a bus has a big chip.
+  - [x] Stage 4 (0.18.0): buses. A bus that joins a row of switches or lights to the pins of a
+    chip is kept: the switches (or lights) go in a column beside the chip as before, and the bus
+    runs between them with a tap of each net's name at both ends, as in the hand-drawn
+    examples. All 38 examples can now be laid out; the three with buses have 0, 0 and 2
+    crossings. Not yet looked at in the app. Still open: any other kind of bus (between two
+    chips, with more than two ends on a net) is refused, and so is turning the bus's taps off
+    with "no labels" (the taps stay).
   - [ ] Stage 5: imports. Allow unconnected pins (a lone pin is already drawn as a stub), and
     raise the 60-part limit once routing is fast enough to afford it.
 - [ ] Align and distribute selected parts.
