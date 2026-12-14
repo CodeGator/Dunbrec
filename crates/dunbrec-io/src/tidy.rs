@@ -42,6 +42,8 @@ const BIG_CHIP: usize = 8;
 /// How far apart the leaves beside a chip are, and how wide the room for one is.
 const LEAF_PITCH: i32 = 4;
 const LEAF_WIDTH: i32 = 5;
+/// More room beside a chip when a part with two pins hangs from it.
+const LEAF_EXTRA: i32 = 4;
 /// Cost of a bend, and of crossing another wire, in grid steps.
 const TURN_COST: i32 = 3;
 const CROSS_COST: i32 = 8;
@@ -830,45 +832,63 @@ fn tidy_once(
         class.push(c);
         turn.push(t);
     }
-    // ---- leaves: a part of one pin, on a net that joins it to one pin of a chip ----
-    // (chip, pin of the chip, on its left) for each of them.
-    let mut leaf: Vec<Option<(usize, usize, bool)>> = vec![None; n];
+    // ---- leaves: a part of one pin, or of two with one of them, on a net that joins it
+    // to one pin of a chip ----
+    // (chip, pin of the chip, on its left, pin of the part that faces the chip) for each.
+    let mut leaf: Vec<Option<(usize, usize, bool, usize)>> = vec![None; n];
     for j in 0..n {
-        if parts[j].kind.pins().len() != 1 || !signal(&parts[j].nets[0]) {
+        let pins = parts[j].kind.pins().len();
+        if !(1..=2).contains(&pins) {
             continue;
         }
-        let mut ends = Vec::new();
-        for (i, part) in parts.iter().enumerate() {
-            for (k, net) in part.nets.iter().enumerate() {
-                if *net == parts[j].nets[0] {
-                    ends.push((i, k));
+        let mut found: Option<(usize, usize, usize)> = None;
+        let mut several = false;
+        for f in 0..pins {
+            if !signal(&parts[j].nets[f]) {
+                continue;
+            }
+            let mut ends = Vec::new();
+            for (i, part) in parts.iter().enumerate() {
+                for (k, net) in part.nets.iter().enumerate() {
+                    if *net == parts[j].nets[f] {
+                        ends.push((i, k));
+                    }
+                }
+            }
+            if let [a, b] = ends[..] {
+                let (i, k) = if a.0 == j { b } else { a };
+                if i != j && parts[i].kind.pins().len() > BIG_CHIP {
+                    several |= found.is_some();
+                    found = Some((i, k, f));
                 }
             }
         }
-        if let [a, b] = ends[..] {
-            let (i, k) = if a.0 == j { b } else { a };
-            if i != j && parts[i].kind.pins().len() > BIG_CHIP {
-                let left = offsets(&parts[i].kind, turn[i])[k].x < 0;
-                leaf[j] = Some((i, k, left));
-                // Turned so that its pin faces the chip.
-                let facing = ROTATIONS.iter().find_map(|&rotation| {
-                    let t = Turn {
-                        rotation,
-                        mirrored: false,
-                    };
-                    let o = offsets(&parts[j].kind, t)[0];
-                    (o.y == 0 && (o.x > 0) == left && o.x != 0).then_some(t)
-                });
-                turn[j] = facing.unwrap_or(Turn::NONE);
-            }
+        let (Some((i, k, f)), false) = (found, several) else {
+            continue;
+        };
+        let left = offsets(&parts[i].kind, turn[i])[k].x < 0;
+        // Turned so that its pin faces the chip, and the other (if any) away.
+        let facing = ROTATIONS.iter().find_map(|&rotation| {
+            let t = Turn {
+                rotation,
+                mirrored: false,
+            };
+            let o = offsets(&parts[j].kind, t);
+            let faces = o[f].y == 0 && (o[f].x > 0) == left && o[f].x != 0;
+            let away = pins == 1 || (o[1 - f].y == 0 && (o[1 - f].x > 0) != left);
+            (faces && away).then_some(t)
+        });
+        if pins == 1 || facing.is_some() {
+            leaf[j] = Some((i, k, left, f));
+            turn[j] = facing.unwrap_or(Turn::NONE);
         }
     }
     let leaves_of = |chip: usize, left: bool| -> Vec<usize> {
         let mut v: Vec<usize> = (0..n)
-            .filter(|&j| leaf[j].is_some_and(|(c, _, l)| c == chip && l == left))
+            .filter(|&j| leaf[j].is_some_and(|(c, _, l, _)| c == chip && l == left))
             .collect();
         v.sort_by_key(|&j| {
-            let (c, k, _) = leaf[j].unwrap_or((chip, 0, left));
+            let (c, k, _, _) = leaf[j].unwrap_or((chip, 0, left, 0));
             (offsets(&parts[c].kind, turn[c])[k].y, j)
         });
         v
@@ -1089,16 +1109,16 @@ fn tidy_once(
             }
         }
         // Room beside a chip for the leaves hanging from it, and the wires to them.
-        let room = |count: usize| {
-            if count == 0 {
-                0
-            } else {
-                LEAF_WIDTH + count as i32 + 2
+        let room = |list: Vec<usize>| {
+            let wide = list.iter().any(|&j| parts[j].kind.pins().len() == 2);
+            match list.len() {
+                0 => 0,
+                count => LEAF_WIDTH + count as i32 + 2 + if wide { LEAF_EXTRA } else { 0 },
             }
         };
         for &(i, _) in &members {
-            left += room(leaves_of(i, true).len());
-            right += room(leaves_of(i, false).len());
+            left += room(leaves_of(i, true));
+            right += room(leaves_of(i, false));
         }
         // The more nets run between this column and the last, the more room their
         // wires need to turn in.
@@ -1158,7 +1178,10 @@ fn tidy_once(
                 for (&j, y) in list.iter().zip(ys) {
                     placed.push(Placed {
                         part: j,
-                        at: Point::new(pin_x - pin_offsets[j][0].x, y - slide),
+                        at: Point::new(
+                            pin_x - pin_offsets[j][leaf[j].map_or(0, |l| l.3)].x,
+                            y - slide,
+                        ),
                         turn: turn[j],
                     });
                 }
@@ -1264,10 +1287,12 @@ fn tidy_once(
             if terms[id].len() != 2 {
                 continue;
             }
-            let Some(j) = (0..n).find(|&j| leaf[j].is_some() && parts[j].nets[0] == *name) else {
+            let Some(j) = (0..n).find(|&j| {
+                leaf[j].is_some() && parts[j].kind.pins().len() == 1 && parts[j].nets[0] == *name
+            }) else {
                 continue;
             };
-            let Some((chip, k, left)) = leaf[j] else {
+            let Some((chip, k, left, _)) = leaf[j] else {
                 continue;
             };
             let leaf_pin = at_of(j)? + pin_offsets[j][0];

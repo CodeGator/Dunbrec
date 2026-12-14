@@ -3449,6 +3449,8 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
 /// three examples that have buses drawn too, so that all 38 are; and 53 once a
 /// small circuit is drawn with its parts met both ways and the neater kept; and 42 once
 /// neighbouring columns of a circuit of up to 24 parts are tried the other way round.
+/// 43 with 826 wires instead of 905 once parts with two pins, one on a chip pin, hang beside the
+/// chip like parts of one pin (one more crossing in the CD4066, and fewer, shorter wires).
 #[test]
 fn tidy_routing_of_the_examples() {
     let (mut drawn, mut small_crossings, mut crossings, mut wires) = (0, 0, 0, 0);
@@ -3488,7 +3490,7 @@ fn tidy_routing_of_the_examples() {
         small_crossings <= 43,
         "{small_crossings} crossings among the small circuits"
     );
-    assert!(crossings <= 42, "{crossings} crossings in all");
+    assert!(crossings <= 43, "{crossings} crossings in all");
     for (name, most) in [("CD4511 digit counter", 0), ("74HC157 source selector", 0)] {
         let (_, x) = chips.iter().find(|c| c.0 == name).expect(name);
         assert!(*x <= most, "{name}: {x} crossings");

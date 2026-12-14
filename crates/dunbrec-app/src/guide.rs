@@ -145,7 +145,8 @@ const GUIDE: &[Section] = &[
                 "them, and wires are routed to cross as little as they can. In a small circuit, neighbouring ",
                 "columns are also tried the other way round, and kept if that crosses fewer wires. A chip is put between ",
                 "what feeds it and what it feeds, in the order its pins say. A switch, light or ",
-                "other part joined to a single pin of a chip goes in a column beside the chip, level ",
+                "other part with one pin on a chip pin, and nothing else on that net, goes in a column ",
+                "beside the chip, level ",
                 "with its pin. Chips of any number of pins and relays are drawn. A pin you left ",
                 "alone is left alone: no wire or label is drawn to it."
             ),
