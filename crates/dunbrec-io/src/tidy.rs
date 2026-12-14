@@ -36,6 +36,12 @@ const MID_Y: i32 = 16;
 const BOT_Y: i32 = 24;
 /// Rows between supply rails.
 const RAIL_STEP: i32 = 3;
+/// A part with more pins than this is a chip: parts that hang from one of its
+/// pins by themselves are drawn in a column beside it.
+const BIG_CHIP: usize = 8;
+/// How far apart the leaves beside a chip are, and how wide the room for one is.
+const LEAF_PITCH: i32 = 4;
+const LEAF_WIDTH: i32 = 5;
 /// Cost of a bend, and of crossing another wire, in grid steps.
 const TURN_COST: i32 = 3;
 const CROSS_COST: i32 = 8;
@@ -569,6 +575,17 @@ fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed>
     Some(best)
 }
 
+/// The cells the box of a part with one pin fills, round its middle at `at`.
+fn one_pin_cells(pins: &[Point], at: Point) -> Vec<Point> {
+    if pins.len() != 1 {
+        return Vec::new();
+    }
+    (-1..=1)
+        .flat_map(|dx| (-1..=1).map(move |dy| Point::new(at.x + dx, at.y + dy)))
+        .filter(|c| *c != pins[0])
+        .collect()
+}
+
 /// The most parts an imported circuit is drawn with wires: more make a strip
 /// too wide to follow, and take long to route.
 pub const MOST_WIRED: usize = 60;
@@ -700,6 +717,49 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         class.push(c);
         turn.push(t);
     }
+    // ---- leaves: a part of one pin, on a net that joins it to one pin of a chip ----
+    // (chip, pin of the chip, on its left) for each of them.
+    let mut leaf: Vec<Option<(usize, usize, bool)>> = vec![None; n];
+    for j in 0..n {
+        if parts[j].kind.pins().len() != 1 || !signal(&parts[j].nets[0]) {
+            continue;
+        }
+        let mut ends = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            for (k, net) in part.nets.iter().enumerate() {
+                if *net == parts[j].nets[0] {
+                    ends.push((i, k));
+                }
+            }
+        }
+        if let [a, b] = ends[..] {
+            let (i, k) = if a.0 == j { b } else { a };
+            if i != j && parts[i].kind.pins().len() > BIG_CHIP {
+                let left = offsets(&parts[i].kind, turn[i])[k].x < 0;
+                leaf[j] = Some((i, k, left));
+                // Turned so that its pin faces the chip.
+                let facing = ROTATIONS.iter().find_map(|&rotation| {
+                    let t = Turn {
+                        rotation,
+                        mirrored: false,
+                    };
+                    let o = offsets(&parts[j].kind, t)[0];
+                    (o.y == 0 && (o.x > 0) == left && o.x != 0).then_some(t)
+                });
+                turn[j] = facing.unwrap_or(Turn::NONE);
+            }
+        }
+    }
+    let leaves_of = |chip: usize, left: bool| -> Vec<usize> {
+        let mut v: Vec<usize> = (0..n)
+            .filter(|&j| leaf[j].is_some_and(|(c, _, l)| c == chip && l == left))
+            .collect();
+        v.sort_by_key(|&j| {
+            let (c, k, _) = leaf[j].unwrap_or((chip, 0, left));
+            (offsets(&parts[c].kind, turn[c])[k].y, j)
+        });
+        v
+    };
     let pin_offsets: Vec<Vec<Point>> = (0..n).map(|i| offsets(&parts[i].kind, turn[i])).collect();
 
     // ---- the order the parts are met along the signal ----
@@ -736,7 +796,7 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
     }
 
     // ---- columns ----
-    let mut used = vec![false; n];
+    let mut used: Vec<bool> = leaf.iter().map(Option::is_some).collect();
     let mut columns: Vec<Column> = Vec::new();
     for i in 0..n {
         if class[i] == Class::Source {
@@ -849,17 +909,63 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
                 right = right.max(o.x - anchor(i));
             }
         }
+        // Room beside a chip for the leaves hanging from it, and the wires to them.
+        let room = |count: usize| {
+            if count == 0 {
+                0
+            } else {
+                LEAF_WIDTH + count as i32 + 2
+            }
+        };
+        for &(i, _) in &members {
+            left += room(leaves_of(i, true).len());
+            right += room(leaves_of(i, false).len());
+        }
         spine = match right_prev {
             None => left,
             Some(r) => spine + r + GAP + left,
         };
         right_prev = Some(right);
         for &(i, y) in &members {
+            let at = Point::new(spine - anchor(i), y);
             placed.push(Placed {
                 part: i,
-                at: Point::new(spine - anchor(i), y),
+                at,
                 turn: turn[i],
             });
+            for on_left in [true, false] {
+                let list = leaves_of(i, on_left);
+                if list.is_empty() {
+                    continue;
+                }
+                // Each opposite its pin of the chip, kept apart, and the whole
+                // column slid back so that the wires lean as little as can be.
+                let want: Vec<i32> = list
+                    .iter()
+                    .map(|&j| at.y + pin_offsets[i][leaf[j].map_or(0, |l| l.1)].y)
+                    .collect();
+                let mut ys: Vec<i32> = Vec::new();
+                for &w in &want {
+                    ys.push(ys.last().map_or(w, |&prev| w.max(prev + LEAF_PITCH)));
+                }
+                let lean: i32 = ys.iter().zip(&want).map(|(a, b)| a - b).sum();
+                let slide = lean / ys.len() as i32;
+                let edge = if on_left {
+                    pin_offsets[i].iter().map(|o| o.x).min()
+                } else {
+                    pin_offsets[i].iter().map(|o| o.x).max()
+                }
+                .unwrap_or(0);
+                let gap = list.len() as i32 + 1;
+                let pin_x = at.x + edge + if on_left { -gap } else { gap };
+                for (&j, y) in list.iter().zip(ys) {
+                    placed.push(Placed {
+                        part: j,
+                        at: Point::new(pin_x - pin_offsets[j][0].x, y - slide),
+                        turn: turn[j],
+                    });
+                }
+            }
         }
     }
 
@@ -913,6 +1019,7 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
     for pl in &placed {
         let pins: Vec<Point> = pin_offsets[pl.part].iter().map(|o| pl.at + *o).collect();
         grid.blocked.extend(body_cells(&pins));
+        grid.blocked.extend(one_pin_cells(&pins, pl.at));
     }
     for (id, pins) in terms.iter().enumerate() {
         for &p in pins {
@@ -967,7 +1074,10 @@ pub fn tidy_with(parts: &[Part], models: ModelLibrary, flow: Flow) -> Option<Sch
         .iter()
         .map(|pl| {
             let pins: Vec<Point> = pin_offsets[pl.part].iter().map(|o| pl.at + *o).collect();
-            body_cells(&pins).into_iter().chain(pins).collect()
+            let mut cells: HashSet<Point> = body_cells(&pins).into_iter().collect();
+            cells.extend(one_pin_cells(&pins, pl.at));
+            cells.extend(pins);
+            cells
         })
         .collect();
     let mut covered: HashSet<Point> = HashSet::new();

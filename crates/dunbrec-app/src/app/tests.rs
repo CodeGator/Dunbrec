@@ -3438,10 +3438,14 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
 /// tidy_routing_of_the_examples -- --nocapture` prints the report. History:
 /// 24 drawn and 52 crossings before the router could try other net orders;
 /// 25 and 42 after; 33 once parts of more than 8 pins were let in (the
-/// crossings of those, mostly the CD4511 and 74HC157, are for stage 2).
+/// crossings of those, mostly the CD4511 and 74HC157, are for stage 2); 70 once
+/// the parts that hang from one pin of a chip were put in a column beside it
+/// (the CD4511 from 35 crossings to 16, the 74HC157 from 29 to 7), at the price of
+/// one more among the small circuits, as one-pin parts now keep wires out.
 #[test]
 fn tidy_routing_of_the_examples() {
     let (mut drawn, mut refused, mut small_crossings, mut crossings, mut wires) = (0, 0, 0, 0, 0);
+    let mut chips = Vec::new();
     for (i, e) in crate::examples::examples().iter().enumerate() {
         let s = (e.build)();
         let small = s.components.iter().all(|c| c.kind.pins().len() <= 8);
@@ -3462,6 +3466,7 @@ fn tidy_routing_of_the_examples() {
                 if small {
                     small_crossings += x;
                 }
+                chips.push((e.name, x));
                 wires += t.wires.len();
             }
             Err(why) => {
@@ -3482,10 +3487,14 @@ fn tidy_routing_of_the_examples() {
     println!("drawn {drawn}, refused {refused}, crossings {crossings}, wires {wires}");
     assert!(drawn >= 33, "{drawn} drawn");
     assert!(
-        small_crossings <= 42,
+        small_crossings <= 43,
         "{small_crossings} crossings among the small circuits"
     );
-    assert!(crossings <= 115, "{crossings} crossings in all");
+    assert!(crossings <= 72, "{crossings} crossings in all");
+    for (name, most) in [("CD4511 digit counter", 16), ("74HC157 source selector", 7)] {
+        let (_, x) = chips.iter().find(|c| c.0 == name).expect(name);
+        assert!(*x <= most, "{name}: {x} crossings");
+    }
 }
 
 #[test]

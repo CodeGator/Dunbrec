@@ -13,8 +13,8 @@ quotes; git has those.
   crossings in the examples 52 to 42; up to about 1.6 s in a debug build for the largest); Edit > Layout
   circuit… now opens a window for the flow (left to right or turned top to bottom) and the labels
   (`tidy::Options`, kept in settings). The turned drawing has not been looked at in the app. Layout circuit and imports now take
-  parts of more than 8 pins (stage 1 of the roadmap's tidy item; not looked at in the app: the CD4511
-  and 74HC157 drawings have about 30 crossings each, for stage 2).
+  parts of more than 8 pins (stage 1 of the roadmap's tidy item; not looked at in the app: parts with one pin on a chip
+  (switches, LEDs) are put in a column beside it: CD4511 16 crossings, 74HC157 7; not looked at in the app).
 - In 0.17.0: the installer asks for a folder, later versions keep it, and `updates/install.rs`
   reads it from the registry. The user tried a 0.16.99 test installer and it works (7 December);
   keeping the folder through an update is not yet tried.
