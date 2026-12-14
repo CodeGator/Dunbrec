@@ -509,13 +509,22 @@ const MOST_TRIES: usize = 40;
 /// circuit costs more for each, and is not worth waiting for. About a second
 /// in a debug build, a tenth of that in a release one.
 const MOST_WORK: u64 = 2_500_000;
+/// The same three limits for a quick try at another order of the columns.
+const QUICK_RETRIES: usize = 3;
+const QUICK_TRIES: usize = 6;
+const QUICK_WORK: u64 = 200_000;
 
 /// Draw the nets, starting from `order` (rails first). A net that cannot be
 /// reached is drawn first on the next try, so that what boxed it in is drawn
 /// around it. Once every net is drawn, each net that is in crossings is tried
 /// first and then last, and the order kept whenever that leaves fewer
 /// crossings or, with as many, less wire. `None` if some net cannot be drawn.
-fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed> {
+fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>, quick: bool) -> Option<Routed> {
+    let (retries, most_tries, most_work) = if quick {
+        (QUICK_RETRIES, QUICK_TRIES, QUICK_WORK)
+    } else {
+        (MOST_RETRIES, MOST_TRIES, MOST_WORK)
+    };
     // Where the nets that are not rails start in the order.
     let first = order
         .iter()
@@ -528,7 +537,7 @@ fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed>
         o
     };
     let mut best = None;
-    for _ in 0..=MOST_RETRIES {
+    for _ in 0..=retries {
         match route_all(base, nets, &order, &mut work) {
             Ok(r) => {
                 best = Some(r);
@@ -553,7 +562,7 @@ fn route_best(base: &Grid, nets: &Nets, mut order: Vec<usize>) -> Option<Routed>
         candidates.sort_by_key(|&id| (Reverse(crossed[id]), id));
         for id in candidates {
             for to_front in [true, false] {
-                if tries == MOST_TRIES || work >= MOST_WORK {
+                if tries == most_tries || work >= most_work {
                     break 'improve;
                 }
                 tries += 1;
@@ -588,6 +597,11 @@ fn one_pin_cells(pins: &[Point], at: Point) -> Vec<Point> {
 
 /// The most parts of a circuit that is drawn both ways, to keep the neater.
 const BOTH_WAYS: usize = 40;
+
+/// The most parts of a circuit whose columns are tried in another order.
+const SWAP_MOST: usize = 24;
+/// How many times all the neighbouring columns are tried.
+const SWAP_PASSES: usize = 3;
 
 /// The most parts an imported circuit is drawn with wires: more make a strip
 /// too wide to follow, and take long to route.
@@ -674,26 +688,68 @@ pub fn tidy_with_buses(
     // better order for every circuit: draw a small one both ways and keep the
     // neater. Side by side can leave long wires that are slow to route, so a big
     // circuit is only drawn along its chains.
-    let mut best: Option<((usize, i32), Schematic)> = None;
+    let mut best: Option<((usize, i32), Schematic, bool, usize)> = None;
     let both = parts.len() <= BOTH_WAYS;
-    for depth_first in [true, false] {
-        if !both && !depth_first {
-            continue;
-        }
-        let Some(s) = tidy_once(parts, models.clone(), flow, bus, depth_first) else {
-            continue;
-        };
+    let score_of = |s: &Schematic| {
         let length: i32 = s
             .wires
             .iter()
             .map(|w| (w.a.x - w.b.x).abs() + (w.a.y - w.b.y).abs())
             .sum();
-        let score = (wire_crossings(&s), length);
+        (wire_crossings(s), length)
+    };
+    for depth_first in [true, false] {
+        if !both && !depth_first {
+            continue;
+        }
+        let Some((s, columns)) =
+            tidy_once(parts, models.clone(), flow, bus, depth_first, None, false)
+        else {
+            continue;
+        };
+        let score = score_of(&s);
         if best.as_ref().is_none_or(|b| score < b.0) {
-            best = Some((score, s));
+            best = Some((score, s, depth_first, columns));
         }
     }
-    best.map(|b| b.1)
+    let (mut score, mut s, depth_first, columns) = best?;
+    // Where wires still cross, try changing places of neighbouring columns,
+    // and keep a change that leaves fewer crossings. Small circuits only: each
+    // try draws the whole circuit again.
+    if parts.len() <= SWAP_MOST && score.0 > 0 {
+        for _ in 0..SWAP_PASSES {
+            let mut improved = false;
+            for k in 0..columns.saturating_sub(1) {
+                if score.0 == 0 {
+                    break;
+                }
+                let quick = tidy_once(parts, models.clone(), flow, bus, depth_first, Some(k), true);
+                let Some((q, _)) = quick else { continue };
+                if score_of(&q).0 >= score.0 {
+                    continue;
+                }
+                // Promising: draw it again with all the effort.
+                let full = tidy_once(
+                    parts,
+                    models.clone(),
+                    flow,
+                    bus,
+                    depth_first,
+                    Some(k),
+                    false,
+                );
+                let Some((f, _)) = full else { continue };
+                let tried = score_of(&f);
+                if tried.0 < score.0 {
+                    (score, s, improved) = (tried, f, true);
+                }
+            }
+            if !improved {
+                break;
+            }
+        }
+    }
+    Some(s)
 }
 
 /// One way of drawing `parts`: see [`tidy_with_buses`].
@@ -703,7 +759,9 @@ fn tidy_once(
     flow: Flow,
     bus: &HashSet<String>,
     depth_first: bool,
-) -> Option<Schematic> {
+    swap: Option<usize>,
+    quick: bool,
+) -> Option<(Schematic, usize)> {
     if parts.is_empty() {
         return None;
     }
@@ -999,6 +1057,12 @@ fn tidy_once(
         }
     }
 
+    // A trial: two neighbouring columns change places.
+    let column_count = columns.len();
+    if let Some(k) = swap.filter(|&k| k + 1 < columns.len()) {
+        columns.swap(k, k + 1);
+    }
+
     // ---- positions ----
     let anchor = |i: usize| {
         if class[i] == Class::Active {
@@ -1255,7 +1319,7 @@ fn tidy_once(
         wires,
         net_runs,
         labels,
-    } = route_best(&grid, &nets, first_order)?;
+    } = route_best(&grid, &nets, first_order, quick)?;
     let (mut wires, mut labels) = (wires, labels);
     wires.extend(bus_wires);
     labels.extend(bus_labels);
@@ -1383,7 +1447,7 @@ fn tidy_once(
     for (name, at) in &labels {
         s.add_label(name.clone(), shift(*at));
     }
-    Some(s)
+    Some((s, column_count))
 }
 
 /// How many times one wire of `s` crosses another square-on, away from both

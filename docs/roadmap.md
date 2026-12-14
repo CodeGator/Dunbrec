@@ -3,76 +3,26 @@
 **The one place for features and future work.** If it is something Dunbrec could have, or has been
 decided against, it is here and nowhere else. Other documents describe how things work or why they
 were built that way; they hold no plans. Being listed here does not mean a thing is agreed or
-planned: ask first (see HANDOFF.md). Tick a box when it is built, and say in which version.
+planned: ask first (see HANDOFF.md). When something is built, take it off this list; what is left
+of it stays as its own item.
 
-Suggested first three: tidy a selection only, "why isn't this working?" checks, and the rest of
-the parameter sweeps.
+Suggested first two: "why isn't this working?" checks, and the rest of the parameter sweeps.
 
 ## Layout and editing
 
-- [x] Layout circuit (Edit menu): redraw the whole circuit with rails, columns and new wires; Undo
-  takes it back, and instrument probes follow their nets (0.17.0).
-- [x] Tidy options (0.18.0): Edit > Layout circuit… asks which way the signal runs (left to right, or
-  top to bottom: the drawing turned over its diagonal, rails down the left) and which nets keep a
-  label (only named, every net, none). Still to do: a real top-to-bottom placement, if the turned
-  one looks poor.
-- [x] Smarter routing (0.18.0): a net that can't be reached is drawn first on a retry, and nets in
-  crossings are tried first or last, keeping what has fewer. Crossings in the examples went from
-  52 to 42, and the Binary counter can now be redrawn. Still to do: moving parts to cut
-  crossings, and a cap on time for very large circuits.
-- [x] Tidy for circuits it refuses today, in stages (0.18.0). None of the 38 examples is refused now
-  (before stage 1 it was 13). Still refused: a bus that joins anything but a row of switches or
-  lights to one chip, or a circuit of more than 150 parts.
-  - [x] Stage 1 (0.18.0): parts of more than 8 pins are let in. 33 of the 38 examples are now
-    drawn. A drawing is refused if a part sits on another or a wire runs through one, and the
-    retry search stops after a fixed amount of work (the 74HC157 takes about 2 s in a debug
-    build). Imports of SPICE and KiCad circuits with big chips are now drawn with wires too.
-  - [x] Stage 2 (0.18.0): chips drawn well. A part with one pin hanging from one pin of a chip
-    (the logic switches, LEDs) goes in a column beside the chip, level with its pin. Chips are
-    put in the order their pins say: what is joined to a pin on the right of one goes to its
-    right. The CD4511 went from 35 crossings to 0 and the 74HC157 from 29 to 0; all the drawn
-    examples from 113 to 47. Not yet looked at in the app. Still open: parts with two pins, one
-    on a chip pin, only follow the chip by being next to it in the order.
-  - [x] Stage 3 (0.18.0): relays, and the Arduino counter. Relays are no longer refused (the relay
-    driver has 2 crossings). The counter failed because 12 wires had to turn between the two
-    chips in a gap of 5 columns; the gap now grows with the number of nets between two columns.
-    Parts are also met depth first, so a chain (resistor, then its LED) stays together: all the
-    drawn examples went from 47 crossings to 55 with two more circuits drawn. Trying the eight
-    turns of a relay was tried and left out: it saved one wire for five times the time. Not yet
-    looked at in the app.
-  - [x] Stage 4 (0.18.0): buses. A bus that joins a row of switches or lights to the pins of a
-    chip is kept: the switches (or lights) go in a column beside the chip as before, and the bus
-    runs between them with a tap of each net's name at both ends, as in the hand-drawn
-    examples. All 38 examples can now be laid out; the three with buses have 0, 0 and 2
-    crossings. Not yet looked at in the app. Still open: any other kind of bus (between two
-    chips, with more than two ends on a net) is refused, and so is turning the bus's taps off
-    with "no labels" (the taps stay).
-  - [x] Stage 5 (0.18.0): imports. Pins left alone are accepted (no wire or label is drawn to
-    them, as in the source). The limit went from 60 to 150 parts. Speed was not the router's:
-    drawing a ladder of 100 parts took 15 s and failed, because each capacitor was met after
-    all the resistors and so ended up at the far end. Parts are now met with the simplest
-    neighbour first, and a circuit of up to 40 parts is drawn both ways with the neater kept
-    (the examples went from 57 to 53 crossings). 200 parts now take about 45 ms in a release
-    build, and 800 about a second, so the limit is about how readable a long strip is, not
-    time: say if you want it higher.
-- [x] Wire auto-complete (0.18.0): once a wire is started at a pin, a faint wire shows the one likely
-  target (nearest free pin; ground symbol for a ground pin; supply label for VCC/VDD) and Tab draws it.
-  Nothing is joined without Tab. Still to do: suggestions from a wire end, not only a pin.
-- [x] Hierarchical blocks (0.18.0): Edit > Group collapses selected parts to a named box with a pin where
-  each outside wire meets it; expand to see inside. The parts stay in the one circuit, so the
-  simulation does not change. Still to do: pins named for their nets, a group that can be used
-  again as a part, and groups that survive Layout circuit.
+- [ ] Layout: a real top-to-bottom placement, if turning the drawing over looks poor.
+- [ ] Layout: buses of other kinds (between two chips, with more than two ends on a net), and
+  turning labels off for a bus's taps.
+- [ ] Layout: a part with two pins, one on a chip pin, follows the chip only by being next to it in
+  the order.
+- [ ] Wire auto-complete: suggestions from a wire end, not only a pin.
+- [ ] Groups: pins named for their nets, use again as a part, and surviving Layout circuit.
 
 ## Simulation
 
-- [x] Parameter sweeps, DC operating point: sweep a source, resistor or potentiometer in the DC
-  transfer window, linear or log steps (0.17.0). Still to do: overlaid traces, and the same for AC
-  and transient.
-- [x] Circuit temperature (Simulate → Temperature… window): one setting, saved with the circuit,
-  used by the operating point, scope, Bode plotter and sweeps (0.17.0). Still to do: SPICE
-  import/export (`.TEMP`).
-- [x] Temperature sweeps, DC (0.17.0): diodes, LEDs, BJTs, MOSFETs; resistors and capacitors do
-  not change. Still to do: resistor temperature coefficients.
+- [ ] Parameter sweeps: overlaid traces, and the same for AC and transient.
+- [ ] Circuit temperature: SPICE import and export (`.TEMP`).
+- [ ] Temperature sweeps: resistor temperature coefficients.
 - [ ] Monte Carlo and tolerance runs: the spread of results from component tolerances.
 - [ ] Scope cursors and automatic measurements: rise time, RMS, frequency, THD.
 - [ ] Operating-point overlay: current arrows and power on the schematic, hot parts glowing.
