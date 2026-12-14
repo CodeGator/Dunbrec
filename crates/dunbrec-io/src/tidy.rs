@@ -1542,10 +1542,17 @@ pub fn tidy_schematic_with(s: &Schematic, options: Options) -> Result<Schematic,
     out.wires.clear();
     out.labels.clear();
     out.buses.clear();
-    // The parts are moved and every wire is new: a group would hold nothing.
-    out.groups.clear();
     out.components
         .retain(|c| !matches!(c.kind, ComponentKind::Ground | ComponentKind::Junction));
+    // A group keeps its parts, which keep their numbers. Every wire and label is
+    // new, so they are no longer in it, and it is opened: its parts may now
+    // have others between them.
+    for g in &mut out.groups {
+        g.wires.clear();
+        g.labels.clear();
+        g.collapsed = false;
+    }
+    out.prune_groups();
     for c in &mut out.components {
         let at = fresh
             .components

@@ -3594,6 +3594,25 @@ fn a_group_is_one_box_that_leaves_the_circuit_as_it_was() {
 }
 
 #[test]
+fn laying_out_a_circuit_keeps_its_groups_but_opens_them() {
+    let mut f = fixture("group-layout");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    f.rig.app.active_mut().select_all();
+    f.rig.app.active_mut().group_selection("Amp");
+    let parts: Vec<_> = f.rig.app.active().doc.schematic().groups[0]
+        .components
+        .clone();
+    let laid =
+        dunbrec_io::tidy::tidy_schematic(f.rig.app.active().doc.schematic()).expect("lays out");
+    assert_eq!(laid.groups.len(), 1);
+    assert!(!laid.groups[0].collapsed);
+    assert!(laid.groups[0].wires.is_empty());
+    assert!(laid.groups[0].components.iter().all(|c| parts.contains(c)));
+    assert!(laid.groups[0].components.len() >= 2);
+}
+
+#[test]
 fn a_chip_is_drawn_between_what_feeds_it_and_what_it_feeds() {
     let e = crate::examples::examples()
         .iter()

@@ -152,8 +152,8 @@ const GUIDE: &[Section] = &[
             concat!(
                 "• Layout and buses: A bus is kept when it joins a row of switches or lights to a ",
                 "chip; it is drawn between them with a tap of each net's name at both ends. Turning ",
-                "labels off does not remove those taps. Groups are taken apart, because the parts ",
-                "move and every wire is new."
+                "labels off does not remove those taps. A group keeps its parts but is opened, ",
+                "because the parts may now have others between them."
             ),
             concat!(
                 "• When Layout will not: It refuses a circuit with any other kind of bus, with more ",
@@ -173,7 +173,7 @@ const GUIDE: &[Section] = &[
                 "circuit does not change, so it simulates exactly as before. Select the box and ",
                 "choose Collapse or expand group to see inside, Ungroup (Ctrl+Shift+G) to break it ",
                 "up. Moving, copying or deleting the box does the same to what is in it. Laying ",
-                "out the circuit ungroups it. A group is not a part you can use again."
+                "out the circuit opens it. A group is not a part you can use again."
             ),
             "• Net label: Press L to name a net. Points with the same name are connected, even \
              with no wire between them.",
