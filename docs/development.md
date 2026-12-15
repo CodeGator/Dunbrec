@@ -70,6 +70,10 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   floating). The chip runs ahead on a clone to its next event; the solver steps there and the clone
   is adopted. An earlier input crossing discards it and replays to the crossing, so timing is
   cycle-exact. Sync points that are not pin changes do not reset integration (`kink = false`).
+- **User parts** (`dunbrec_core::subcircuit`, `spice::import_subcircuit`): a placed `ComponentKind::Subcircuit`
+  holds its whole definition (pins, flattened elements, models, the SPICE text for export), so files
+  need no library. The simulator runs it as a `Composite`. Pin and node names are interned
+  (`&'static str`, 4 MiB cap). The user's own list is `Settings::my_parts`.
 - **Integrated circuits** (`macromodel.rs`): a `MacroModel` is a small netlist, run by a
   `Composite` device with internal nodes `U1#<net>`; device indices still match netlist elements.
   - The 741 is the published Boyle macromodel, written twice: keep `macromodel::ua741` in step

@@ -215,7 +215,7 @@ fn write_netlist(
     let _ = writeln!(out, "{}", one_line(title));
     let _ = writeln!(out, "* Exported by Dunbrec {}", env!("CARGO_PKG_VERSION"));
     // Subcircuits the netlist uses, written once each after the elements.
-    let mut subckts: Vec<&'static str> = Vec::new();
+    let mut subckts: Vec<String> = Vec::new();
 
     for e in &netlist.elements {
         let n: Vec<String> = e.nodes.iter().map(|&id| node(id)).collect();
@@ -241,8 +241,8 @@ fn write_netlist(
             | K::Max7219 { .. } => continue,
             K::OpAmp { part } => match dunbrec_core::schematic::opamp_subckt(part) {
                 Some((name, text)) => {
-                    if !subckts.contains(&text) {
-                        subckts.push(text);
+                    if !subckts.iter().any(|t| t == text) {
+                        subckts.push(text.to_string());
                     }
                     format!("{} {} {name}", element_name('X', d), n.join(" "))
                 }
@@ -273,10 +273,28 @@ fn write_netlist(
             | K::Tl431 => {
                 let (name, text) =
                     dunbrec_core::schematic::chip_subckt(&e.kind).expect("a chip with a model");
+                if !subckts.iter().any(|t| t == text) {
+                    subckts.push(text.to_string());
+                }
+                format!("{} {} {name}", element_name('X', d), n.join(" "))
+            }
+            K::Subcircuit(part) => {
+                let mut text = part.spice.clone();
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                for m in part.models.iter() {
+                    write_model(&mut text, m);
+                }
                 if !subckts.contains(&text) {
                     subckts.push(text);
                 }
-                format!("{} {} {name}", element_name('X', d), n.join(" "))
+                format!(
+                    "{} {} {}",
+                    element_name('X', d),
+                    n.join(" "),
+                    sanitize(&part.name)
+                )
             }
             K::Resistor { resistance } => {
                 format!(
@@ -469,7 +487,7 @@ fn write_netlist(
     }
 
     for text in subckts {
-        out.push_str(text);
+        out.push_str(&text);
     }
 
     write_models(&mut out, netlist, schematic);
@@ -502,22 +520,27 @@ fn write_models(out: &mut String, netlist: &Netlist, schematic: &Schematic) {
         leds.extend(opto_models());
     }
     for m in schematic.models.iter().chain(&leds) {
-        let params: Vec<String> = m
-            .params
-            .iter()
-            .filter(|(k, _)| {
-                !(matches!(m.kind, ModelKind::Nmos | ModelKind::Pmos) && (*k == "W" || *k == "L"))
-            })
-            .map(|(k, v)| format!("{}={}", sanitize(k), num(*v)))
-            .collect();
-        let _ = writeln!(
-            out,
-            ".model {} {}({})",
-            sanitize(&m.name),
-            m.kind.spice_name(),
-            params.join(" ")
-        );
+        write_model(out, m);
     }
+}
+
+/// The `.model` line of `m`.
+fn write_model(out: &mut String, m: &dunbrec_core::DeviceModel) {
+    let params: Vec<String> = m
+        .params
+        .iter()
+        .filter(|(k, _)| {
+            !(matches!(m.kind, ModelKind::Nmos | ModelKind::Pmos) && (*k == "W" || *k == "L"))
+        })
+        .map(|(k, v)| format!("{}={}", sanitize(k), num(*v)))
+        .collect();
+    let _ = writeln!(
+        out,
+        ".model {} {}({})",
+        sanitize(&m.name),
+        m.kind.spice_name(),
+        params.join(" ")
+    );
 }
 
 /// An opto-coupler as its LED, a 0 V source that reads the LED's current, a

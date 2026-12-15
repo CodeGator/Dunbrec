@@ -89,6 +89,7 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Thermistor { .. }
                     | ComponentKind::BridgeRectifier
                     | ComponentKind::Tl431
+                    | ComponentKind::Subcircuit(_)
                     | ComponentKind::Hc4051 { .. }
             )
         })

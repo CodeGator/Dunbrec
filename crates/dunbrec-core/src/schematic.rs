@@ -1463,6 +1463,8 @@ pub enum ComponentKind {
     /// TL431 adjustable shunt regulator: current flows from K to A as needed
     /// to hold REF at 2.495 V. Pins REF, A, K.
     Tl431,
+    /// A part the user made from a SPICE subcircuit.
+    Subcircuit(std::sync::Arc<crate::subcircuit::Subcircuit>),
 
     // ---- Lights ----
     /// A light-emitting diode: a real one, which needs a resistor in series
@@ -1977,6 +1979,7 @@ impl ComponentKind {
             ComponentKind::Scr => SCR,
             ComponentKind::BridgeRectifier => BRIDGE,
             ComponentKind::Tl431 => TL431,
+            ComponentKind::Subcircuit(part) => part.pins(),
             ComponentKind::Bjt { .. } => BJT,
             ComponentKind::Mosfet { .. } => MOSFET,
             ComponentKind::MultiSwitch { form, .. } => match form {
@@ -2063,7 +2066,7 @@ impl ComponentKind {
             ComponentKind::Diode { .. } => "D",
             ComponentKind::Scr => "Q",
             ComponentKind::BridgeRectifier => "BR",
-            ComponentKind::Tl431 => "U",
+            ComponentKind::Tl431 | ComponentKind::Subcircuit(_) => "U",
             ComponentKind::Bjt { .. } => "Q",
             ComponentKind::Mosfet { .. } => "M",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",
@@ -2493,6 +2496,11 @@ impl Schematic {
             .chain(self.buses.iter().flat_map(|b| [b.a, b.b]));
         if points.any(|p| p.x.unsigned_abs().max(p.y.unsigned_abs()) > COORDINATE_LIMIT) {
             return Err("an item is too far from the rest of the drawing");
+        }
+        for c in &self.components {
+            if let ComponentKind::Subcircuit(part) = &c.kind {
+                part.check()?;
+            }
         }
         let crowded = |c: &Component| matches!(&c.kind, ComponentKind::Antenna { stations } if stations.len() > MAX_STATIONS);
         if self.components.iter().any(crowded) {

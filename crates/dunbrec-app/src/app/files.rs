@@ -118,6 +118,64 @@ impl DunbrecApp {
         }
     }
 
+    /// Ask for a SPICE file and make a part of a subcircuit in it, which goes
+    /// among the user's parts and is picked up for placing.
+    pub(super) fn add_part_from_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter(
+                "SPICE models",
+                &[
+                    "lib", "sub", "mod", "cir", "sp", "spi", "spice", "net", "ckt", "txt",
+                ],
+            )
+            .add_filter("All files", &["*"])
+            .pick_file()
+        else {
+            return;
+        };
+        let text = match read_text(&path, MOST_CIRCUIT) {
+            Ok(t) => t,
+            Err(e) => {
+                self.message = Some(Message::file_error("Could not read the file", &path, e));
+                return;
+            }
+        };
+        let names = dunbrec_io::spice::subcircuit_names(&text);
+        match names.len() {
+            0 => {
+                self.message = Some(Message::error(
+                    "No subcircuit in the file",
+                    "A part is made from a .subckt definition, and this file has none.",
+                ));
+            }
+            1 => self.make_part(&text, &names[0].0),
+            _ => self.part_choice = Some(crate::user_parts::Choice::new(text, names)),
+        }
+    }
+
+    /// Make the part called `name` of the SPICE `text`.
+    pub(super) fn make_part(&mut self, text: &str, name: &str) {
+        match dunbrec_io::spice::import_subcircuit(text, Some(name)) {
+            Ok(part) => {
+                let part = std::sync::Arc::new(part);
+                crate::user_parts::keep(&mut self.settings.my_parts, part.clone());
+                if self.circuit_in_front() {
+                    self.active_mut().canvas.tool = crate::canvas::Tool::Place {
+                        kind: dunbrec_core::ComponentKind::Subcircuit(part),
+                        rotation: dunbrec_core::Rotation::R0,
+                        mirrored: false,
+                    };
+                }
+            }
+            Err(e) => {
+                self.message = Some(Message::error(
+                    "Could not make a part of the subcircuit",
+                    e.to_string(),
+                ));
+            }
+        }
+    }
+
     /// Import a SPICE netlist or KiCad schematic as a new, unsaved document.
     pub(super) fn import(&mut self, action: Pending) {
         let (filter, extensions): (&str, &[&str]) = match action {

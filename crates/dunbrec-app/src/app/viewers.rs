@@ -55,6 +55,9 @@ pub(super) struct PaneViewer<'a> {
     pub(super) ai: &'a crate::ai::AiSettings,
     pub(super) title: &'a str,
     pub(super) open_settings: &'a mut bool,
+    /// The user's own parts, and whether they asked to add one from a file.
+    pub(super) my_parts: &'a mut Vec<std::sync::Arc<dunbrec_core::subcircuit::Subcircuit>>,
+    pub(super) add_part: &'a mut bool,
     /// The colours of the active circuit's tab.
     pub(super) accent: egui::style::Selection,
 }
@@ -138,7 +141,13 @@ impl TabViewer for PaneViewer<'_> {
                 if self.program.is_some() {
                     ui.disable();
                 }
-                palette_ui(ui, self.canvas, self.palette_search);
+                palette_ui(
+                    ui,
+                    self.canvas,
+                    self.palette_search,
+                    self.my_parts,
+                    self.add_part,
+                );
             }
             Pane::Properties | Pane::Checks | Pane::Values if self.no_circuit.is_some() => {
                 let why = self.no_circuit.unwrap_or_default();

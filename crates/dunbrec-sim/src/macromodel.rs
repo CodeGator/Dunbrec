@@ -89,6 +89,30 @@ impl From<ChipCircuit> for MacroModel {
     }
 }
 
+/// A part the user made from a SPICE subcircuit. Its names are interned (see
+/// [`dunbrec_core::subcircuit`]).
+impl From<&dunbrec_core::subcircuit::Subcircuit> for MacroModel {
+    fn from(part: &dunbrec_core::subcircuit::Subcircuit) -> Self {
+        use dunbrec_core::subcircuit::intern;
+        let elements = part
+            .elements
+            .iter()
+            .map(|e| MacroElement {
+                name: intern(&e.name),
+                kind: e.kind.clone(),
+                nodes: e.nodes.iter().map(|n| intern(n)).collect(),
+            })
+            .collect();
+        Self {
+            ports: part.port_names(),
+            elements,
+            models: part.models.clone(),
+            lamps: 0,
+            through: None,
+        }
+    }
+}
+
 /// Builder shorthand for macromodel elements.
 struct Elements(Vec<MacroElement>);
 

@@ -523,6 +523,7 @@ impl DunbrecApp {
             || self.new_project_box.is_some()
             || self.examples_window.is_some()
             || self.parts_list.is_some()
+            || self.part_choice.is_some()
             || self.update_check.is_some()
             || self.tools_window.is_some()
             || self.update_blocked

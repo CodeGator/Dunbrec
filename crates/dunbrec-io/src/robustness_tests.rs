@@ -160,6 +160,20 @@ fn damaged_spice_netlists_do_no_harm() {
 }
 
 #[test]
+fn damaged_model_files_make_parts_or_say_why_not() {
+    let subckts = |text: &str| {
+        for (name, _) in spice::subcircuit_names(text) {
+            if let Ok(part) = spice::import_subcircuit(text, Some(&name)) {
+                assert!(part.check().is_ok(), "{text}");
+                // Its pins can be laid out whatever they are called.
+                assert_eq!(part.pins().len(), part.ports.len());
+            }
+        }
+    };
+    damaged(NETLIST, 4000, subckts);
+}
+
+#[test]
 fn damaged_kicad_schematics_do_no_harm() {
     damaged(KICAD, 4000, |text| {
         if let Ok(read) = kicad::import(text) {

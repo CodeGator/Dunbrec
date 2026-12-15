@@ -172,6 +172,8 @@ pub(crate) struct Settings {
     /// has done since tells whether it is wanted. Preferences sets `Some(false)`
     /// to see it again at the next start.
     pub tour_seen: Option<bool>,
+    /// The parts the user made from SPICE subcircuits, oldest first.
+    pub my_parts: Vec<std::sync::Arc<dunbrec_core::subcircuit::Subcircuit>>,
     /// The supplier, currency and unit prices of the parts list.
     pub costing: crate::bom::Costing,
     /// The language model behind the Assistant panel.
@@ -231,6 +233,7 @@ impl Settings {
         keep!(s.no_overview_map, text, no_overview_map);
         keep!(s.tour_seen, text, tour_seen);
         keep!(s.costing, text, costing);
+        keep!(s.my_parts, text, my_parts);
         keep!(s.ai.provider, text, ai.provider);
         keep!(s.ai.ollama_url, text, ai.ollama_url);
         keep!(s.ai.ollama_model, text, ai.ollama_model);

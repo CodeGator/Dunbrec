@@ -14,6 +14,7 @@ pub mod models;
 pub mod netlist;
 pub mod parts;
 pub mod schematic;
+pub mod subcircuit;
 pub mod units;
 
 pub use chips::{

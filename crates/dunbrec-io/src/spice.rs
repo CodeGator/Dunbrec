@@ -19,6 +19,7 @@ use dunbrec_core::{
     ComponentKind as K, DeviceModel, ModelKind, ModelLibrary, Polarity, Rotation, Schematic,
     Waveform,
     schematic::{chip_subckt, opamp_subckt},
+    subcircuit::{Subcircuit, SubcircuitElement},
     units::parse_spice,
 };
 use thiserror::Error;
@@ -1257,6 +1258,180 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
         directives: imp.directives,
         warnings: imp.warnings,
     })
+}
+
+/// The text with a title line, which a model file that starts with its
+/// `.subckt` does not have.
+fn titled(text: &str) -> std::borrow::Cow<'_, str> {
+    let first = text.lines().next().unwrap_or("").trim_start();
+    if first.to_ascii_lowercase().starts_with(".subckt") {
+        format!("model file\n{text}").into()
+    } else {
+        text.into()
+    }
+}
+
+/// The subcircuits a SPICE file defines, by name as written, with how many
+/// pins each has. Those inside another are not listed: they are its own.
+#[must_use]
+pub fn subcircuit_names(text: &str) -> Vec<(String, usize)> {
+    let (_, lines) = logical_lines(&titled(text));
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let t = tokens(&lines[i].text);
+        if t.len() >= 2 && t[0].eq_ignore_ascii_case(".subckt") {
+            out.push((t[1].clone(), ports(&t).len()));
+            i = block_end(&lines, i) + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// A subcircuit of a SPICE file as a part: the one called `name`, or the first
+/// if none is asked for. Subcircuits inside it are flattened into it.
+///
+/// # Errors
+///
+/// If there is no such subcircuit, an element of it cannot be read, or it is
+/// too large to be a part.
+pub fn import_subcircuit(text: &str, name: Option<&str>) -> Result<Subcircuit, SpiceError> {
+    let (_, lines) = logical_lines(&titled(text));
+    let fail = |message: String| SpiceError { line: 0, message };
+    let mut imp = Importer {
+        subckts: HashMap::new(),
+        parts: Vec::new(),
+        current_controlled: Vec::new(),
+        mos_geometry: Vec::new(),
+        couplings: Vec::new(),
+        models: ModelLibrary::new(),
+        directives: Vec::new(),
+        warnings: Vec::new(),
+        expanded: 0,
+    };
+    for line in outside_chips(&lines) {
+        let t = tokens(&line.text);
+        if t.first().is_some_and(|f| f.eq_ignore_ascii_case(".model")) {
+            imp.model(&t, line.number);
+        }
+    }
+    imp.define(&lines);
+    let wanted = match name {
+        Some(n) => n.to_string(),
+        None => subcircuit_names(text)
+            .into_iter()
+            .next()
+            .map(|(n, _)| n)
+            .ok_or_else(|| fail("the file defines no subcircuit".into()))?,
+    };
+    let key = wanted.to_ascii_lowercase();
+    let sub = imp
+        .subckts
+        .get(&key)
+        .ok_or_else(|| fail(format!("the file defines no subcircuit '{wanted}'")))?;
+    let (ports, body) = (sub.ports.clone(), sub.body.clone());
+    let identity: HashMap<String, String> = ports.iter().map(|p| (p.clone(), p.clone())).collect();
+    imp.lines(&body, "", &identity, 0)?;
+    imp.resolve_current_controlled()?;
+    imp.make_transformers();
+
+    // Polarity of transistors whose model appeared after them was guessed as
+    // N: fix it now the models are known.
+    for p in &mut imp.parts {
+        match &mut p.kind {
+            K::Bjt { polarity, model } => {
+                if let Some(m) = imp.models.get(model) {
+                    *polarity = if m.kind == ModelKind::Pnp {
+                        Polarity::P
+                    } else {
+                        Polarity::N
+                    };
+                }
+            }
+            K::Mosfet { polarity, model } => {
+                if let Some(m) = imp.models.get(model) {
+                    *polarity = if m.kind == ModelKind::Pmos {
+                        Polarity::P
+                    } else {
+                        Polarity::N
+                    };
+                }
+            }
+            _ => {}
+        }
+    }
+    let net = |n: &str| {
+        if n == "0" {
+            n.to_string()
+        } else {
+            n.to_ascii_lowercase()
+        }
+    };
+    let elements: Vec<SubcircuitElement> = imp
+        .parts
+        .iter()
+        .map(|p| SubcircuitElement {
+            name: p.designator.clone(),
+            kind: p.kind.clone(),
+            nodes: p.nets.iter().map(|n| net(n)).collect(),
+        })
+        .collect();
+    // The models its elements use.
+    let mut models = ModelLibrary::new();
+    for e in &elements {
+        if let Some(m) = e.kind.model_name().and_then(|n| imp.models.get(n)) {
+            models.insert(m.clone());
+        }
+    }
+    let spice = block_text(&imp.subckts, &lines, &key);
+    let part = Subcircuit::new(wanted, ports, elements, models, spice);
+    part.check().map_err(|why| fail(why.to_string()))?;
+    Ok(part)
+}
+
+/// The definition of the subcircuit `key` as text, with those it uses first.
+fn block_text(subckts: &HashMap<String, Subckt>, lines: &[Line], key: &str) -> String {
+    fn visit(
+        subckts: &HashMap<String, Subckt>,
+        names: &HashMap<String, String>,
+        key: &str,
+        done: &mut Vec<String>,
+        out: &mut String,
+    ) {
+        if done.iter().any(|d| d == key) {
+            return;
+        }
+        done.push(key.to_string());
+        let Some(sub) = subckts.get(key) else { return };
+        // Those it calls: the last word of an X line.
+        for line in &sub.body {
+            let t = tokens(&line.text);
+            if t.first().is_some_and(|f| f.starts_with(['X', 'x']))
+                && let Some(called) = t[1..].iter().take_while(|a| !a.contains('=')).last()
+            {
+                visit(subckts, names, &called.to_ascii_lowercase(), done, out);
+            }
+        }
+        let name = names.get(key).map_or(key, String::as_str);
+        out.push_str(&format!(".subckt {name} {}\n", sub.ports.join(" ")));
+        for line in &sub.body {
+            out.push_str(&line.text);
+            out.push('\n');
+        }
+        out.push_str(&format!(".ends {name}\n"));
+    }
+    // Names as written, which the map's keys have lost.
+    let names: HashMap<String, String> = lines
+        .iter()
+        .map(|l| tokens(&l.text))
+        .filter(|t| t.len() >= 2 && t[0].eq_ignore_ascii_case(".subckt"))
+        .map(|t| (t[1].to_ascii_lowercase(), t[1].clone()))
+        .collect();
+    let mut out = String::new();
+    visit(subckts, &names, key, &mut Vec::new(), &mut out);
+    out
 }
 
 #[cfg(test)]

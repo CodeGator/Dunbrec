@@ -863,6 +863,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Diode { .. } => "",
         K::Scr => "thyristor silicon controlled rectifier latch dimmer",
         K::BridgeRectifier => "diode rectifier full wave ac dc db107 kbpc w04",
+        K::Subcircuit(_) => "spice subckt custom user part chip ic",
         K::Tl431 => "tl431 reference zener shunt regulator voltage reference adjustable",
         K::Bjt { .. } => "bjt",
         K::Mosfet { .. } => "transistor fet",

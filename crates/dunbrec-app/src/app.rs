@@ -258,6 +258,8 @@ pub(crate) struct DunbrecApp {
     example_category: Category,
     /// File > Parts list…, while it is open.
     parts_list: Option<PartsListWindow>,
+    /// Which subcircuit of a file to make a part of, while it is asked.
+    part_choice: Option<crate::user_parts::Choice>,
     /// Help > User guide.
     guide: Guide,
     /// A check for a newer Dunbrec, and the box that says how it went.
@@ -554,6 +556,7 @@ impl DunbrecApp {
             examples_window: None,
             example_category: Category::default(),
             parts_list: None,
+            part_choice: None,
             guide: Guide::default(),
             update_check: None,
             tools_window: None,
@@ -779,7 +782,13 @@ const JUNCTION_TOOL: &str = "● Junction   (J)";
 /// typed, groups fold open and shut (and are remembered that way); with a
 /// search, matching parts are listed under their group and Enter picks the
 /// first.
-fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
+fn palette_ui(
+    ui: &mut egui::Ui,
+    canvas: &mut Canvas,
+    search: &mut String,
+    my_parts: &mut Vec<std::sync::Arc<dunbrec_core::subcircuit::Subcircuit>>,
+    add_part: &mut bool,
+) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         // A long list of parts: its buttons stay as compact as egui makes them.
         ui.spacing_mut().button_padding = egui::Spacing::default().button_padding;
@@ -882,6 +891,56 @@ fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
                 }
             }
         };
+        // The user's own parts, found by their names.
+        let words: Vec<String> = search
+            .to_lowercase()
+            .split_whitespace()
+            .map(String::from)
+            .collect();
+        let mine: Vec<usize> = (0..my_parts.len())
+            .filter(|&i| {
+                let name = my_parts[i].name.to_lowercase();
+                words.iter().all(|w| name.contains(w))
+            })
+            .collect();
+        let mut forget = None;
+        if !mine.is_empty() {
+            ui.add_space(6.0);
+            ui.label(RichText::new("My parts").strong());
+            for i in mine {
+                let kind = dunbrec_core::ComponentKind::Subcircuit(my_parts[i].clone());
+                let active = matches!(&canvas.tool, Tool::Place { kind: k, .. } if *k == kind);
+                let part = ui
+                    .add(
+                        egui::Button::selectable(active, &my_parts[i].name)
+                            .sense(egui::Sense::click_and_drag()),
+                    )
+                    .on_hover_text(format!(
+                        "A SPICE subcircuit with {} pins. Right-click to remove it from this list.",
+                        my_parts[i].ports.len()
+                    ));
+                if part.clicked() {
+                    canvas.tool = Tool::Place {
+                        kind: kind.clone(),
+                        rotation: dunbrec_core::Rotation::R0,
+                        mirrored: false,
+                    };
+                }
+                part.dnd_set_drag_payload(PartDrag { kind });
+                if part.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                }
+                part.context_menu(|ui| {
+                    if ui.button("Remove from my parts").clicked() {
+                        forget = Some(i);
+                        ui.close();
+                    }
+                });
+            }
+        }
+        if let Some(i) = forget {
+            my_parts.remove(i);
+        }
         for (index, (group, entries)) in groups.iter().enumerate() {
             if searching {
                 ui.add_space(6.0);
@@ -893,6 +952,14 @@ fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
                     .default_open(index < OPEN_AT_FIRST)
                     .show(ui, |ui| part_list(ui, canvas, entries));
             }
+        }
+        ui.add_space(6.0);
+        if ui
+            .button("＋ Part from SPICE file…")
+            .on_hover_text("Make a part from a subcircuit in a SPICE model file")
+            .clicked()
+        {
+            *add_part = true;
         }
     });
 }

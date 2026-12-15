@@ -60,6 +60,7 @@ mod suggest;
 mod symbols;
 mod tour;
 mod updates;
+mod user_parts;
 
 use std::ffi::OsString;
 use std::path::PathBuf;

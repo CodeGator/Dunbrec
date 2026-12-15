@@ -798,6 +798,14 @@ impl DunbrecApp {
             self.message = Some(said.with_detail(why));
         }
 
+        if let Some(choice) = &mut self.part_choice
+            && let Some(answer) = choice.show(ctx)
+            && let Some(choice) = self.part_choice.take()
+            && let crate::user_parts::Answer::Take(name) = answer
+        {
+            self.make_part(&choice.text, &name);
+        }
+
         self.update_dialogs(ctx);
         self.tools_dialog(ctx);
 

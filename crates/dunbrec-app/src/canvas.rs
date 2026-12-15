@@ -1283,6 +1283,7 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Scr => "SCR".into(),
         ComponentKind::BridgeRectifier => "Bridge".into(),
         ComponentKind::Tl431 => "TL431".into(),
+        ComponentKind::Subcircuit(part) => part.name.clone(),
         ComponentKind::Max7219 { .. } => "MAX7219".into(),
         ComponentKind::Hc595 => "74HC595".into(),
         ComponentKind::LogicIc { part } => part.name().into(),

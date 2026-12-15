@@ -325,6 +325,14 @@ impl Properties {
             ComponentKind::Scr => description(ui, ABOUT_SCR),
             ComponentKind::BridgeRectifier => description(ui, ABOUT_BRIDGE),
             ComponentKind::Tl431 => description(ui, ABOUT_TL431),
+            ComponentKind::Subcircuit(part) => description(
+                ui,
+                &format!(
+                    "A part made from the SPICE subcircuit {}, with {} pins. What is inside it is \n                         simulated like the inside of any chip.",
+                    part.name,
+                    part.ports.len()
+                ),
+            ),
             ComponentKind::Max7219 { segment_current } => {
                 let changed = self.value(ui, id, "Segment current", "A", segment_current);
                 help_row(ui, ABOUT_MAX7219);
@@ -1668,6 +1676,7 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Scr => "SCR (thyristor)",
         ComponentKind::BridgeRectifier => "Bridge rectifier",
         ComponentKind::Tl431 => "Adjustable shunt regulator",
+        ComponentKind::Subcircuit(_) => "SPICE subcircuit part",
         ComponentKind::Bjt {
             polarity: Polarity::N,
             ..

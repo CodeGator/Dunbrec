@@ -471,6 +471,9 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::Uln2003 => chip_box(&mut p, kind, "ULN"),
         ComponentKind::Max7219 { .. } => chip_box(&mut p, kind, "MAX"),
         ComponentKind::Hc595 => chip_box(&mut p, kind, "595"),
+        ComponentKind::Subcircuit(part) => {
+            chip_box(&mut p, kind, dunbrec_core::subcircuit::intern(&part.name))
+        }
         ComponentKind::LogicIc { part } => chip_box(&mut p, kind, part.marking()),
         ComponentKind::Vcvs { .. }
         | ComponentKind::Vccs { .. }

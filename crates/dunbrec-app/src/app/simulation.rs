@@ -1127,6 +1127,7 @@ impl DunbrecApp {
         let mut project_command = None;
         let mut closing = Vec::new();
         let mut open_settings = false;
+        let mut add_part = false;
         let mut new_program = None;
         // The panels steer the simulation while they show its latest sample.
         let (live, latest, overloads): (_, _, &[(String, f64)]) = match &mut self.simulation {
@@ -1190,6 +1191,8 @@ impl DunbrecApp {
             ai: &self.settings.ai,
             title: &title,
             open_settings: &mut open_settings,
+            my_parts: &mut self.settings.my_parts,
+            add_part: &mut add_part,
             accent: ctx.style().visuals.selection,
         };
         // There is one active circuit, so circuits are not put side by side.
@@ -1236,6 +1239,9 @@ impl DunbrecApp {
         }
         if open_settings {
             self.settings_dialog.open();
+        }
+        if add_part {
+            self.add_part_from_file();
         }
         if let Some((key, program)) = new_program {
             let result = self.make_program(ctx, &program);
