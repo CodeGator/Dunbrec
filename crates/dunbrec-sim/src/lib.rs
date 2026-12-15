@@ -34,6 +34,7 @@ mod macromodel;
 pub mod mcu;
 pub mod microphone;
 mod newton;
+mod fuse;
 mod opto;
 pub mod radio;
 pub mod relay;

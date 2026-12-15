@@ -47,7 +47,8 @@ _Nothing open: what was left is put aside, below._
 - [x] DIP switch, 4-way and 8-way (`ComponentKind::DipSwitch`; double-click a switch on the drawing to flip it). Not yet seen in the app.
 - [ ] Inputs: keypad, rotary encoder.
 - [x] 3.3 V positive regulator: the LM1117-3.3, a low-dropout part (800 mA, about 1.2 V dropout, pins GND, OUT, IN). Its figures are fits to typical data sheet values, not yet checked against the data sheet. Others, such as the LM3940 or AMS1117 variants, can be added the same way.
-- [ ] Fuse, JFET, triac.
+- [x] Fuse (`ComponentKind::Fuse`: a resistance until it has carried too much for too long, then open for good, in a running circuit; `FuseHeat` in core is shared by the simulator and the app's `ratings.rs`, which says "blown" beside it). Not yet seen in the app.
+- [ ] JFET, triac.
 - [ ] 16×2 character LCD (HD44780): much more work than the rest.
 - [ ] Examples for the LDR, thermistor, lamp and buzzer (built 12 December, none yet).
 

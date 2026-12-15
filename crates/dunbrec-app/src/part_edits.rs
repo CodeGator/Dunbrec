@@ -211,6 +211,7 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("potentiometer", "10k", "total ohms"),
     ("lamp", "6@0.2", "volts@amps rated, such as 6@0.2"),
     ("buzzer", "5", "its rated volts"),
+    ("fuse", "1", "its rating in amps"),
     ("motor", "10@2m", "winding ohms@henries"),
     ("ldr", "100", "the light on it in lux: 0.1 to 100000"),
     (
@@ -409,6 +410,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "ldr" => ldr(value)?,
         "lamp" => lamp(value)?,
         "buzzer" => buzzer(value)?,
+        "fuse" => fuse(value)?,
         "motor" => motor(value)?,
         "thermistor" => thermistor(value)?,
         "microphone" => microphone(value)?,
@@ -811,6 +813,22 @@ fn lamp(value: &str) -> Result<(K, String), String> {
             format_value(voltage, "V"),
             format_value(current, "A")
         ),
+    ))
+}
+
+/// A fuse, by its rating in amps.
+fn fuse(value: &str) -> Result<(K, String), String> {
+    let rating = if value.eq_ignore_ascii_case("default") {
+        1.0
+    } else {
+        positive(value)?
+    };
+    Ok((
+        K::Fuse {
+            rating,
+            r_on: 0.05,
+        },
+        format!("{} fuse", format_value(rating, "A")),
     ))
 }
 

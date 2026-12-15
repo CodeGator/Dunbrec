@@ -981,6 +981,18 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             let ohms = e.kind.sensor_resistance(celsius).expect("a sensor");
             resistor(e, ohms)?
         }
+        &ComponentKind::Fuse { rating, r_on } => {
+            check_positive(e, "rating", rating)?;
+            check_positive(e, "resistance", r_on)?;
+            Box::new(crate::fuse::Fuse {
+                name,
+                p: e.nodes[0],
+                n: e.nodes[1],
+                rating,
+                r_on,
+                heat: Default::default(),
+            })
+        }
         ComponentKind::MultiSwitch {
             form,
             thrown,

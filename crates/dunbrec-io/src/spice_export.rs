@@ -345,6 +345,15 @@ fn write_netlist(
                     num(inductance)
                 )
             }
+            &K::Fuse { rating, r_on } => format!(
+                "* fuse {d}, {} A, as its resistance while whole
+{} {} {} {}",
+                num(rating),
+                element_name('R', d),
+                n[0],
+                n[1],
+                num(r_on)
+            ),
             K::Thermistor { .. } => {
                 let celsius = netlist.temperature.unwrap_or(27.0);
                 let ohms = e.kind.sensor_resistance(celsius).unwrap_or_default();

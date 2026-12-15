@@ -134,6 +134,14 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "Fuse (1 A)",
+            group: "Passive",
+            make: || ComponentKind::Fuse {
+                rating: 1.0,
+                r_on: 0.05,
+            },
+        },
+        PaletteEntry {
             name: "Lamp (6 V)",
             group: "Passive",
             make: || ComponentKind::Lamp {
@@ -945,6 +953,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Buzzer { .. } => "piezo beeper alarm",
         K::DcMotor { .. } => "motor fan actuator",
         K::Ldr { .. } => "ldr photoresistor photocell light sensor",
+        K::Fuse { .. } => "fuse circuit breaker overcurrent protection blow",
         K::Thermistor { .. } => "ntc ptc temperature sensor thermometer",
         K::Connector { form, .. } => crate::connectors::search_words(*form),
         K::Timer555 => "ne555 oscillator chip ic",

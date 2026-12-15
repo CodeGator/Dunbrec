@@ -87,6 +87,7 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Buzzer { .. }
                     | ComponentKind::DcMotor { .. }
                     | ComponentKind::Thermistor { .. }
+                    | ComponentKind::Fuse { .. }
                     | ComponentKind::BridgeRectifier
                     | ComponentKind::Tl431
                     | ComponentKind::Subcircuit(_)

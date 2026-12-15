@@ -753,3 +753,36 @@ fn d1n34a_is_a_germanium_diode() {
     assert!(current(0.25) > 100e-6, "{}", current(0.25));
     assert!(current(0.1) < 100e-6, "{}", current(0.1));
 }
+
+#[test]
+fn a_fuse_carries_its_rating_and_opens_for_good_when_it_blows() {
+    // 5 V through a 1 Ω fuse into a load: 5 A at 10 Ω would be 0.5 A. The
+    // fuse is rated 1 A, so a 10 Ω load is carried and a 1 Ω one is not.
+    for (load, blows) in [(10.0, false), (1.0, true)] {
+        let netlist = NetlistBuilder::new()
+            .element("V1", K::VoltageSource { waveform: dc(5.0) }, &["s", "0"])
+            .element(
+                "FU1",
+                K::Fuse {
+                    rating: 1.0,
+                    r_on: 0.05,
+                },
+                &["s", "a"],
+            )
+            .element("R1", K::Resistor { resistance: load }, &["a", "0"])
+            .build();
+        let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+        let mut sim = Transient::new(circuit, TransientOptions::new(0.5)).unwrap();
+        let mut last = None;
+        while let Some(step) = sim.step().unwrap() {
+            last = Some(step.sample);
+        }
+        let net = netlist.nodes.iter().position(|n| n.name == "a").unwrap();
+        let v = last.unwrap().voltages[net];
+        if blows {
+            assert!(v.abs() < 1e-3, "{v}");
+        } else {
+            assert!(v > 4.0, "{v}");
+        }
+    }
+}

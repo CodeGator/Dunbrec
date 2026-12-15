@@ -209,7 +209,7 @@ const GUIDE: &[Section] = &[
              see its notes in Properties. For many parts, these explain how to wire them.",
             "• Sources and ground: Ground; voltage, sine, pulse and current sources; and an \
              antenna (see Radio circuits).",
-            "• Passive: Resistors, potentiometers, fixed, electrolytic and variable capacitors, \
+            "• Passive: Resistors, fuses (blown for good by too much current for too long while the circuit runs), potentiometers, fixed, electrolytic and variable capacitors, \
              inductors and transformers. An electrolytic has a + pin: Dunbrec warns while \
              running if it is backwards or over its voltage rating.",
             "• Switches and relays: Switches, push buttons, 4- and 8-way DIP switches, relays, the CD4066 analog \

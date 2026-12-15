@@ -789,6 +789,45 @@ impl LogicIc {
 /// What a buzzer draws at its rated voltage (A).
 pub const BUZZER_CURRENT: f64 = 0.03;
 
+/// How long a fuse carries twice its rating before it blows, about (s): it
+/// blows when the heat, which grows as the square of the current over its
+/// rating, less what it gives up, reaches this many seconds' worth of it.
+pub const FUSE_BLOW_TIME: f64 = 0.1;
+/// How long a fuse takes to cool, when the current is under its rating (s).
+pub const FUSE_COOL_TIME: f64 = 1.0;
+/// What a blown fuse has for a resistance (Ω).
+pub const FUSE_R_BLOWN: f64 = 1e9;
+
+/// The heat in a fuse's element, as it is worked out from the current
+/// through it, step by step.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FuseHeat {
+    heat: f64,
+    blown: bool,
+}
+
+impl FuseHeat {
+    /// Take in `dt` seconds of `amps` through a fuse of `rating` amps; true
+    /// if it is blown now. A blown fuse stays blown.
+    pub fn add(&mut self, amps: f64, rating: f64, dt: f64) -> bool {
+        if !self.blown && rating > 0.0 && dt > 0.0 {
+            let ratio = (amps / rating).powi(2);
+            self.heat = if ratio > 1.0 {
+                self.heat + (ratio - 1.0) * dt
+            } else {
+                (self.heat - (1.0 - ratio) * dt * FUSE_BLOW_TIME / FUSE_COOL_TIME).max(0.0)
+            };
+            // Twice the rating is a ratio of 4: three parts of it are heat.
+            self.blown = self.heat >= 3.0 * FUSE_BLOW_TIME;
+        }
+        self.blown
+    }
+
+    pub fn blown(&self) -> bool {
+        self.blown
+    }
+}
+
 /// The resistance of a light-dependent resistor of the GL5528 kind at 10 lux
 /// (Ω).
 pub const LDR_R10: f64 = 20e3;
@@ -1514,6 +1553,13 @@ pub enum ComponentKind {
         r25: f64,
         beta: f64,
     },
+    /// A fuse rated `rating` amps, with `r_on` ohms of resistance while it
+    /// is whole. In a running circuit it blows when it has carried too much
+    /// for too long (see [`FuseHeat`]), and then never conducts again.
+    Fuse {
+        rating: f64,
+        r_on: f64,
+    },
 
     /// A silicon controlled rectifier (thyristor): blocks both ways until a
     /// pulse of current into the gate turns it on from anode to cathode, and
@@ -2035,6 +2081,7 @@ impl ComponentKind {
             | ComponentKind::VariableCapacitor { .. }
             | ComponentKind::Ldr { .. }
             | ComponentKind::Thermistor { .. }
+            | ComponentKind::Fuse { .. }
             | ComponentKind::Lamp { .. }
             | ComponentKind::Buzzer { .. }
             | ComponentKind::DcMotor { .. }
@@ -2126,6 +2173,7 @@ impl ComponentKind {
             ComponentKind::Buzzer { .. } => "BZ",
             ComponentKind::DcMotor { .. } => "M",
             ComponentKind::Thermistor { .. } => "RT",
+            ComponentKind::Fuse { .. } => "FU",
             ComponentKind::Capacitor { .. }
             | ComponentKind::VariableCapacitor { .. }
             | ComponentKind::Electrolytic { .. } => "C",

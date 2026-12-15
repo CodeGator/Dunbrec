@@ -1,11 +1,13 @@
 //! Warnings about parts used beyond what they are made for, in a running
 //! circuit: an electrolytic capacitor backwards or over its voltage, and a
-//! connector's supply asked for more current than it is made for.
+//! connector's supply asked for more current than it is made for. A fuse that
+//! has blown is told of here too: the simulator opens it at the same moment,
+//! working from the same [`FuseHeat`].
 
 use std::collections::HashMap;
 
 use dunbrec_core::units::format_value;
-use dunbrec_core::{ComponentId, ComponentKind, Netlist, NodeId, Plug};
+use dunbrec_core::{ComponentId, ComponentKind, FuseHeat, Netlist, NodeId, Plug};
 use dunbrec_sim::Sample;
 
 use crate::leds::Trace;
@@ -21,6 +23,14 @@ enum Watch {
     Capacitor {
         nodes: [NodeId; 2],
         rating: f64,
+    },
+    Fuse {
+        nodes: [NodeId; 2],
+        rating: f64,
+        r_on: f64,
+        heat: FuseHeat,
+        /// The time of the sample before.
+        last: Option<f64>,
     },
     Supply {
         nodes: [NodeId; 2],
@@ -54,6 +64,16 @@ impl RatingMeter {
                     let nodes = [e.nodes[0], e.nodes[1]];
                     watched.push((e.component, Watch::Capacitor { nodes, rating }));
                 }
+                ComponentKind::Fuse { rating, r_on } => watched.push((
+                    e.component,
+                    Watch::Fuse {
+                        nodes: [e.nodes[0], e.nodes[1]],
+                        rating,
+                        r_on,
+                        heat: FuseHeat::default(),
+                        last: None,
+                    },
+                )),
                 ComponentKind::Connector {
                     plug:
                         Plug::Supply {
@@ -102,6 +122,19 @@ impl RatingMeter {
                         self.damaged
                             .entry(*id)
                             .or_insert_with(|| format!("over {}", format_value(*rating, "V")));
+                    }
+                }
+                Watch::Fuse {
+                    nodes,
+                    rating,
+                    r_on,
+                    heat,
+                    last,
+                } => {
+                    let dt = last.map_or(0.0, |t| sample.time - t);
+                    *last = Some(sample.time);
+                    if heat.add(across(*nodes) / *r_on, *rating, dt) {
+                        self.damaged.entry(*id).or_insert_with(|| "blown".into());
                     }
                 }
                 Watch::Supply {
@@ -171,6 +204,31 @@ mod tests {
         // Once harmed, it stays said.
         meter.add(&at(0.001, 5.0));
         assert!(meter.warnings()[&id].starts_with("over "));
+    }
+
+    #[test]
+    fn a_fuse_is_said_to_be_blown_once_it_has_carried_too_much_too_long() {
+        let fuse = ComponentKind::Fuse {
+            rating: 1.0,
+            r_on: 0.1,
+        };
+        let netlist = NetlistBuilder::new()
+            .element("FU1", fuse, &["a", "0"])
+            .build();
+        let id = netlist.elements[0].component;
+        // 0.05 V across 0.1 Ω is half its rating; 0.3 V is three times.
+        let mut meter = RatingMeter::new(&netlist);
+        for i in 0..1000 {
+            meter.add(&at(f64::from(i) * 0.001, 0.05));
+        }
+        assert!(meter.warnings().is_empty());
+        for i in 1000..1500 {
+            meter.add(&at(f64::from(i) * 0.001, 0.3));
+        }
+        assert_eq!(meter.warnings()[&id], "blown");
+        // Blown stays blown.
+        meter.add(&at(2.0, 0.0));
+        assert_eq!(meter.warnings()[&id], "blown");
     }
 
     #[test]

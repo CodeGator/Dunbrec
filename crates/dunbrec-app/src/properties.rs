@@ -282,6 +282,12 @@ impl Properties {
                 a | b
             }
             ComponentKind::Ldr { lux } => self.ldr(ui, lux),
+            ComponentKind::Fuse { rating, r_on } => {
+                let a = self.value(ui, id, "Rating", "A", rating);
+                let b = self.value(ui, id, "Resistance", "Ω", r_on);
+                help_row(ui, ABOUT_FUSE);
+                a | b
+            }
             ComponentKind::Thermistor { r25, beta } => {
                 let a = self.value(ui, id, "Resistance at 25 °C", "Ω", r25);
                 let b = self.value(ui, id, "Beta", "K", beta);
@@ -1442,6 +1448,8 @@ const ABOUT_MOTOR: &str = "A brushed DC motor held still: the resistance and ind
     current, the most it can draw. Put a diode across it, cathode to the positive side, to \
     catch the spike when a transistor switches it off.";
 
+const ABOUT_FUSE: &str = "Carries its rating without harm. While the circuit runs, it blows when it     has carried too much for too long (twice its rating blows it in about a tenth of a second;     one and a half times, in about a quarter of a second; barely over, not at all) and then     never conducts again until the simulation is run afresh.";
+
 const ABOUT_THERMISTOR: &str = "An NTC thermistor: its resistance falls as it warms, from     its value at 25 °C by exp(B (1/T - 1/298 K)). It is as warm as the circuit is: set that     under Simulate > Temperature, or sweep it in the DC transfer window. A 10 kΩ one with     B 3950 is 32 kΩ at 0 °C and 3.6 kΩ at 50 °C.";
 
 const ABOUT_SCR: &str = "Blocks current from A to K until a pulse of about 1 mA into G turns \
@@ -1732,6 +1740,7 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::DcMotor { .. } => "DC motor",
         ComponentKind::Ldr { .. } => "Light-dependent resistor",
         ComponentKind::Thermistor { .. } => "NTC thermistor",
+        ComponentKind::Fuse { .. } => "Fuse",
         ComponentKind::Capacitor { .. } => "Capacitor",
         ComponentKind::Inductor { .. } => "Inductor",
         ComponentKind::VariableCapacitor { .. } => "Variable capacitor",

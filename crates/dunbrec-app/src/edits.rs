@@ -328,6 +328,11 @@ pub(crate) fn plan_set(s: &Schematic, line: &SetLine) -> Result<Planned, String>
             *lux = new;
             format!("{name} light: {old} → {new} lux")
         }
+        (K::Fuse { rating, .. }, false) => {
+            let (old, new) = (*rating, positive()?);
+            *rating = new;
+            change(&name, old, new, "A")
+        }
         (K::Thermistor { r25, .. }, false) => {
             let (old, new) = (*r25, positive()?);
             *r25 = new;

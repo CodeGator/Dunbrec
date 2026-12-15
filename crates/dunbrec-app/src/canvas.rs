@@ -1247,6 +1247,7 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Thermistor { r25, beta } => {
             format!("{} B{}", format_value(*r25, "Ω"), format_value(*beta, ""))
         }
+        ComponentKind::Fuse { rating, .. } => format_value(*rating, "A"),
         ComponentKind::Potentiometer { resistance, wiper } => {
             format!("{} @{:.0}%", format_value(*resistance, "Ω"), wiper * 100.0)
         }

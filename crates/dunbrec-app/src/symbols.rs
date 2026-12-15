@@ -413,6 +413,7 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::DcMotor { .. } => motor(&mut p),
         ComponentKind::Ldr { .. } => ldr(&mut p),
         ComponentKind::Thermistor { .. } => thermistor(&mut p),
+        ComponentKind::Fuse { .. } => fuse(&mut p),
         ComponentKind::Capacitor { .. } => {
             capacitor_plates(&mut p);
             default_label
@@ -584,6 +585,13 @@ fn thermistor(p: &mut Vec<Prim>) -> Pos2 {
     p.push(line(&[(-1.6, 1.3), (-1.0, 1.3), (1.0, -1.3), (1.6, -1.3)]));
     p.push(text(2.2, -1.5, "t°", 0.6));
     pos2(0.0, 1.9)
+}
+
+/// A fuse: a box with a wire through it.
+fn fuse(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(rect(-1.2, -0.5, 1.2, 0.5));
+    p.push(line(&[(-2.0, 0.0), (2.0, 0.0)]));
+    pos2(0.0, 1.1)
 }
 
 /// The leads and plates of a capacitor.

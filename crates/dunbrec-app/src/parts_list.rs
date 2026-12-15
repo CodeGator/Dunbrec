@@ -93,6 +93,7 @@ fn item(kind: &K) -> Option<Item> {
         K::Buzzer { voltage } => (kind_name(kind), format_value(*voltage, "V")),
         K::DcMotor { resistance, .. } => (kind_name(kind), ohms(*resistance) + " winding"),
         K::Ldr { .. } => (kind_name(kind), ohms(dunbrec_core::LDR_R10) + " at 10 lx"),
+        K::Fuse { rating, .. } => (kind_name(kind), format_value(*rating, "A")),
         K::Thermistor { r25, beta } => (
             kind_name(kind),
             format!("{} NTC, B {}", ohms(*r25), format_value(*beta, "")),
