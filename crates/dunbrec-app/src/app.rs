@@ -840,7 +840,7 @@ fn palette_ui(ui: &mut egui::Ui, canvas: &mut Canvas, search: &mut String) {
             let clear_room = 26.0;
             let edit = ui.add(
                 egui::TextEdit::singleline(search)
-                    .hint_text("Search parts")
+                    .hint_text("Search parts, e.g. 5V regulator 1A")
                     .desired_width(ui.available_width() - clear_room),
             );
             if searching

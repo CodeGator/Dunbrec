@@ -928,24 +928,44 @@ fn starts_a_word(text: &str, query: &str) -> bool {
 
 /// Palette entries grouped for display: groups in order of first appearance,
 /// entries in list order within each. `query` (lower case; empty matches
-/// everything) keeps an entry if it occurs in the entry's name, or starts a
-/// word of its part type ("operational amplifier") or search words ("coil"),
-/// so typing "diode" lists every diode and "3904" finds one part. If no part
-/// matches by itself, a group's name finds all its parts ("sound"). Groups
-/// with no matching entry are left out.
+/// everything) is words and quantities (`part_search`): each word must occur in
+/// the entry's name, or start a word of its part type ("operational
+/// amplifier") or search words ("coil"), so typing "diode" lists every diode and
+/// "3904" finds one part; each quantity ("5V", "1A") must fit what is known of
+/// the part, and the closest fits come first. If no part matches by itself, a
+/// group's name finds all its parts ("sound"). Groups with no matching entry
+/// are left out.
 pub(crate) fn palette_groups(query: &str) -> Vec<(&'static str, Vec<&'static PaletteEntry>)> {
-    let matches = |entry: &PaletteEntry| {
+    let query = crate::part_search::Query::parse(query);
+    let word_matches = |entry: &PaletteEntry, word: &str| {
         let kind = (entry.make)();
-        query.is_empty()
-            || entry.name.to_lowercase().contains(query)
-            || starts_a_word(crate::properties::kind_name(&kind), query)
-            || starts_a_word(search_words(&kind), query)
+        let facts = crate::part_search::facts_of(entry.name);
+        entry.name.to_lowercase().contains(word)
+            || starts_a_word(crate::properties::kind_name(&kind), word)
+            || starts_a_word(search_words(&kind), word)
+            || facts.is_some_and(|f| starts_a_word(f.words(), word))
     };
-    let mut found: Vec<&PaletteEntry> = palette().iter().filter(|e| matches(e)).collect();
-    if found.is_empty() {
+    // How far each matching entry is from what was asked; none for a miss.
+    let fit = |entry: &PaletteEntry| -> Option<f64> {
+        if !query.words.iter().all(|w| word_matches(entry, w)) {
+            return None;
+        }
+        if query.asks.is_empty() {
+            return Some(0.0);
+        }
+        crate::part_search::facts_of(entry.name)?.misfit_of(&query.asks)
+    };
+    let mut scored: Vec<(f64, &PaletteEntry)> = palette()
+        .iter()
+        .filter_map(|e| fit(e).map(|s| (s, e)))
+        .collect();
+    // A stable sort: parts that fit equally stay in list order.
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut found: Vec<&PaletteEntry> = scored.into_iter().map(|(_, e)| e).collect();
+    if found.is_empty() && query.asks.is_empty() && !query.is_empty() {
         found = palette()
             .iter()
-            .filter(|e| starts_a_word(e.group, query))
+            .filter(|e| query.words.iter().all(|w| starts_a_word(e.group, w)))
             .collect();
     }
     let mut groups: Vec<(&'static str, Vec<&'static PaletteEntry>)> = Vec::new();
@@ -1232,6 +1252,54 @@ mod tests {
             palette_groups("3904")
                 .iter()
                 .all(|(_, entries)| !entries.is_empty())
+        );
+    }
+
+    #[test]
+    fn searching_understands_what_is_asked_for() {
+        // A voltage and a current, with a word.
+        assert_eq!(
+            names(&palette_groups("5V regulator, 1A")),
+            ["7805 regulator (5 V)", "LM317 adjustable regulator"]
+        );
+        // The adjustable parts reach other voltages; the shunt one cannot carry 1 A.
+        assert_eq!(
+            names(&palette_groups("9 v regulator 1 a")),
+            ["LM317 adjustable regulator"]
+        );
+        assert_eq!(
+            names(&palette_groups("12v regulator")),
+            [
+                "7812 regulator (12 V)",
+                "TL431 shunt regulator",
+                "LM317 adjustable regulator"
+            ]
+        );
+        // Negative ones are asked for by sign or by word.
+        assert_eq!(
+            names(&palette_groups("-5v regulator")),
+            [
+                "7905 regulator (-5 V)",
+                "LM337 negative adjustable regulator"
+            ]
+        );
+        assert!(
+            names(&palette_groups("negative regulator"))
+                .contains(&"LM337 negative adjustable regulator")
+        );
+        assert!(!names(&palette_groups("negative regulator")).contains(&"7805 regulator (5 V)"));
+        // Too much current for any regulator; transistors that can carry it come
+        // closest first.
+        assert!(names(&palette_groups("regulator 10a")).is_empty());
+        let big = names(&palette_groups("transistor 4A"));
+        assert_eq!(big.first(), Some(&"TIP120 power Darlington"));
+        assert!(big.contains(&"IRF540N power MOSFET"));
+        // A part with no figures is not found by one.
+        assert!(names(&palette_groups("resistor 5v")).is_empty());
+        // Plain words still work, in any order.
+        assert_eq!(
+            names(&palette_groups("regulator 7805")),
+            ["7805 regulator (5 V)"]
         );
     }
 

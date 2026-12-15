@@ -41,6 +41,7 @@ mod new_project;
 mod ngspice_tests;
 mod open_circuit;
 mod part_edits;
+mod part_search;
 mod parts_list;
 mod plot;
 mod project;
