@@ -172,6 +172,8 @@ pub(crate) struct Settings {
     /// has done since tells whether it is wanted. Preferences sets `Some(false)`
     /// to see it again at the next start.
     pub tour_seen: Option<bool>,
+    /// The supplier, currency and unit prices of the parts list.
+    pub costing: crate::bom::Costing,
     /// The language model behind the Assistant panel.
     pub ai: crate::ai::AiSettings,
 }
@@ -228,6 +230,7 @@ impl Settings {
         keep!(s.no_project_folder, text, no_project_folder);
         keep!(s.no_overview_map, text, no_overview_map);
         keep!(s.tour_seen, text, tour_seen);
+        keep!(s.costing, text, costing);
         keep!(s.ai.provider, text, ai.provider);
         keep!(s.ai.ollama_url, text, ai.ollama_url);
         keep!(s.ai.ollama_model, text, ai.ollama_model);

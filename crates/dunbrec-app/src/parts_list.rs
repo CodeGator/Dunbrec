@@ -12,6 +12,7 @@ use dunbrec_core::units::{format_ratio, format_value};
 use dunbrec_core::{ComponentKind as K, Schematic};
 use egui::{Align, Layout, RichText, ScrollArea, Ui, vec2};
 
+use crate::bom::{self, Costing, Supplier};
 use crate::canvas::value_text;
 use crate::dialog::{self, Dialog};
 use crate::library;
@@ -27,6 +28,26 @@ pub(crate) struct Row {
     pub description: String,
     /// The value or type; empty where there is none to give.
     pub value: String,
+}
+
+impl Row {
+    /// What the line's unit price is remembered by.
+    pub(crate) fn key(&self) -> String {
+        format!("{}|{}", self.description, self.value)
+    }
+
+    /// The link to look the part up at the chosen supplier.
+    pub(crate) fn link(&self, costing: &Costing) -> String {
+        costing
+            .supplier
+            .search_url(&bom::search_text(&self.description, &self.value))
+    }
+
+    /// What the line costs, if its unit price is known.
+    pub(crate) fn cost(&self, costing: &Costing) -> Option<f64> {
+        let price = costing.prices.get(&self.key())?;
+        Some(price * self.quantity as f64)
+    }
 }
 
 /// A circuit's parts.
@@ -303,8 +324,35 @@ impl PartsList {
         self.parts.iter().map(|r| r.quantity).sum()
     }
 
+    /// What the parts to buy cost, and how many lines have no price (and so
+    /// are not in the sum).
+    pub(crate) fn cost(&self, costing: &Costing) -> (f64, usize) {
+        let mut sum = 0.0;
+        let mut unpriced = 0;
+        for row in &self.parts {
+            match row.cost(costing) {
+                Some(c) => sum += c,
+                None => unpriced += 1,
+            }
+        }
+        (sum, unpriced)
+    }
+
+    /// The sentence that says what it costs; none if nothing is priced.
+    pub(crate) fn cost_text(&self, costing: &Costing) -> Option<String> {
+        let (sum, unpriced) = self.cost(costing);
+        if unpriced == self.parts.len() {
+            return None;
+        }
+        let mut text = format!("Cost: {}", costing.money(sum));
+        if unpriced > 0 {
+            text.push_str(&format!(" ({} without a price)", counted(unpriced, "line")));
+        }
+        Some(text)
+    }
+
     /// The page to print. It brings up the browser's print box itself.
-    pub(crate) fn html(&self) -> String {
+    pub(crate) fn html(&self, costing: &Costing) -> String {
         let name = escape(&self.circuit);
         let mut page = format!(
             "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -316,15 +364,18 @@ impl PartsList {
         if self.parts.is_empty() {
             page.push_str("<p>No parts to buy.</p>\n");
         } else {
-            table(&mut page, &self.parts);
+            table(&mut page, &self.parts, Some(costing));
             page.push_str(&format!(
                 "<p>Total: {}</p>\n",
                 counted(self.total(), "part")
             ));
+            if let Some(cost) = self.cost_text(costing) {
+                page.push_str(&format!("<p>{}</p>\n", escape(&cost)));
+            }
         }
         if !self.simulation.is_empty() {
             page.push_str(&format!("<h2>{OTHERS}</h2>\n<p>{OTHERS_ARE}</p>\n"));
-            table(&mut page, &self.simulation);
+            table(&mut page, &self.simulation, None);
         }
         page.push_str(&format!(
             "<p class=\"hint\">If the print box does not open, press Ctrl+P.</p>\n\
@@ -346,8 +397,8 @@ h1 { font-size: 18pt; margin-bottom: 0; }
 h2 { font-size: 14pt; margin-top: 1.5em; margin-bottom: 0; }
 table { border-collapse: collapse; width: 100%; table-layout: fixed; }
 th:nth-child(1) { width: 8%; }
-th:nth-child(2) { width: 34%; }
-th:nth-child(3) { width: 34%; }
+th:nth-child(2) { width: 22%; }
+th:nth-child(3) { width: 26%; }
 th, td { border: 1px solid #888; padding: 4px 8px; text-align: left; vertical-align: top; }
 td { overflow-wrap: anywhere; }
 thead { display: table-header-group; }
@@ -382,9 +433,19 @@ fn cells(row: &Row) -> [String; 4] {
     ]
 }
 
-fn table(page: &mut String, rows: &[Row]) {
+/// `rows` as a table. With `costing`, it has columns for the unit price and
+/// the cost where any is known, and one with the link to the supplier.
+fn table(page: &mut String, rows: &[Row], costing: Option<&Costing>) {
+    let priced = costing.is_some_and(|c| rows.iter().any(|r| c.prices.contains_key(&r.key())));
+    let mut headings: Vec<&str> = COLUMNS.to_vec();
+    if priced {
+        headings.extend(["Unit price", "Cost"]);
+    }
+    if let Some(c) = costing {
+        headings.push(c.supplier.name());
+    }
     page.push_str("<table>\n<thead><tr>");
-    for heading in COLUMNS {
+    for heading in headings {
         page.push_str(&format!("<th>{heading}</th>"));
     }
     page.push_str("</tr></thead>\n<tbody>\n");
@@ -393,13 +454,26 @@ fn table(page: &mut String, rows: &[Row]) {
         for text in cells(row) {
             page.push_str(&format!("<td>{}</td>", escape(&text)));
         }
+        if let Some(c) = costing {
+            if priced {
+                let price = c.prices.get(&row.key()).map(|p| c.unit_money(*p));
+                let cost = row.cost(c).map(|v| c.money(v));
+                page.push_str(&format!(
+                    "<td>{}</td><td>{}</td>",
+                    escape(&price.unwrap_or_else(|| NOTHING.to_string())),
+                    escape(&cost.unwrap_or_else(|| NOTHING.to_string()))
+                ));
+            }
+            page.push_str(&format!(
+                "<td><a href=\"{}\">Find</a></td>",
+                escape(&row.link(c))
+            ));
+        }
         page.push_str("</tr>\n");
     }
     page.push_str("</tbody>\n</table>\n");
 }
 
-/// `text` as a page shows it. Names come from circuit files, which may be
-/// anyone's.
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -423,8 +497,8 @@ const PREFIX: &str = "dunbrec-parts-";
 const LEFT_BEHIND: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Open the list's page in the web browser, to be printed there.
-pub(crate) fn print(list: &PartsList) -> Result<(), String> {
-    let page = write_page(&std::env::temp_dir(), &list.html())
+pub(crate) fn print(list: &PartsList, costing: &Costing) -> Result<(), String> {
+    let page = write_page(&std::env::temp_dir(), &list.html(costing))
         .map_err(|e| format!("The page to print could not be written.\n\n{e}"))?;
     let path = page
         .to_str()
@@ -480,12 +554,15 @@ fn remove_old_pages(dir: &Path, now: SystemTime) {
 
 /// The window's width and the most its list is tall (points), where the screen
 /// has room.
-const WIDTH: f32 = 680.0;
+const WIDTH: f32 = 900.0;
 const HEIGHT: f32 = 640.0;
 
 /// The window, while it is open.
 pub(crate) struct PartsListWindow {
     list: PartsList,
+    costing: Costing,
+    /// What is typed in each line's price box, by the line's key.
+    texts: HashMap<String, String>,
 }
 
 /// How the window was left.
@@ -496,16 +573,30 @@ pub(crate) enum Answer {
 }
 
 impl PartsListWindow {
-    pub(crate) fn new(list: PartsList) -> Self {
-        Self { list }
+    pub(crate) fn new(list: PartsList, costing: Costing) -> Self {
+        let texts = list
+            .parts
+            .iter()
+            .filter_map(|r| Some((r.key(), costing.prices.get(&r.key())?.to_string())))
+            .collect();
+        Self {
+            list,
+            costing,
+            texts,
+        }
     }
 
     pub(crate) fn list(&self) -> &PartsList {
         &self.list
     }
 
+    /// The supplier, currency and prices as the user left them.
+    pub(crate) fn costing(&self) -> &Costing {
+        &self.costing
+    }
+
     /// Draw the window. `None` while it is open.
-    pub(crate) fn show(&self, ctx: &egui::Context) -> Option<Answer> {
+    pub(crate) fn show(&mut self, ctx: &egui::Context) -> Option<Answer> {
         let screen = ctx.content_rect().size();
         let width = WIDTH.min(screen.x - 80.0).max(dialog::WIDTH);
         let height = HEIGHT.min(screen.y - 240.0).max(120.0);
@@ -516,10 +607,11 @@ impl PartsListWindow {
         } else {
             &["Print…", "Close"]
         };
+        let title = format!("Parts list — {}", self.list.circuit);
         let answer = Dialog {
             id: "parts_list",
             kind: dialog::Kind::Info,
-            title: &format!("Parts list — {}", self.list.circuit),
+            title: &title,
             buttons,
             default: 0,
             cancel: Some(buttons.len() - 1),
@@ -537,25 +629,129 @@ impl PartsListWindow {
         })
     }
 
-    fn body(&self, ui: &mut Ui) {
-        let list = &self.list;
-        if list.is_empty() {
+    fn body(&mut self, ui: &mut Ui) {
+        if self.list.is_empty() {
             dialog::paragraph(ui, "This circuit has no parts yet.");
             return;
         }
-        if list.parts.is_empty() {
+        if self.list.parts.is_empty() {
             dialog::paragraph(ui, "No parts to buy.");
         } else {
-            rows(ui, &list.parts);
+            ui.horizontal(|ui| {
+                ui.label("Look parts up at");
+                egui::ComboBox::from_id_salt("bom_supplier")
+                    .selected_text(self.costing.supplier.name())
+                    .show_ui(ui, |ui| {
+                        for s in Supplier::ALL {
+                            ui.selectable_value(&mut self.costing.supplier, s, s.name());
+                        }
+                    });
+                ui.label("Currency");
+                ui.add(egui::TextEdit::singleline(&mut self.costing.currency).desired_width(36.0));
+            });
+            ui.add_space(8.0);
+            self.buy_rows(ui);
             ui.add_space(6.0);
-            dialog::paragraph(ui, &format!("Total: {}", counted(list.total(), "part")));
+            dialog::paragraph(
+                ui,
+                &format!("Total: {}", counted(self.list.total(), "part")),
+            );
+            match self.list.cost_text(&self.costing) {
+                Some(cost) => dialog::paragraph(ui, &cost),
+                None => dialog::paragraph(ui, "Type a unit price on a line to see what it costs."),
+            }
         }
-        if !list.simulation.is_empty() {
+        if !self.list.simulation.is_empty() {
             ui.add_space(14.0);
             ui.label(RichText::new(OTHERS).size(16.0).strong());
             dialog::paragraph(ui, OTHERS_ARE);
             ui.add_space(6.0);
-            rows(ui, &list.simulation);
+            rows(ui, &self.list.simulation);
+        }
+    }
+
+    /// The parts to buy: each line with a box for its unit price, what it
+    /// costs, and the link to the supplier.
+    fn buy_rows(&mut self, ui: &mut Ui) {
+        let Self {
+            list,
+            costing,
+            texts,
+        } = self;
+        let spacing = ui.spacing().item_spacing.x;
+        // Room is left for the scroll bar.
+        let room = ui.available_width() - 6.0 * spacing - 14.0;
+        let (quantity, price, cost, find) = (40.0, 78.0, 66.0, 40.0);
+        let rest = room - quantity - price - cost - find;
+        let widths = [
+            quantity,
+            rest * 0.30,
+            rest * 0.40,
+            rest * 0.30,
+            price,
+            cost,
+            find,
+        ];
+        let heads = [
+            COLUMNS[0],
+            COLUMNS[1],
+            COLUMNS[2],
+            COLUMNS[3],
+            "Unit price",
+            "Cost",
+            "Find",
+        ];
+        let cell = |ui: &mut Ui, width: f32, add: &mut dyn FnMut(&mut Ui)| {
+            ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(width);
+                add(ui);
+            });
+        };
+        ui.horizontal_top(|ui| {
+            for (width, head) in widths.into_iter().zip(heads) {
+                cell(ui, width, &mut |ui| {
+                    ui.add(egui::Label::new(RichText::new(head).size(14.5).strong()).wrap());
+                });
+            }
+        });
+        for row in &list.parts {
+            ui.separator();
+            let key = row.key();
+            let link = row.link(costing);
+            let texts_of = cells(row);
+            ui.horizontal_top(|ui| {
+                for (i, text) in texts_of.iter().enumerate() {
+                    cell(ui, widths[i], &mut |ui| {
+                        ui.add(egui::Label::new(RichText::new(text).size(14.5)).wrap());
+                    });
+                }
+                cell(ui, widths[4], &mut |ui| {
+                    let typed = texts.entry(key.clone()).or_default();
+                    let valid = typed.trim().is_empty() || costing.parse_price(typed).is_some();
+                    let mut edit = egui::TextEdit::singleline(typed)
+                        .desired_width(widths[4] - 8.0)
+                        .hint_text("price");
+                    if !valid {
+                        edit = edit.text_color(ui.visuals().error_fg_color);
+                    }
+                    ui.add(edit).on_hover_text("What one costs");
+                    // A price that is not one is left as it was.
+                    if typed.trim().is_empty() {
+                        costing.prices.remove(&key);
+                    } else if let Some(p) = costing.parse_price(typed) {
+                        costing.prices.insert(key.clone(), p);
+                    }
+                });
+                cell(ui, widths[5], &mut |ui| {
+                    let text = row
+                        .cost(costing)
+                        .map_or(NOTHING.to_string(), |c| costing.money(c));
+                    ui.add(egui::Label::new(RichText::new(text).size(14.5)).wrap());
+                });
+                cell(ui, widths[6], &mut |ui| {
+                    ui.hyperlink_to("Find", &link).on_hover_text(&link);
+                });
+            });
         }
     }
 }
@@ -774,7 +970,7 @@ mod tests {
                 model: "\"&'</td><script>alert(1)</script>".to_string(),
             },
         )]);
-        let page = PartsList::of("</title><script>bad()</script>", &s).html();
+        let page = PartsList::of("</title><script>bad()</script>", &s).html(&Costing::default());
         assert_eq!(page.matches("<script>").count(), 1);
         assert!(page.contains(&format!("<script>{SCRIPT}</script>")));
         assert!(!page.contains("<img"));
@@ -794,11 +990,63 @@ mod tests {
                 },
             ),
         ]);
-        let page = PartsList::of("Divider", &s).html();
+        let page = PartsList::of("Divider", &s).html(&Costing::default());
         for text in ["Divider", "Total: 1 part<", OTHERS, "<td>1 kΩ</td>"] {
             assert!(page.contains(text), "{text}");
         }
         assert_eq!(page.matches("<table>").count(), 2);
+    }
+
+    #[test]
+    fn a_priced_list_adds_up_and_says_what_has_no_price() {
+        let s = circuit(vec![
+            ("R1", resistor(1e3)),
+            ("R2", resistor(1e3)),
+            ("R3", resistor(2e3)),
+            (
+                "C1",
+                K::Capacitor {
+                    capacitance: 1e-6,
+                    initial_voltage: None,
+                },
+            ),
+        ]);
+        let list = PartsList::of("Test", &s);
+        let mut costing = Costing::default();
+        assert_eq!(list.cost_text(&costing), None);
+        costing.prices.insert("Resistor|1 kΩ".to_string(), 0.10);
+        assert_eq!(
+            list.parts[1].cost(&costing).map(|c| (c * 100.0).round()),
+            Some(20.0)
+        );
+        let (sum, unpriced) = list.cost(&costing);
+        assert!((sum - 0.20).abs() < 1e-9 && unpriced == 2);
+        assert_eq!(
+            list.cost_text(&costing).as_deref(),
+            Some("Cost: $0.20 (2 lines without a price)")
+        );
+        costing.prices.insert("Resistor|2 kΩ".to_string(), 0.5);
+        costing.prices.insert("Capacitor|1 µF".to_string(), 1.0);
+        assert_eq!(list.cost_text(&costing).as_deref(), Some("Cost: $1.70"));
+    }
+
+    #[test]
+    fn the_page_links_each_line_to_the_supplier_and_shows_prices() {
+        let s = circuit(vec![("R1", resistor(1e3)), ("U1", opamp("TL072"))]);
+        let list = PartsList::of("Test", &s);
+        let mut costing = Costing::default();
+        let page = list.html(&costing);
+        assert!(page.contains("<th>Mouser</th>"));
+        assert!(page.contains("href=\"https://www.mouser.com/c/?q=Resistor%201%20k%CE%A9\""));
+        assert!(page.contains("q=TL072\""));
+        assert!(!page.contains("Unit price"));
+        costing.prices.insert("Resistor|1 kΩ".to_string(), 0.1);
+        costing.supplier = Supplier::Lcsc;
+        let page = list.html(&costing);
+        assert!(page.contains("<th>Unit price</th><th>Cost</th>"));
+        assert!(page.contains("<td>$0.10</td><td>$0.10</td>"));
+        assert!(page.contains("Cost: $0.10 (1 line without a price)"));
+        assert!(page.contains("https://www.lcsc.com/search?q=TL072"));
     }
 
     #[test]
@@ -833,7 +1081,7 @@ mod tests {
         input
     }
 
-    fn answer(window: &PartsListWindow, input: RawInput) -> Option<Answer> {
+    fn answer(window: &mut PartsListWindow, input: RawInput) -> Option<Answer> {
         let ctx = Context::default();
         let mut answer = None;
         let _ = ctx.run(input, |ctx| answer = window.show(ctx));
@@ -843,12 +1091,21 @@ mod tests {
     #[test]
     fn enter_prints_and_escape_closes_but_nothing_is_not_printed() {
         let s = circuit(vec![("R1", resistor(1e3))]);
-        let window = PartsListWindow::new(PartsList::of("Test", &s));
-        assert_eq!(answer(&window, RawInput::default()), None);
-        assert_eq!(answer(&window, pressed(Key::Enter)), Some(Answer::Print));
-        assert_eq!(answer(&window, pressed(Key::Escape)), Some(Answer::Close));
+        let mut window = PartsListWindow::new(PartsList::of("Test", &s), Costing::default());
+        assert_eq!(answer(&mut window, RawInput::default()), None);
+        assert_eq!(
+            answer(&mut window, pressed(Key::Enter)),
+            Some(Answer::Print)
+        );
+        assert_eq!(
+            answer(&mut window, pressed(Key::Escape)),
+            Some(Answer::Close)
+        );
 
-        let empty = PartsListWindow::new(PartsList::of("Test", &Schematic::default()));
-        assert_eq!(answer(&empty, pressed(Key::Enter)), Some(Answer::Close));
+        let mut empty = PartsListWindow::new(
+            PartsList::of("Test", &Schematic::default()),
+            Costing::default(),
+        );
+        assert_eq!(answer(&mut empty, pressed(Key::Enter)), Some(Answer::Close));
     }
 }

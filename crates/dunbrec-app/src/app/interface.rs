@@ -131,7 +131,7 @@ impl DunbrecApp {
                         {
                             let circuit = self.active();
                             let list = PartsList::of(&circuit.name(), circuit.doc.schematic());
-                            self.parts_list = Some(PartsListWindow::new(list));
+                            self.parts_list = Some(PartsListWindow::new(list, self.settings.costing.clone()));
                             ui.close();
                         }
                         ui.separator();
@@ -781,11 +781,15 @@ impl DunbrecApp {
             }
         }
 
-        if let Some(window) = &self.parts_list
+        if let Some(window) = &mut self.parts_list
             && let Some(answer) = window.show(ctx)
             && let Some(window) = self.parts_list.take()
-            && answer == parts_list::Answer::Print
-            && let Err(why) = parts_list::print(window.list())
+            && {
+                // Prices typed are kept for the next circuit.
+                self.settings.costing = window.costing().clone();
+                answer == parts_list::Answer::Print
+            }
+            && let Err(why) = parts_list::print(window.list(), window.costing())
         {
             let said = Message::error(
                 "Could not print the parts list",

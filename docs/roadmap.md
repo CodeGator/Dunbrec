@@ -33,7 +33,7 @@ _Nothing open: what was left is put aside, below._
 ## Parts and libraries
 
 - [x] Part search that understands intent ("5V regulator, 1A"): voltage and current figures are checked against data-sheet facts (`part_search.rs`, regulators, transistors, diodes so far).
-- [ ] Bill of materials with supplier links and cost totals (there is a parts list already).
+- [x] Bill of materials with supplier links and cost totals: File > Parts list has a search link per line (Mouser, Digi-Key, LCSC, Farnell) and unit prices typed by the user, remembered by part (`bom.rs`). No live prices: Dunbrec works offline.
 - [ ] User-defined parts from a SPICE subcircuit, with a generated symbol.
 - [ ] Datasheet-driven models: a few specs in, a working transistor or op-amp model out.
 
