@@ -680,6 +680,19 @@ impl Importer {
                         vec![net(&t[1]), net(&t[2]), net(&t[3])],
                     )
                 }
+                'J' => {
+                    need(5)?;
+                    // J d g s model [area]
+                    let model = t[4].clone();
+                    let polarity = match self.models.get(&model).map(|m| m.kind) {
+                        Some(ModelKind::Pjf) => Polarity::P,
+                        _ => Polarity::N,
+                    };
+                    (
+                        K::Jfet { polarity, model },
+                        vec![net(&t[1]), net(&t[2]), net(&t[3])],
+                    )
+                }
                 'M' => {
                     need(6)?;
                     // M d g s b model [W= L=]
@@ -1236,6 +1249,15 @@ pub fn import(text: &str) -> Result<SpiceImport, SpiceError> {
                     };
                 }
             }
+            K::Jfet { polarity, model } => {
+                if let Some(m) = imp.models.get(model) {
+                    *polarity = if m.kind == ModelKind::Pjf {
+                        Polarity::P
+                    } else {
+                        Polarity::N
+                    };
+                }
+            }
             _ => {}
         }
     }
@@ -1353,6 +1375,15 @@ pub fn import_subcircuit(text: &str, name: Option<&str>) -> Result<Subcircuit, S
             K::Mosfet { polarity, model } => {
                 if let Some(m) = imp.models.get(model) {
                     *polarity = if m.kind == ModelKind::Pmos {
+                        Polarity::P
+                    } else {
+                        Polarity::N
+                    };
+                }
+            }
+            K::Jfet { polarity, model } => {
+                if let Some(m) = imp.models.get(model) {
+                    *polarity = if m.kind == ModelKind::Pjf {
                         Polarity::P
                     } else {
                         Polarity::N

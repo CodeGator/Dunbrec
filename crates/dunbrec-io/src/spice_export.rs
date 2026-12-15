@@ -455,6 +455,14 @@ fn write_netlist(
                 )
             }
             K::Mosfet { model, .. } => mosfet(d, &n, schematic, model),
+            K::Jfet { model, .. } => format!(
+                "{} {} {} {} {}",
+                element_name('J', d),
+                n[0],
+                n[1],
+                n[2],
+                sanitize(model)
+            ),
             &K::OptoCoupler { ratio } => opto(d, &n, &names, ratio),
             K::MultiSwitch {
                 form,

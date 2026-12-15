@@ -15,6 +15,8 @@ pub enum ModelKind {
     Pnp,
     Nmos,
     Pmos,
+    Njf,
+    Pjf,
 }
 
 impl ModelKind {
@@ -26,6 +28,8 @@ impl ModelKind {
             ModelKind::Pnp => "PNP",
             ModelKind::Nmos => "NMOS",
             ModelKind::Pmos => "PMOS",
+            ModelKind::Njf => "NJF",
+            ModelKind::Pjf => "PJF",
         }
     }
 
@@ -36,6 +40,8 @@ impl ModelKind {
             "PNP" => Some(ModelKind::Pnp),
             "NMOS" => Some(ModelKind::Nmos),
             "PMOS" => Some(ModelKind::Pmos),
+            "NJF" => Some(ModelKind::Njf),
+            "PJF" => Some(ModelKind::Pjf),
             _ => None,
         }
     }

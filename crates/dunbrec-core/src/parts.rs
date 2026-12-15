@@ -287,6 +287,60 @@ pub fn standard_parts() -> Vec<LibraryPart> {
             ),
         },
         LibraryPart {
+            description: "Small-signal N-channel JFET for amplifiers (25 V, 3 mA)",
+            // Our own fit to typical data sheet values: pinches off near
+            // -2 V, with about 3 mA at zero gate voltage.
+            model: m(
+                "2N5457",
+                ModelKind::Njf,
+                &[
+                    ("VTO", -2.0),
+                    ("BETA", 0.75e-3),
+                    ("LAMBDA", 0.01),
+                    ("CGS", 4.5e-12),
+                    ("CGD", 3e-12),
+                    ("PB", 1.0),
+                ],
+            ),
+        },
+        LibraryPart {
+            description: "Small-signal P-channel JFET for amplifiers (40 V, 3 mA)",
+            // Our own fit to typical data sheet values: pinches off near
+            // +2 V, with about 3 mA at zero gate voltage (VTO is negative, as
+            // SPICE has it for a P-channel part too).
+            model: m(
+                "2N5460",
+                ModelKind::Pjf,
+                &[
+                    ("VTO", -2.0),
+                    ("BETA", 0.75e-3),
+                    ("LAMBDA", 0.01),
+                    ("CGS", 5e-12),
+                    ("CGD", 4e-12),
+                    ("PB", 1.0),
+                ],
+            ),
+        },
+        LibraryPart {
+            description: "N-channel JFET switch (35 V, about 30 mA)",
+            // Our own fit to typical data sheet values: pinches off near
+            // -3 V, with about 25 mA at zero gate voltage.
+            model: m(
+                "J111",
+                ModelKind::Njf,
+                &[
+                    ("VTO", -3.0),
+                    ("BETA", 2.8e-3),
+                    ("LAMBDA", 0.01),
+                    ("RD", 10.0),
+                    ("RS", 10.0),
+                    ("CGS", 5e-12),
+                    ("CGD", 5e-12),
+                    ("PB", 1.0),
+                ],
+            ),
+        },
+        LibraryPart {
             description: "N-channel power MOSFET (100 V, 33 A)",
             // Turns on near 3.5 V; about 44 milliohms with 10 V on the gate.
             model: m(

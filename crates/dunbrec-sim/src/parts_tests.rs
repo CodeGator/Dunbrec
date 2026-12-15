@@ -786,3 +786,117 @@ fn a_fuse_carries_its_rating_and_opens_for_good_when_it_blows() {
         }
     }
 }
+
+fn jfet(model: &str, p_channel: bool) -> K {
+    K::Jfet {
+        polarity: if p_channel { Polarity::P } else { Polarity::N },
+        model: model.into(),
+    }
+}
+
+/// The drain current of a JFET with its gate at `vg` and its drain at `vd`,
+/// source at ground (N) or at 10 V (P), as the source supply gives it.
+fn jfet_drain_current(model: &str, p_channel: bool, vg: f64, vd: f64) -> f64 {
+    let rail = if p_channel { 10.0 } else { 0.0 };
+    let netlist = NetlistBuilder::new()
+        .element("VS", K::VoltageSource { waveform: dc(rail) }, &["s", "0"])
+        .element(
+            "VG",
+            K::VoltageSource {
+                waveform: dc(rail + vg),
+            },
+            &["g", "0"],
+        )
+        .element(
+            "VD",
+            K::VoltageSource {
+                waveform: dc(rail + vd),
+            },
+            &["d", "0"],
+        )
+        .element("J1", jfet(model, p_channel), &["d", "g", "s"])
+        .build();
+    let circuit = Circuit::from_netlist(&netlist, &library()).unwrap();
+    let op = operating_point(&circuit).unwrap();
+    // Into the drain pin, in the N-channel direction.
+    op.current("J1").unwrap() * if p_channel { -1.0 } else { 1.0 }
+}
+
+#[test]
+fn a_jfet_passes_its_idss_with_the_gate_at_the_source_and_pinches_off() {
+    // The 2N5457 fit has 3 mA at zero gate voltage, before channel-length
+    // modulation, and pinches off near -2 V.
+    let idss = jfet_drain_current("2N5457", false, 0.0, 10.0);
+    assert!((0.0028..0.0036).contains(&idss), "{idss}");
+    let half = jfet_drain_current("2N5457", false, -1.0, 10.0);
+    assert!((0.0006..0.0009).contains(&half), "{half}");
+    assert!(jfet_drain_current("2N5457", false, -2.5, 10.0).abs() < 1e-9);
+    // The gate hardly draws anything while it is reverse biased.
+    let netlist = NetlistBuilder::new()
+        .element("VG", K::VoltageSource { waveform: dc(-1.0) }, &["g", "0"])
+        .element("VD", K::VoltageSource { waveform: dc(10.0) }, &["d", "0"])
+        .element("J1", jfet("2N5457", false), &["d", "g", "0"])
+        .build();
+    let circuit = Circuit::from_netlist(&netlist, &library()).unwrap();
+    let op = operating_point(&circuit).unwrap();
+    assert!(op.current("VG").unwrap().abs() < 1e-9);
+}
+
+#[test]
+fn a_p_channel_jfet_is_the_mirror_of_an_n_channel_one() {
+    let n = jfet_drain_current("2N5457", false, 0.0, 10.0);
+    let p = jfet_drain_current("2N5460", true, 0.0, -10.0);
+    assert!((p - n).abs() < 1e-9, "{p} against {n}");
+    assert!(jfet_drain_current("2N5460", true, 2.5, -10.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_jfet_is_a_resistor_below_pinch_off_and_a_current_source_above_it() {
+    // J111 with the gate at the source: Rds is small near zero drain volts.
+    let low = jfet_drain_current("J111", false, 0.0, 0.1);
+    let r = 0.1 / low;
+    assert!((20.0..150.0).contains(&r), "{r} ohms");
+    // In saturation more drain voltage gives almost no more current.
+    let a = jfet_drain_current("J111", false, 0.0, 6.0);
+    let b = jfet_drain_current("J111", false, 0.0, 12.0);
+    assert!(b > a && b < a * 1.2, "{a} then {b}");
+}
+
+#[test]
+fn a_jfet_gate_forward_biased_conducts_like_a_diode() {
+    let netlist = NetlistBuilder::new()
+        .element("V1", K::VoltageSource { waveform: dc(5.0) }, &["v", "0"])
+        .element("R1", K::Resistor { resistance: 1e3 }, &["v", "g"])
+        .element("J1", jfet("2N5457", false), &["0", "g", "0"])
+        .build();
+    let circuit = Circuit::from_netlist(&netlist, &library()).unwrap();
+    let op = operating_point(&circuit).unwrap();
+    let i = op.current("R1").unwrap();
+    assert!((3.5e-3..4.6e-3).contains(&i), "{i}");
+}
+
+#[test]
+fn a_self_biased_jfet_stage_settles_where_the_source_resistor_pinches_it() {
+    // 12 V supply, 2.2 k drain load, 470 Ω in the source, gate to ground
+    // through 1 M: the source rises until the gate is far enough below it
+    // for the current that makes that rise, Id = beta (Id Rs - 2)².
+    let netlist = NetlistBuilder::new()
+        .element("V1", K::VoltageSource { waveform: dc(12.0) }, &["v", "0"])
+        .element("RD", K::Resistor { resistance: 2200.0 }, &["v", "d"])
+        .element("RS", K::Resistor { resistance: 470.0 }, &["s", "0"])
+        .element("RG", K::Resistor { resistance: 1e6 }, &["g", "0"])
+        .element("J1", jfet("2N5457", false), &["d", "g", "s"])
+        .build();
+    let circuit = Circuit::from_netlist(&netlist, &library()).unwrap();
+    let op = operating_point(&circuit).unwrap();
+    let id = op.current("RS").unwrap();
+    let vs = id * 470.0;
+    // beta (vs + vto)^2 = id with vgs = -vs.
+    let beta = 0.75e-3;
+    let expected = beta * (vs - 2.0).powi(2) * (1.0 + 0.01 * 8.0);
+    assert!(
+        (id - expected).abs() < 0.05 * expected,
+        "{id} vs {expected}"
+    );
+    assert!((0.0008..0.0016).contains(&id), "{id}");
+}

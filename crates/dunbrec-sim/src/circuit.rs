@@ -31,7 +31,8 @@ use crate::opto::OptoCoupler;
 use crate::radio::Antenna;
 use crate::relay::{COIL_NET, RelayCoil};
 use crate::semiconductor::{
-    AtTemperature, Bjt, BjtParams, Diode, DiodeParams, Mosfet, MosfetParams, NOMINAL_CELSIUS,
+    AtTemperature, Bjt, BjtParams, Diode, DiodeParams, Jfet, JfetParams, Mosfet, MosfetParams,
+    NOMINAL_CELSIUS,
 };
 use crate::stamp::{BranchId, Stamper, node_rows};
 
@@ -1109,6 +1110,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             ))
         }
         ComponentKind::Mosfet { polarity, model } => mosfet(e, models, *polarity, model)?,
+        ComponentKind::Jfet { polarity, model } => jfet(e, models, *polarity, model)?,
     })
 }
 
@@ -1466,6 +1468,28 @@ fn mosfet(
     Ok(Box::new(Mosfet::new(
         name,
         [node(0), node(1), node(2)],
+        polarity == Polarity::N,
+        p,
+    )))
+}
+
+/// A junction FET.
+fn jfet(
+    e: &Element,
+    models: &ModelLibrary,
+    polarity: Polarity,
+    model: &str,
+) -> Result<Box<dyn Device>, SimError> {
+    let p = JfetParams::from_model(lookup(e, models, model)?);
+    if !(p.beta > 0.0 && p.rd >= 0.0 && p.rs >= 0.0 && p.is > 0.0) {
+        return Err(invalid(
+            e,
+            "JFET model needs BETA > 0, IS > 0 and RD, RS >= 0",
+        ));
+    }
+    Ok(Box::new(Jfet::new(
+        e.designator.clone(),
+        [e.nodes[0], e.nodes[1], e.nodes[2]],
         polarity == Polarity::N,
         p,
     )))

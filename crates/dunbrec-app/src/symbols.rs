@@ -439,6 +439,7 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::FourDigit { common, .. } => four_digit(&mut p, kind, *common),
         ComponentKind::Bjt { polarity, .. } => bjt(&mut p, *polarity),
         ComponentKind::Mosfet { polarity, .. } => mosfet(&mut p, *polarity),
+        ComponentKind::Jfet { polarity, .. } => jfet(&mut p, *polarity),
         ComponentKind::Switch {
             closed,
             momentary: false,
@@ -964,6 +965,20 @@ fn mosfet(p: &mut Vec<Prim>, polarity: Polarity) -> Pos2 {
     p.push(match polarity {
         Polarity::N => arrow_head((0.8, 0.0), (-0.35, 0.0), 0.45),
         Polarity::P => arrow_head((-0.4, 0.0), (0.75, 0.0), 0.45),
+    });
+    pos2(-1.2, -1.3)
+}
+
+/// A junction FET: the channel is a bar, the gate an arrow into it, which
+/// points in for an N-channel part and out for a P-channel one.
+fn jfet(p: &mut Vec<Prim>, polarity: Polarity) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-0.4, 0.0)]));
+    p.push(line(&[(-0.4, -1.1), (-0.4, 1.1)]));
+    p.push(line(&[(-0.4, -0.8), (0.8, -0.8), (0.8, -2.0), (2.0, -2.0)]));
+    p.push(line(&[(-0.4, 0.8), (0.8, 0.8), (0.8, 2.0), (2.0, 2.0)]));
+    p.push(match polarity {
+        Polarity::N => arrow_head((-1.3, 0.0), (-0.45, 0.0), 0.45),
+        Polarity::P => arrow_head((-0.45, 0.0), (-1.3, 0.0), 0.45),
     });
     pos2(-1.2, -1.3)
 }

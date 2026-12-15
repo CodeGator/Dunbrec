@@ -34,6 +34,8 @@ pub(crate) const GENERIC_NPN: &str = "QNGEN";
 pub(crate) const GENERIC_PNP: &str = "QPGEN";
 pub(crate) const GENERIC_NMOS: &str = "MNGEN";
 pub(crate) const GENERIC_PMOS: &str = "MPGEN";
+pub(crate) const GENERIC_NJF: &str = "JNGEN";
+pub(crate) const GENERIC_PJF: &str = "JPGEN";
 
 pub(crate) fn palette() -> &'static [PaletteEntry] {
     const P: &[PaletteEntry] = &[
@@ -378,6 +380,46 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Mosfet {
                 polarity: Polarity::P,
                 model: GENERIC_PMOS.into(),
+            },
+        },
+        PaletteEntry {
+            name: "N-JFET",
+            group: "Transistors",
+            make: || ComponentKind::Jfet {
+                polarity: Polarity::N,
+                model: GENERIC_NJF.into(),
+            },
+        },
+        PaletteEntry {
+            name: "P-JFET",
+            group: "Transistors",
+            make: || ComponentKind::Jfet {
+                polarity: Polarity::P,
+                model: GENERIC_PJF.into(),
+            },
+        },
+        PaletteEntry {
+            name: "2N5457 N-JFET",
+            group: "Transistors",
+            make: || ComponentKind::Jfet {
+                polarity: Polarity::N,
+                model: "2N5457".into(),
+            },
+        },
+        PaletteEntry {
+            name: "2N5460 P-JFET",
+            group: "Transistors",
+            make: || ComponentKind::Jfet {
+                polarity: Polarity::P,
+                model: "2N5460".into(),
+            },
+        },
+        PaletteEntry {
+            name: "J111 N-JFET switch",
+            group: "Transistors",
+            make: || ComponentKind::Jfet {
+                polarity: Polarity::N,
+                model: "J111".into(),
             },
         },
         PaletteEntry {
@@ -916,6 +958,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Tl431 => "tl431 reference zener shunt regulator voltage reference adjustable",
         K::Bjt { .. } => "bjt",
         K::Mosfet { .. } => "transistor fet",
+        K::Jfet { .. } => "transistor fet jfet junction depletion pinch off",
         K::Switch { momentary, .. } => {
             if *momentary {
                 "switch button"
@@ -1074,6 +1117,21 @@ fn generic_model(name: &str) -> Option<DeviceModel> {
             .with("CGSO", 50e-12)
             .with("CGDO", 10e-12)
             .with("CBD", 20e-12),
+        GENERIC_NJF | GENERIC_PJF => {
+            // As in SPICE, VTO is negative for both: the voltages of a P-channel
+            // part are turned round before it is compared with it.
+            let kind = if name == GENERIC_NJF {
+                ModelKind::Njf
+            } else {
+                ModelKind::Pjf
+            };
+            DeviceModel::new(name, kind)
+                .with("VTO", -2.0)
+                .with("BETA", 1e-3)
+                .with("LAMBDA", 0.01)
+                .with("CGS", 4e-12)
+                .with("CGD", 3e-12)
+        }
         _ => return None,
     };
     Some(m)

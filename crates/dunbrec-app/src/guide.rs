@@ -220,9 +220,10 @@ const GUIDE: &[Section] = &[
              SCR blocks until a \
              pulse of about 1 mA into its gate (G) turns it on, then stays on until the current \
              through it stops. See the Latching SCR alarm example.",
-            "• Transistors: General-purpose bipolar transistors and MOSFETs, the 2N3904 and \
+            "• Transistors: General-purpose bipolar transistors, MOSFETs and JFETs (conducting with the gate at the source, \
+             pinched off by taking it below, for an N-channel one), the 2N3904 and \
              2N3906, the BC547B and BC557B, the TIP120 power Darlington (no diode across it, so \
-             add one for a coil), the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
+             add one for a coil), the 2N7000 and IRF540N MOSFETs, the 2N5457, 2N5460 and J111 JFETs, and an opto-coupler \
              (see below).",
             "• LEDs and displays: Single LEDs, RGB LEDs (red, green and blue in one package), a 10-segment bar, and 7-segment and 4-digit \
              displays. Always put a resistor in series with an LED, one for each colour of an RGB LED.",

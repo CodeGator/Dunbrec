@@ -55,8 +55,8 @@ use dunbrec_io::tidy;
 
 use crate::canvas::NodeMap;
 use crate::library::{
-    self, GENERIC_DIODE, GENERIC_NMOS, GENERIC_NPN, GENERIC_PMOS, GENERIC_PNP, GENERIC_ZENER,
-    SWITCH_R_OFF, SWITCH_R_ON,
+    self, GENERIC_DIODE, GENERIC_NJF, GENERIC_NMOS, GENERIC_NPN, GENERIC_PJF, GENERIC_PMOS,
+    GENERIC_PNP, GENERIC_ZENER, SWITCH_R_OFF, SWITCH_R_ON,
 };
 
 mod rewire;
@@ -275,6 +275,8 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("pnp", "generic", "generic, 2N3906 or BC557B"),
     ("nmos", "generic", "generic, 2N7000 or IRF540N"),
     ("pmos", "generic", "generic"),
+    ("njfet", "generic", "generic, 2N5457 or J111"),
+    ("pjfet", "generic", "generic or 2N5460"),
     ("opamp", "TL072", OPAMPS),
     ("timer555", "default", "the word default"),
     ("tlc555", "default", "the word default"),
@@ -433,6 +435,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "diode" => diode(value)?,
         "npn" | "pnp" => bipolar(word, value)?,
         "nmos" | "pmos" => mosfet(word, value)?,
+        "njfet" | "pjfet" => jfet(word, value)?,
         "opamp" => op_amp(value)?,
         "timer555" => (K::Timer555, "NE555 timer".to_string()),
         "tlc555" => (K::Tlc555, "TLC555 timer".to_string()),
@@ -824,10 +827,7 @@ fn fuse(value: &str) -> Result<(K, String), String> {
         positive(value)?
     };
     Ok((
-        K::Fuse {
-            rating,
-            r_on: 0.05,
-        },
+        K::Fuse { rating, r_on: 0.05 },
         format!("{} fuse", format_value(rating, "A")),
     ))
 }
@@ -1127,6 +1127,23 @@ fn mosfet(word: &str, value: &str) -> Result<(K, String), String> {
     })?;
     Ok((
         K::Mosfet {
+            polarity,
+            model: model.clone(),
+        },
+        format!("{word} {model}"),
+    ))
+}
+
+/// A junction FET.
+fn jfet(word: &str, value: &str) -> Result<(K, String), String> {
+    let (polarity, expected, generic) = if word == "njfet" {
+        (Polarity::N, ModelKind::Njf, GENERIC_NJF)
+    } else {
+        (Polarity::P, ModelKind::Pjf, GENERIC_PJF)
+    };
+    let model = model_name(value, expected, generic, |m| K::Jfet { polarity, model: m })?;
+    Ok((
+        K::Jfet {
             polarity,
             model: model.clone(),
         },
@@ -3532,6 +3549,7 @@ pub(crate) fn describe(s: &Schematic, designator: &str) -> Option<String> {
         K::Diode { model } => format!("diode {model}"),
         K::Bjt { model, .. } => format!("transistor {model}"),
         K::Mosfet { model, .. } => format!("MOSFET {model}"),
+        K::Jfet { model, .. } => format!("JFET {model}"),
         K::VoltageSource { .. } => "voltage source".to_string(),
         K::CurrentSource { .. } => "current source".to_string(),
         K::Switch { .. } => "switch".to_string(),
@@ -3958,6 +3976,7 @@ C1 capacitor 10u INPUT BASE
                 && match (a, b) {
                     (K::Bjt { polarity: a, .. }, K::Bjt { polarity: b, .. }) => a == b,
                     (K::Mosfet { polarity: a, .. }, K::Mosfet { polarity: b, .. }) => a == b,
+                    (K::Jfet { polarity: a, .. }, K::Jfet { polarity: b, .. }) => a == b,
                     (K::MultiSwitch { form: a, .. }, K::MultiSwitch { form: b, .. }) => a == b,
                     (K::Relay { form: a, .. }, K::Relay { form: b, .. }) => a == b,
                     (

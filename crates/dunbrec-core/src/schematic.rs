@@ -1303,6 +1303,12 @@ pub enum ComponentKind {
         polarity: Polarity,
         model: String,
     },
+    /// A junction FET: `N` is an N-channel part, which conducts with the
+    /// gate at the source and is pinched off by taking it below.
+    Jfet {
+        polarity: Polarity,
+        model: String,
+    },
     /// Two-terminal switch. A `momentary` one is a push button: it only
     /// leaves its resting state (`closed`) while held down.
     Switch {
@@ -2096,7 +2102,7 @@ impl ComponentKind {
             ComponentKind::Tl431 => TL431,
             ComponentKind::Subcircuit(part) => part.pins(),
             ComponentKind::Bjt { .. } => BJT,
-            ComponentKind::Mosfet { .. } => MOSFET,
+            ComponentKind::Mosfet { .. } | ComponentKind::Jfet { .. } => MOSFET,
             ComponentKind::MultiSwitch { form, .. } => match form {
                 SwitchForm::Spdt => SPDT,
                 SwitchForm::Dpst => DPST,
@@ -2189,6 +2195,7 @@ impl ComponentKind {
             ComponentKind::Tl431 | ComponentKind::Subcircuit(_) => "U",
             ComponentKind::Bjt { .. } => "Q",
             ComponentKind::Mosfet { .. } => "M",
+            ComponentKind::Jfet { .. } => "J",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",
             ComponentKind::DipSwitch { .. } => "SW",
             ComponentKind::Potentiometer { .. } => "RV",
@@ -2399,7 +2406,8 @@ impl ComponentKind {
         match self {
             ComponentKind::Diode { model }
             | ComponentKind::Bjt { model, .. }
-            | ComponentKind::Mosfet { model, .. } => Some(model),
+            | ComponentKind::Mosfet { model, .. }
+            | ComponentKind::Jfet { model, .. } => Some(model),
             _ => None,
         }
     }

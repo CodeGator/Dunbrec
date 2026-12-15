@@ -1381,6 +1381,330 @@ impl Device for Mosfet {
     }
 }
 
+// ----------------------------------------------------------------- JFET ---
+
+/// Junction FET parameters (SPICE level 1): a depletion channel, `VTO` below
+/// zero for an N-channel part, `BETA` in A/V², and a pair of gate junctions.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct JfetParams {
+    pub vto: f64,
+    pub beta: f64,
+    pub lambda: f64,
+    pub rd: f64,
+    pub rs: f64,
+    /// Gate junction saturation current (A) and kT/q.
+    pub is: f64,
+    pub vt: f64,
+    pub cgs: Depletion,
+    pub cgd: Depletion,
+}
+
+impl JfetParams {
+    pub(crate) fn from_model(m: &DeviceModel) -> Self {
+        let heat = Heat::now();
+        let depletion = |name: &str| Depletion {
+            cj0: m.get_or(name, 0.0),
+            vj: m.get_or("PB", 1.0),
+            m: 0.5,
+            fc: m.get_or("FC", 0.5),
+        };
+        Self {
+            vto: m.get_or("VTO", -2.0),
+            beta: m.get_or("BETA", 1e-4) * heat.ratio.powf(-1.5),
+            lambda: m.get_or("LAMBDA", 0.0),
+            rd: m.get_or("RD", 0.0),
+            rs: m.get_or("RS", 0.0),
+            is: heat.saturation(m.get_or("IS", 1e-14), 1.0, 1.11, 3.0),
+            vt: heat.vt,
+            cgs: depletion("CGS"),
+            cgd: depletion("CGD"),
+        }
+    }
+
+    fn has_charge(&self) -> bool {
+        !self.cgs.is_zero() || !self.cgd.is_zero()
+    }
+}
+
+/// Channel current and (gm, gds) for vds >= 0, in the N-channel frame.
+pub(crate) fn jfet_eval(p: &JfetParams, vgs: f64, vds: f64) -> (f64, f64, f64) {
+    let vgst = vgs - p.vto;
+    if vgst <= 0.0 {
+        return (0.0, 0.0, 0.0);
+    }
+    let clm = 1.0 + p.lambda * vds;
+    if vds >= vgst {
+        // Saturation.
+        (
+            p.beta * clm * vgst * vgst,
+            2.0 * p.beta * clm * vgst,
+            p.beta * p.lambda * vgst * vgst,
+        )
+    } else {
+        // Triode.
+        let core = vds * (2.0 * vgst - vds);
+        (
+            p.beta * clm * core,
+            2.0 * p.beta * clm * vds,
+            p.beta * (p.lambda * core + clm * 2.0 * (vgst - vds)),
+        )
+    }
+}
+
+/// A gate junction: current and conductance at `v`, with GMIN across it.
+fn gate_junction(p: &JfetParams, v: f64) -> (f64, f64) {
+    let e = (v / p.vt).min(80.0).exp();
+    (p.is * (e - 1.0) + GMIN * v, p.is * e / p.vt + GMIN)
+}
+
+#[derive(Debug)]
+pub(crate) struct Jfet {
+    pub name: String,
+    pub drain: NodeId,
+    pub gate: NodeId,
+    pub source: NodeId,
+    /// +1 for N-channel, -1 for P-channel.
+    pub sign: f64,
+    p: JfetParams,
+    vcrit: f64,
+    d_int: NodeId,
+    s_int: NodeId,
+    /// Last (Vgs, Vgd) used, in the N-channel frame.
+    v_last: Cell<Option<(f64, f64)>>,
+    limited: Cell<bool>,
+    charge_gs: ChargeStore,
+    charge_gd: ChargeStore,
+}
+
+impl Jfet {
+    pub(crate) fn new(
+        name: String,
+        [drain, gate, source]: [NodeId; 3],
+        n_channel: bool,
+        p: JfetParams,
+    ) -> Self {
+        Self {
+            name,
+            drain,
+            gate,
+            source,
+            sign: if n_channel { 1.0 } else { -1.0 },
+            vcrit: vcrit(p.is, p.vt),
+            d_int: drain,
+            s_int: source,
+            p,
+            v_last: Cell::new(None),
+            limited: Cell::new(false),
+            charge_gs: ChargeStore::default(),
+            charge_gd: ChargeStore::default(),
+        }
+    }
+
+    /// (Vgs, Vgd) in the N-channel frame.
+    fn junction_voltages(&self, v: impl Fn(NodeId) -> f64) -> (f64, f64) {
+        let g = v(self.gate);
+        (
+            self.sign * (g - v(self.s_int)),
+            self.sign * (g - v(self.d_int)),
+        )
+    }
+
+    /// Channel current and its derivatives with respect to (Vgs, Vds), where
+    /// Vds = Vgs - Vgd; reverse operation swaps drain and source.
+    fn channel(&self, vgs: f64, vgd: f64) -> (f64, f64, f64) {
+        let vds = vgs - vgd;
+        if vds >= 0.0 {
+            jfet_eval(&self.p, vgs, vds)
+        } else {
+            let (id, gm, gds) = jfet_eval(&self.p, vgd, -vds);
+            (-id, -gm, gm + gds)
+        }
+    }
+
+    fn charges(&self, vgs: f64, vgd: f64) -> [(f64, f64, f64); 2] {
+        let (qgs, cgs) = self.p.cgs.eval(vgs);
+        let (qgd, cgd) = self.p.cgd.eval(vgd);
+        [(qgs, cgs, vgs), (qgd, cgd, vgd)]
+    }
+
+    fn charge_values(&self, sol: &SolutionView) -> [f64; 2] {
+        let (vgs, vgd) = self.junction_voltages(|n| sol.voltage(n));
+        self.charges(vgs, vgd).map(|(q, _, _)| q)
+    }
+
+    fn stores(&self) -> [&ChargeStore; 2] {
+        [&self.charge_gs, &self.charge_gd]
+    }
+}
+
+impl Device for Jfet {
+    fn stores_energy(&self) -> bool {
+        self.p.has_charge()
+    }
+    fn designator(&self) -> &str {
+        &self.name
+    }
+    fn stamp_ac(&self, s: &mut AcStamper, ctx: &AcContext) {
+        if self.p.rd > 0.0 {
+            s.conductance(self.drain, self.d_int, 1.0 / self.p.rd);
+        }
+        if self.p.rs > 0.0 {
+            s.conductance(self.source, self.s_int, 1.0 / self.p.rs);
+        }
+        let (vgs, vgd) = self.junction_voltages(|n| ctx.op.voltage(n));
+        let (_, gm, gds) = self.channel(vgs, vgd);
+        let ggs = gate_junction(&self.p, vgs).1;
+        let ggd = gate_junction(&self.p, vgd).1;
+        let (d, g, src) = (self.d_int, self.gate, self.s_int);
+        s.conductance(g, src, ggs);
+        s.conductance(g, d, ggd);
+        s.current_row(d, &[(g, gm), (d, gds), (src, -gm - gds)]);
+        s.current_row(src, &[(g, -gm), (d, -gds), (src, gm + gds)]);
+        s.conductance(d, src, GMIN);
+        let [(_, cgs, _), (_, cgd, _)] = self.charges(vgs, vgd);
+        s.capacitance(g, src, cgs, ctx.omega);
+        s.capacitance(g, d, cgd, ctx.omega);
+    }
+    fn internal_nodes(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        if self.p.rd > 0.0 {
+            names.push("d".into());
+        }
+        if self.p.rs > 0.0 {
+            names.push("s".into());
+        }
+        names
+    }
+    fn assign_internal_nodes(&mut self, first: NodeId) {
+        let mut next = first.0;
+        if self.p.rd > 0.0 {
+            self.d_int = NodeId(next);
+            next += 1;
+        }
+        if self.p.rs > 0.0 {
+            self.s_int = NodeId(next);
+        }
+    }
+    fn is_nonlinear(&self) -> bool {
+        true
+    }
+    fn limited(&self) -> bool {
+        self.limited.get()
+    }
+    fn reset_iteration(&self) {
+        self.v_last.set(None);
+    }
+    fn stamp(&self, s: &mut Stamper, ctx: &StampContext) {
+        if self.p.rd > 0.0 {
+            s.conductance(self.drain, self.d_int, 1.0 / self.p.rd);
+        }
+        if self.p.rs > 0.0 {
+            s.conductance(self.source, self.s_int, 1.0 / self.p.rs);
+        }
+        let (raw_gs, raw_gd) = self.junction_voltages(|n| s.iterate_voltage(n));
+        let (vgs, vgd) = match self.v_last.get() {
+            None => (0.0, 0.0),
+            Some((old_gs, old_gd)) => (
+                pnjlim(raw_gs, old_gs, self.p.vt, self.vcrit),
+                pnjlim(raw_gd, old_gd, self.p.vt, self.vcrit),
+            ),
+        };
+        self.limited
+            .set((vgs - raw_gs).abs() > LIMIT_EPS || (vgd - raw_gd).abs() > LIMIT_EPS);
+        self.v_last.set(Some((vgs, vgd)));
+
+        let vds = vgs - vgd;
+        let (id, gm, gds) = self.channel(vgs, vgd);
+        let (igs, ggs) = gate_junction(&self.p, vgs);
+        let (igd, ggd) = gate_junction(&self.p, vgd);
+        let (d, g, src) = (self.d_int, self.gate, self.s_int);
+        // Currents into the device at drain and gate, with their slopes with
+        // respect to (Vgs, Vds); the source takes the rest.
+        let i_d = id - igd;
+        let i_g = igs + igd;
+        let (d_gs, d_ds) = (gm - ggd, gds + ggd);
+        let (g_gs, g_ds) = (ggs + ggd, -ggd);
+        let row = |a: f64, b: f64| [(g, a), (d, b), (src, -a - b)];
+        let constant = |i: f64, a: f64, b: f64| self.sign * (i - a * vgs - b * vds);
+        s.current_row(d, &row(d_gs, d_ds), constant(i_d, d_gs, d_ds));
+        s.current_row(g, &row(g_gs, g_ds), constant(i_g, g_gs, g_ds));
+        let (s_gs, s_ds) = (-d_gs - g_gs, -d_ds - g_ds);
+        s.current_row(src, &row(s_gs, s_ds), constant(-i_d - i_g, s_gs, s_ds));
+        s.conductance(d, src, GMIN);
+
+        if self.p.has_charge() {
+            let pairs = [(g, src), (g, d)];
+            for ((store, nodes), qcv) in self
+                .stores()
+                .into_iter()
+                .zip(pairs)
+                .zip(self.charges(vgs, vgd))
+            {
+                stamp_charge(s, store, nodes, qcv, self.sign, ctx);
+            }
+        }
+    }
+    /// Through the drain and source resistances (if any) and the channel;
+    /// the gate has only its junctions.
+    fn dc_paths(&self) -> Vec<(NodeId, NodeId)> {
+        vec![
+            (self.drain, self.d_int),
+            (self.source, self.s_int),
+            (self.d_int, self.s_int),
+            (self.gate, self.s_int),
+            (self.gate, self.d_int),
+        ]
+    }
+    /// Drain current (into the drain pin), with the gate-drain junction and
+    /// its capacitance.
+    fn current(&self, sol: &SolutionView) -> f64 {
+        let (vgs, vgd) = self.junction_voltages(|n| sol.voltage(n));
+        let channel = self.channel(vgs, vgd).0;
+        let igd = gate_junction(&self.p, vgd).0;
+        self.sign * (channel - igd - self.charge_gd.i_prev)
+            + GMIN * (sol.voltage(self.d_int) - sol.voltage(self.s_int))
+    }
+    fn ringing(&self) -> bool {
+        self.stores().iter().any(|s| s.ringing)
+    }
+    fn begin_transient(&mut self, sol: &SolutionView, time: f64) {
+        let qs = self.charge_values(sol);
+        for (store, q) in [&mut self.charge_gs, &mut self.charge_gd]
+            .into_iter()
+            .zip(qs)
+        {
+            store.begin(q, time);
+        }
+    }
+    fn accept_step(&mut self, sol: &SolutionView, ctx: &StampContext, restart: bool) {
+        if let Some((h, method)) = transient_step(ctx) {
+            let qs = self.charge_values(sol);
+            for (store, q) in [&mut self.charge_gs, &mut self.charge_gd]
+                .into_iter()
+                .zip(qs)
+            {
+                store.accept(q, ctx.time, h, method, restart);
+            }
+        }
+    }
+    fn truncation_step(
+        &self,
+        sol: &SolutionView,
+        ctx: &StampContext,
+        tol: &Tolerances,
+    ) -> Option<f64> {
+        let (h, method) = transient_step(ctx)?;
+        if !self.p.has_charge() {
+            return None;
+        }
+        self.stores()
+            .into_iter()
+            .zip(self.charge_values(sol))
+            .filter_map(|(store, q)| store.truncation_step(q, ctx.time, h, method, tol))
+            .reduce(f64::min)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1460,6 +1784,36 @@ mod tests {
             assert_relative_eq!(
                 gds,
                 finite_diff(|v| m.eval(vgs, v).0, vds),
+                max_relative = 1e-5
+            );
+        }
+    }
+
+    #[test]
+    fn jfet_derivatives_match_finite_differences() {
+        let p = JfetParams {
+            vto: -2.0,
+            beta: 1e-3,
+            lambda: 0.02,
+            rd: 0.0,
+            rs: 0.0,
+            is: 1e-14,
+            vt: VT,
+            cgs: no_caps(),
+            cgd: no_caps(),
+        };
+        let j = Jfet::new("J1".into(), [NodeId(1), NodeId(2), NodeId(0)], true, p);
+        // (vgs, vgd): triode, saturation, and reverse operation.
+        for (vgs, vds) in [(-0.5, 0.4), (-0.5, 6.0), (-1.0, -0.8), (0.0, -3.0)] {
+            let (_, gm, gds) = j.channel(vgs, vgs - vds);
+            assert_relative_eq!(
+                gm,
+                finite_diff(|v| j.channel(v, v - vds).0, vgs),
+                max_relative = 1e-5
+            );
+            assert_relative_eq!(
+                gds,
+                finite_diff(|v| j.channel(vgs, vgs - v).0, vds),
                 max_relative = 1e-5
             );
         }

@@ -245,6 +245,14 @@ impl Properties {
                 };
                 self.model_choice(ui, id, schematic, mk, model)
             }
+            ComponentKind::Jfet { polarity, model } => {
+                let mk = if *polarity == Polarity::N {
+                    ModelKind::Njf
+                } else {
+                    ModelKind::Pjf
+                };
+                self.model_choice(ui, id, schematic, mk, model)
+            }
             ComponentKind::Switch {
                 closed,
                 r_on,
@@ -1763,6 +1771,11 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
             ..
         } => "N-channel MOSFET",
         ComponentKind::Mosfet { .. } => "P-channel MOSFET",
+        ComponentKind::Jfet {
+            polarity: Polarity::N,
+            ..
+        } => "N-channel JFET",
+        ComponentKind::Jfet { .. } => "P-channel JFET",
         ComponentKind::Switch {
             momentary: true, ..
         } => "Push button",

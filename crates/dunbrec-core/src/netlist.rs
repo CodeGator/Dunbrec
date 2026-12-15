@@ -617,6 +617,14 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
                 polarity: Polarity::P,
                 ..
             } => ModelKind::Pmos,
+            ComponentKind::Jfet {
+                polarity: Polarity::N,
+                ..
+            } => ModelKind::Njf,
+            ComponentKind::Jfet {
+                polarity: Polarity::P,
+                ..
+            } => ModelKind::Pjf,
             _ => continue,
         };
         match schematic.models.get(model_name) {

@@ -119,9 +119,10 @@ fn item(kind: &K) -> Option<Item> {
             (kind_name(kind), value)
         }
         K::Antenna { .. } => (kind_name(kind), "long wire".to_string()),
-        K::Diode { model } | K::Bjt { model, .. } | K::Mosfet { model, .. } => {
-            (kind_name(kind), model_text(model))
-        }
+        K::Diode { model }
+        | K::Bjt { model, .. }
+        | K::Mosfet { model, .. }
+        | K::Jfet { model, .. } => (kind_name(kind), model_text(model)),
         K::Relay {
             coil_voltage,
             coil_resistance,
@@ -228,7 +229,9 @@ fn model_text(model: &str) -> String {
         | library::GENERIC_NPN
         | library::GENERIC_PNP
         | library::GENERIC_NMOS
-        | library::GENERIC_PMOS => "generic".to_string(),
+        | library::GENERIC_PMOS
+        | library::GENERIC_NJF
+        | library::GENERIC_PJF => "generic".to_string(),
         other => other.to_string(),
     }
 }
@@ -277,9 +280,11 @@ impl PartsList {
             // A chip's or model's name is the same in either case; a value is
             // not (mΩ and MΩ).
             let alike = match c.kind {
-                K::OpAmp { .. } | K::Diode { .. } | K::Bjt { .. } | K::Mosfet { .. } => {
-                    item.value.to_lowercase()
-                }
+                K::OpAmp { .. }
+                | K::Diode { .. }
+                | K::Bjt { .. }
+                | K::Mosfet { .. }
+                | K::Jfet { .. } => item.value.to_lowercase(),
                 _ => item.value.clone(),
             };
             let at = *found

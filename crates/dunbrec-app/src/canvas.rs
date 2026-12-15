@@ -1222,7 +1222,8 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::CurrentSource { waveform } => wave(waveform, "A"),
         ComponentKind::Diode { model }
         | ComponentKind::Bjt { model, .. }
-        | ComponentKind::Mosfet { model, .. } => model.clone(),
+        | ComponentKind::Mosfet { model, .. }
+        | ComponentKind::Jfet { model, .. } => model.clone(),
         ComponentKind::Switch { closed, .. } => (if *closed { "closed" } else { "open" }).into(),
         ComponentKind::DipSwitch { ways, closed, .. } => {
             format!("{ways}-way, {} closed", closed.count_ones())
