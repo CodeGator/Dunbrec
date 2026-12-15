@@ -337,6 +337,7 @@ const KINDS: &[(&str, &str, &str)] = &[
     ),
     ("uln2003", "default", "the word default"),
     ("scr", "default", "the word default"),
+    ("triac", "default", "the word default"),
     ("bridge", "default", "the word default"),
     ("tl431", "default", "the word default"),
     ("74hc4051", "default", "the word default"),
@@ -532,6 +533,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         }
         "uln2003" => (K::Uln2003, "ULN2003 Darlington array".to_string()),
         "scr" => (K::Scr, "SCR (thyristor)".to_string()),
+        "triac" => (K::Triac, "Triac".to_string()),
         "bridge" => (K::BridgeRectifier, "Bridge rectifier".to_string()),
         "tl431" => (K::Tl431, "TL431 shunt regulator".to_string()),
         "74hc4051" => (

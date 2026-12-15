@@ -3485,7 +3485,7 @@ fn tidy_routing_of_the_examples() {
         }
     }
     println!("drawn {drawn}, crossings {crossings}, wires {wires}");
-    assert!(drawn == 38, "{drawn} drawn");
+    assert!(drawn == 39, "{drawn} drawn");
     assert!(
         small_crossings <= 43,
         "{small_crossings} crossings among the small circuits"

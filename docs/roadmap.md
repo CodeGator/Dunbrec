@@ -49,7 +49,7 @@ _Nothing open: what was left is put aside, below._
 - [x] 3.3 V positive regulator: the LM1117-3.3, a low-dropout part (800 mA, about 1.2 V dropout, pins GND, OUT, IN). Its figures are fits to typical data sheet values, not yet checked against the data sheet. Others, such as the LM3940 or AMS1117 variants, can be added the same way.
 - [x] Fuse (`ComponentKind::Fuse`: a resistance until it has carried too much for too long, then open for good, in a running circuit; `FuseHeat` in core is shared by the simulator and the app's `ratings.rs`, which says "blown" beside it). Not yet seen in the app.
 - [x] JFET (`ComponentKind::Jfet`, N or P channel; SPICE level 1 with gate junctions and capacitances, in `semiconductor.rs`; model kinds `NJF`/`PJF`, so SPICE `J` lines import and export; the generic parts and the 2N5457, 2N5460 and J111 are our own fits to typical data sheet values, not checked). Not yet seen in the app.
-- [ ] Triac.
+- [x] Triac (`ComponentKind::Triac`, MT1/MT2/G; two SCR transistor pairs back to back in `chips::triac_circuit`; triggers in quadrants I and III only, not II and IV). Not yet seen in the app. Example: Triac lamp dimmer.
 - [ ] 16×2 character LCD (HD44780): much more work than the rest.
 - [ ] Examples for the LDR, thermistor, lamp and buzzer (built 12 December, none yet).
 

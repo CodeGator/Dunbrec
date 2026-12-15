@@ -346,6 +346,11 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Scr,
         },
         PaletteEntry {
+            name: "Triac",
+            group: "Diodes",
+            make: || ComponentKind::Triac,
+        },
+        PaletteEntry {
             name: "Bridge rectifier",
             group: "Diodes",
             make: || ComponentKind::BridgeRectifier,
@@ -953,6 +958,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::Diode { model } if model == "1N34A" => "radio detector",
         K::Diode { .. } => "",
         K::Scr => "thyristor silicon controlled rectifier latch dimmer",
+        K::Triac => "thyristor triac ac switch dimmer mains",
         K::BridgeRectifier => "diode rectifier full wave ac dc db107 kbpc w04",
         K::Subcircuit(_) => "spice subckt custom user part chip ic",
         K::Tl431 => "tl431 reference zener shunt regulator voltage reference adjustable",

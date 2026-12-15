@@ -428,6 +428,7 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::CurrentSource { .. } => current_source(&mut p),
         ComponentKind::Diode { .. } => diode(&mut p, zener),
         ComponentKind::Scr => scr(&mut p),
+        ComponentKind::Triac => triac(&mut p),
         ComponentKind::BridgeRectifier => bridge(&mut p),
         ComponentKind::Tl431 => tl431(&mut p),
         ComponentKind::Led { .. } => led(&mut p),
@@ -797,6 +798,19 @@ fn scr(p: &mut Vec<Prim>) -> Pos2 {
     p.push(filled(&[(-0.6, -0.6), (-0.6, 0.6), (0.6, 0.0)]));
     p.push(line(&[(0.6, -0.6), (0.6, 0.6)]));
     p.push(line(&[(0.6, 0.6), (1.0, 1.0), (1.0, 2.0)]));
+    pos2(0.0, -1.1)
+}
+
+/// A triac: two diodes back to back between MT1 and MT2, with a gate coming
+/// in at MT1's side.
+fn triac(p: &mut Vec<Prim>) -> Pos2 {
+    p.push(line(&[(-2.0, 0.0), (-1.2, 0.0)]));
+    p.push(line(&[(1.2, 0.0), (2.0, 0.0)]));
+    // One pointing right, one left, sharing the same two bars.
+    p.push(filled(&[(-1.2, -0.6), (-1.2, 0.6), (0.0, 0.0)]));
+    p.push(filled(&[(1.2, -0.6), (1.2, 0.6), (0.0, 0.0)]));
+    p.push(line(&[(0.0, -0.6), (0.0, 0.6)]));
+    p.push(line(&[(0.0, 0.6), (1.0, 1.0), (1.0, 2.0)]));
     pos2(0.0, -1.1)
 }
 

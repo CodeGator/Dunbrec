@@ -344,6 +344,7 @@ impl Properties {
             }
             ComponentKind::Uln2003 => description(ui, ABOUT_ULN2003),
             ComponentKind::Scr => description(ui, ABOUT_SCR),
+            ComponentKind::Triac => description(ui, ABOUT_TRIAC),
             ComponentKind::BridgeRectifier => description(ui, ABOUT_BRIDGE),
             ComponentKind::Tl431 => description(ui, ABOUT_TL431),
             ComponentKind::Subcircuit(part) => description(
@@ -1465,6 +1466,13 @@ const ABOUT_SCR: &str = "Blocks current from A to K until a pulse of about 1 mA 
     current through it falls below about 1 mA. Blocks current the other way. Use it with a \
     resistor in series, so that it is not asked to carry more than a real one could.";
 
+const ABOUT_TRIAC: &str = "An AC switch: two SCRs back to back. Blocks current between MT1 and \
+    MT2 until a pulse of about 1 mA at G, with the same sign as MT2 (both above MT1, or both \
+    below it), turns it on. It then stays on, with about 1 V across it, until the current \
+    through it falls below about 1 mA, which on AC happens at every zero crossing, so the gate \
+    must be driven again each half cycle. A gate of the opposite sign to MT2 is not simulated \
+    as a trigger. Use it with a load in series.";
+
 const ABOUT_HC4051: &str = "While /E is low, joins Z to one of Y0 to Y7: S0, S1 and S2 give \
     its number in binary. Signals pass either way. Connect VCC and GND; VEE usually goes to \
     ground. That the real chip passes only signals between VEE and VCC is not simulated.";
@@ -1758,6 +1766,7 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::CurrentSource { .. } => "Current source",
         ComponentKind::Diode { .. } => "Diode",
         ComponentKind::Scr => "SCR (thyristor)",
+        ComponentKind::Triac => "Triac",
         ComponentKind::BridgeRectifier => "Bridge rectifier",
         ComponentKind::Tl431 => "Adjustable shunt regulator",
         ComponentKind::Subcircuit(_) => "SPICE subcircuit part",

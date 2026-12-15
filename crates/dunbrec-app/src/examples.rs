@@ -216,6 +216,12 @@ pub(crate) fn examples() -> &'static [Example] {
             build: scr_latch,
         },
         Example {
+            name: "Triac lamp dimmer",
+            category: Category::Power,
+            about: "A triac switches a lamp part way into each half cycle: run it, then turn the pot",
+            build: triac_dimmer,
+        },
+        Example {
             name: "Split ±15 V power supply",
             category: Category::Power,
             about: "A centre-tapped transformer, a bridge, a 7815 and a 7915",
@@ -1434,6 +1440,43 @@ pub(crate) fn scr_latch() -> Schematic {
     s
 }
 
+/// A 12 V (RMS) 50 Hz supply and a lamp, with a triac in series. Current
+/// from the supply's live side through the pot and a resistor into the gate
+/// turns the triac on once the supply has climbed far enough, partway into
+/// each half cycle, and it stays on until the supply crosses zero. The more
+/// resistance the pot adds, the later it fires and the dimmer the lamp. The
+/// real thing would add a diac and a capacitor to fire later in the cycle;
+/// this one only fires between about 0 and 90 degrees.
+pub(crate) fn triac_dimmer() -> Schematic {
+    let mut s = Schematic::new();
+    place(&mut s, sine(17.0, 50.0), 0, 0, Rotation::R0); // (0,-2) (0,2)
+    wire(&mut s, &[(0, 2), (0, 5), (30, 5), (30, -8)]);
+    place(&mut s, K::Ground, 0, 5, Rotation::R0);
+    let lamp = K::Lamp {
+        voltage: 12.0,
+        current: 0.5,
+    };
+    place(&mut s, lamp, 10, -8, Rotation::R0); // (8,-8) (12,-8)
+    // Turned round, MT2 is on the left: (22,-8), MT1 (26,-8), G (23,-10).
+    place(&mut s, K::Triac, 24, -8, Rotation::R180);
+    wire(&mut s, &[(0, -2), (0, -8), (8, -8)]);
+    wire(&mut s, &[(12, -8), (14, -8), (22, -8)]);
+    wire(&mut s, &[(26, -8), (30, -8)]);
+    s.add_label("LAMP", Point::new(16, -8));
+    // The dimmer: the pot's A end and wiper (a variable resistor) and a
+    // resistor that stops the gate being asked for too much.
+    let pot = K::Potentiometer {
+        resistance: 50e3,
+        wiper: 0.2,
+    };
+    place(&mut s, pot, 16, -14, Rotation::R0); // A (14,-14) B (18,-14) W (16,-16)
+    wire(&mut s, &[(14, -8), (14, -14)]);
+    place(&mut s, r(2.2e3), 20, -16, Rotation::R0); // (18,-16) (22,-16)
+    wire(&mut s, &[(16, -16), (18, -16), (18, -14)]); // W to B: A to W is the resistance
+    wire(&mut s, &[(22, -16), (23, -16), (23, -10)]);
+    s
+}
+
 /// The closed switch puts 11 mA through the opto-coupler's LED, which turns
 /// on its transistor to light an LED from a 12 V supply of its own. Open the
 /// switch to put it out.
@@ -2133,6 +2176,8 @@ mod tests {
                     assert!(op.voltage_by_name("ANODE").unwrap() > 10.0);
                     continue;
                 }
+                // The supply starts at zero, so the triac is off.
+                "Triac lamp dimmer" => continue,
                 // Loaded from the switches: D7 is high.
                 "74HC165 parallel to serial" => {
                     assert!(high("Q7") && !high("NQ7"));
@@ -2243,6 +2288,16 @@ mod tests {
                 .iter()
                 .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)))
         })
+    }
+
+    #[test]
+    fn the_triac_dimmer_fires_part_way_into_each_half_cycle() {
+        let s = triac_dimmer();
+        let [(low, high)] = swings(&s, 0.06, 0.02, ["LAMP"]);
+        // The triac holds off the supply until it fires: some way up, but
+        // never to the crest (17 V), and the same on the way down.
+        assert!((5.0..16.0).contains(&high), "{high}");
+        assert!((-16.0..-5.0).contains(&low), "{low}");
     }
 
     #[test]

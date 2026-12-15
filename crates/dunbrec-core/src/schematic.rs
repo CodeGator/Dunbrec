@@ -139,6 +139,7 @@ const VOLTAGE_SOURCE: &[PinDef] = &[pin("+", 0, -2), pin("-", 0, 2)];
 const CURRENT_SOURCE: &[PinDef] = &[pin("in", 0, 2), pin("out", 0, -2)];
 const DIODE: &[PinDef] = &[pin("A", -2, 0), pin("K", 2, 0)];
 const SCR: &[PinDef] = &[pin("A", -2, 0), pin("K", 2, 0), pin("G", 1, 2)];
+const TRIAC: &[PinDef] = &[pin("MT1", -2, 0), pin("MT2", 2, 0), pin("G", 1, 2)];
 const BRIDGE: &[PinDef] = &[
     pin("AC1", -3, 0),
     pin("AC2", 3, 0),
@@ -1572,6 +1573,11 @@ pub enum ComponentKind {
     /// then conducts until its current falls below the holding current.
     /// Pins A, K, G.
     Scr,
+    /// A triac: an AC switch of two thyristors back to back. Blocks both
+    /// ways until a pulse into the gate of the same sign as MT2 (relative to
+    /// MT1) turns it on, and conducts until its current falls below the
+    /// holding current. Pins MT1, MT2, G.
+    Triac,
     /// Four diodes in a bridge: AC1 and AC2 take the alternating current,
     /// + and - give the rectified one.
     BridgeRectifier,
@@ -1823,6 +1829,11 @@ pub fn chip_subckt(kind: &ComponentKind) -> Option<(&'static str, &'static str)>
         ComponentKind::Scr => {
             static SCR: LazyLock<String> = LazyLock::new(|| crate::chips::scr_circuit().spice());
             Some(("SCR", SCR.as_str()))
+        }
+        ComponentKind::Triac => {
+            static TRIAC: LazyLock<String> =
+                LazyLock::new(|| crate::chips::triac_circuit().spice());
+            Some(("TRIAC", TRIAC.as_str()))
         }
         ComponentKind::BridgeRectifier => {
             static BRIDGE: LazyLock<String> =
@@ -2098,6 +2109,7 @@ impl ComponentKind {
             ComponentKind::CurrentSource { .. } => CURRENT_SOURCE,
             ComponentKind::Diode { .. } | ComponentKind::Led { .. } => DIODE,
             ComponentKind::Scr => SCR,
+            ComponentKind::Triac => TRIAC,
             ComponentKind::BridgeRectifier => BRIDGE,
             ComponentKind::Tl431 => TL431,
             ComponentKind::Subcircuit(part) => part.pins(),
@@ -2190,7 +2202,7 @@ impl ComponentKind {
             ComponentKind::VoltageSource { .. } => "V",
             ComponentKind::CurrentSource { .. } => "I",
             ComponentKind::Diode { .. } => "D",
-            ComponentKind::Scr => "Q",
+            ComponentKind::Scr | ComponentKind::Triac => "Q",
             ComponentKind::BridgeRectifier => "BR",
             ComponentKind::Tl431 | ComponentKind::Subcircuit(_) => "U",
             ComponentKind::Bjt { .. } => "Q",

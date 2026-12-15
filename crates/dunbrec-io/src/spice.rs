@@ -200,6 +200,7 @@ static CHIPS: LazyLock<Vec<Chip>> = LazyLock::new(|| {
         K::Lm317,
         K::Uln2003,
         K::Scr,
+        K::Triac,
         K::BridgeRectifier,
         K::Tl431,
     ]

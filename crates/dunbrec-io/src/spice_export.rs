@@ -269,6 +269,7 @@ fn write_netlist(
             | K::Regulator { .. }
             | K::Uln2003
             | K::Scr
+            | K::Triac
             | K::BridgeRectifier
             | K::Tl431 => {
                 let (name, text) =

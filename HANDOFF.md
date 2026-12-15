@@ -12,10 +12,10 @@ quotes; git has those.
   part search with voltage and current (`part_search.rs`, "5V regulator, 1A"; the figures are from memory, not checked against data sheets);
   the parts list as a bill of materials (`bom.rs`: supplier search links, typed unit prices kept in the settings, cost totals, no live prices);
   and parts made from a SPICE subcircuit (`ComponentKind::Subcircuit`, `dunbrec_core::subcircuit`, palette button "Part from SPICE file…", "My parts" in the settings; file version 2).
-  Also the JFET (`Jfet`, `ModelKind::Njf`/`Pjf`, `semiconductor::Jfet`; drawn with an arrow gate: not yet seen in the app; the 2N5457, 2N5460 and J111 are our own fits, not checked against data sheets), the fuse (`Fuse`, `FuseHeat`; blows in a transient run, says "blown" beside it via `ratings.rs`: not yet seen in the app; the blow times are a chosen model, not data sheet curves), the 4- and 8-way DIP switch (`DipSwitch`; double-click one switch to flip it: not yet seen in the app), the RGB LED (`RgbLed`, drawn and glowing in mixed colours: not yet seen in the app) and the LM1117-3.3 regulator (`RegulatorPart::Lm1117x33`; figures from typical data sheet values, not checked; no example yet).
+  Also the triac (`Triac`, `chips::triac_circuit`; quadrants I and III only; not yet seen in the app, no example yet), the JFET (`Jfet`, `ModelKind::Njf`/`Pjf`, `semiconductor::Jfet`; drawn with an arrow gate: not yet seen in the app; the 2N5457, 2N5460 and J111 are our own fits, not checked against data sheets), the fuse (`Fuse`, `FuseHeat`; blows in a transient run, says "blown" beside it via `ratings.rs`: not yet seen in the app; the blow times are a chosen model, not data sheet curves), the 4- and 8-way DIP switch (`DipSwitch`; double-click one switch to flip it: not yet seen in the app), the RGB LED (`RgbLed`, drawn and glowing in mixed colours: not yet seen in the app) and the LM1117-3.3 regulator (`RegulatorPart::Lm1117x33`; figures from typical data sheet values, not checked; no example yet).
   Datasheet-driven models are put aside by the user. Next on the roadmap: the rest of the "New parts" list.
   In 0.18.0 (the layout work was seen in the app only in part): Edit > Layout circuit… asks for the flow and the labels (`tidy::Options`, kept in
-  settings) and draws every example (38) and imports of up to 150 parts, with chips, relays, buses of
+  settings) and draws every example (39) and imports of up to 150 parts, with chips, relays, buses of
   switches or lights, and parts of one or two pins beside a chip; other buses become plain wires.
   Wire suggestion (`suggest.rs`, Tab accepts) and Edit > Group (collapsible box, `Schematic::groups`,
   file version 2) are in too. Menus show key bindings in a column. The roadmap holds nothing open for layout.
@@ -36,7 +36,7 @@ quotes; git has those.
   use them (29 to 34; two use a bus). Their layouts have not been looked at in the app.
 - Also in 0.17.0 (12 December, not yet tried by the user): the TIP120 (a library transistor), the bridge
   rectifier (`BridgeRectifier`) and the TL431 (`Tl431`), the last two made from a chip circuit as the SCR
-  is. Their figures are fits to typical data sheet values. Examples 35 to 37 use them; example 38 is a TIP120 motor driver with a flyback diode (the motor is the held-still `DcMotor`). Not looked at
+  is. Their figures are fits to typical data sheet values. Examples 35 to 37 use them; example 38 is a TIP120 motor driver with a flyback diode (the motor is the held-still `DcMotor`); the triac lamp dimmer (`triac_dimmer`, Power supplies) is also new. Not looked at
   in the app.
 - Also (12 December, not tried in the app, no examples yet): `Ldr`, `Thermistor`, `Lamp`, `Buzzer` and
   `DcMotor`. The LDR and thermistor are resistors set at build time (lux slider; the circuit temperature).

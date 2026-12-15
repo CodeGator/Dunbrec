@@ -898,6 +898,10 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             let model = dunbrec_core::scr_circuit().into();
             Box::new(Composite::new(name, model, &e.nodes)?)
         }
+        ComponentKind::Triac => {
+            let model = dunbrec_core::triac_circuit().into();
+            Box::new(Composite::new(name, model, &e.nodes)?)
+        }
         ComponentKind::BridgeRectifier => {
             let model = dunbrec_core::bridge_circuit().into();
             Box::new(Composite::new(name, model, &e.nodes)?)

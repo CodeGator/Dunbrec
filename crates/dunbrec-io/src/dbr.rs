@@ -82,6 +82,7 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Max7219 { .. }
                     | ComponentKind::Uln2003
                     | ComponentKind::Scr
+                    | ComponentKind::Triac
                     | ComponentKind::Ldr { .. }
                     | ComponentKind::Lamp { .. }
                     | ComponentKind::Buzzer { .. }

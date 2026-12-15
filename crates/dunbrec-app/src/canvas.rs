@@ -1305,6 +1305,7 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         ComponentKind::Hc4051 { .. } => "74HC4051".into(),
         ComponentKind::Uln2003 => "ULN2003".into(),
         ComponentKind::Scr => "SCR".into(),
+        ComponentKind::Triac => "Triac".into(),
         ComponentKind::BridgeRectifier => "Bridge".into(),
         ComponentKind::Tl431 => "TL431".into(),
         ComponentKind::Subcircuit(part) => part.name.clone(),

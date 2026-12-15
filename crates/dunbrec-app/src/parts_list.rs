@@ -164,6 +164,7 @@ fn item(kind: &K) -> Option<Item> {
         | K::Inverter { .. }
         | K::LogicLed
         | K::Scr
+        | K::Triac
         | K::BridgeRectifier
         | K::Tl431
         | K::LogicSwitch { .. } => (kind_name(kind), String::new()),

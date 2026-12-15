@@ -216,7 +216,7 @@ const GUIDE: &[Section] = &[
              switch and the 74HC4051 multiplexer. Double-click a switch to change it, even while the circuit is running; on a DIP switch, double-click the one you want. A \
              push button stays pressed while you hold the mouse button on it.",
             "• Diodes: General-purpose and zener diodes, specific part numbers such as the \
-             1N4148, 1N4001, 1N4007 and 1N5819, a bridge rectifier and an SCR (thyristor). An \
+             1N4148, 1N4001, 1N4007 and 1N5819, a bridge rectifier, an SCR (thyristor) and a triac (an AC switch: its gate must have the sign of MT2). An \
              SCR blocks until a \
              pulse of about 1 mA into its gate (G) turns it on, then stays on until the current \
              through it stops. See the Latching SCR alarm example.",

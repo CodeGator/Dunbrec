@@ -932,6 +932,32 @@ pub fn scr_circuit() -> ChipCircuit {
     c
 }
 
+/// A triac as two SCRs back to back, each the pair of transistors of
+/// [`scr_circuit`]. The first conducts from MT2 to MT1 and is started by a
+/// current into G; the second conducts from MT1 to MT2 and is started by a
+/// current out of G, into the base of its PNP. So it triggers with G of the
+/// same sign as MT2 (both ways round), and not in the other two quadrants.
+/// Ports: MT1, MT2, G.
+pub fn triac_circuit() -> ChipCircuit {
+    let mut c = ChipCircuit {
+        name: "TRIAC",
+        title: "Triac of two SCRs back to back (Dunbrec's model)",
+        ports: &["mt1", "mt2", "g"],
+        elements: Vec::new(),
+        models: scr_circuit().models,
+    };
+    // MT2 to MT1.
+    c.r("RG1", "g", "b1", 50.0);
+    c.r("RGK1", "b1", "mt1", 1e3);
+    c.bjt("QN1", Polarity::N, ["m1", "b1", "mt1"], "QSCRN");
+    c.bjt("QP1", Polarity::P, ["b1", "m1", "mt2"], "QSCRP");
+    // MT1 to MT2, started through the PNP's base.
+    c.r("RG2", "g", "m2", 50.0);
+    c.bjt("QN2", Polarity::N, ["m2", "b2", "mt2"], "QSCRN");
+    c.bjt("QP2", Polarity::P, ["b2", "m2", "mt1"], "QSCRP");
+    c
+}
+
 /// A bridge rectifier: four rectifier diodes, as in a 1 A part such as the
 /// DB107. Ports: AC1, AC2, +, -.
 pub fn bridge_circuit() -> ChipCircuit {
