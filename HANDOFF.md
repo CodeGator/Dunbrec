@@ -6,9 +6,13 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-12)
+## Status (2026-12-15)
 
-- **0.18.0** is released and published (14 December). **0.19.0** is on branch `0.19.0`, with nothing in it yet.
+- **0.18.0** is released and published (14 December). **0.19.0** is on branch `0.19.0`. Parts and libraries work, committed and not yet tried in the app by the user:
+  part search with voltage and current (`part_search.rs`, "5V regulator, 1A"; the figures are from memory, not checked against data sheets);
+  the parts list as a bill of materials (`bom.rs`: supplier search links, typed unit prices kept in the settings, cost totals, no live prices);
+  and parts made from a SPICE subcircuit (`ComponentKind::Subcircuit`, `dunbrec_core::subcircuit`, palette button "Part from SPICE file…", "My parts" in the settings; file version 2).
+  Datasheet-driven models are put aside by the user. Next on the roadmap: the "New parts" list.
   In 0.18.0 (the layout work was seen in the app only in part): Edit > Layout circuit… asks for the flow and the labels (`tidy::Options`, kept in
   settings) and draws every example (38) and imports of up to 150 parts, with chips, relays, buses of
   switches or lights, and parts of one or two pins beside a chip; other buses become plain wires.
@@ -89,7 +93,7 @@ quotes; git has those.
   ULN2003 and 74HC4051; an example counting on a 4-digit display through the MAX7219; "Add
   example" (was "Open example") and "Preferences" (was "Settings"); Cancel in place of "Not now"
   when saving an added example or import; and fewer time steps in circuits that store no energy.
-- 1050 tests pass (6 ignored); clippy and fmt clean.
+- About 1070 tests pass (6 ignored); clippy and fmt clean.
   Rust 1.100 (edition 2024, MSRV 1.90), Windows 11.
 
 ## Building and releasing

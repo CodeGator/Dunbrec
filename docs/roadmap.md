@@ -32,10 +32,13 @@ _Nothing open: what was left is put aside, below._
 
 ## Parts and libraries
 
-- [x] Part search that understands intent ("5V regulator, 1A"): voltage and current figures are checked against data-sheet facts (`part_search.rs`, regulators, transistors, diodes so far).
+- [x] Part search that understands intent ("5V regulator, 1A"): voltage and current figures are checked against data-sheet facts (`part_search.rs`: regulators, zeners, transistors and diodes so far; the figures are from memory, not yet checked against data sheets).
+  - [ ] Figures for op-amps, comparators, timers and the other chips, so "dual op-amp" or "rail-to-rail" can be asked for.
+  - [ ] Tell the user when nothing matches why (no 3.3 V regulator yet), not only "No parts match".
 - [x] Bill of materials with supplier links and cost totals: File > Parts list has a search link per line (Mouser, Digi-Key, LCSC, Farnell) and unit prices typed by the user, remembered by part (`bom.rs`). No live prices: Dunbrec works offline.
+  Not yet seen in the app: the window's column widths at larger text sizes.
 - [x] User-defined parts from a SPICE subcircuit, with a generated symbol: palette button "Part from SPICE file…" (`ComponentKind::Subcircuit`, `dunbrec_core::subcircuit`). Left for later: editing a part's pins or symbol, swapping a changed definition into every placed copy, subcircuit parameters, nested user parts.
-- [ ] Datasheet-driven models: a few specs in, a working transistor or op-amp model out.
+- [ ] Datasheet-driven models: a few specs in, a working transistor or op-amp model out. (Put aside for now; it needs a decision on which parts first and whether it is a form or the assistant.)
 
 ### New parts
 
