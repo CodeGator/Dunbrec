@@ -457,10 +457,11 @@ pub(crate) fn hc4051() -> MacroModel {
 /// A display of several LEDs: one for each of the part's segments, between
 /// its two pins.
 pub(crate) fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
-    let (colour, segments) = kind.led_segments()?;
+    let (_, segments) = kind.led_segments()?;
     let pins = kind.pins();
     let ports = match kind {
         ComponentKind::SevenSegment { .. } => SEVEN_SEGMENT_PORTS,
+        ComponentKind::RgbLed { .. } => RGB_PORTS,
         ComponentKind::FourDigit { .. } => FOUR_DIGIT_PORTS,
         _ => LED_BAR_PORTS,
     };
@@ -468,7 +469,9 @@ pub(crate) fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
     for (segment, &(a, k)) in segments.iter().enumerate() {
         e.add(
             kind.segment_name(segment),
-            ComponentKind::Led { colour },
+            ComponentKind::Led {
+                colour: kind.segment_colour(segment)?,
+            },
             &[pins[a].name, pins[k].name],
         );
     }
@@ -534,6 +537,7 @@ pub(crate) fn earphone(capacitance: f64) -> MacroModel {
 }
 
 /// Pin names of the 7-segment display, in pin order.
+const RGB_PORTS: &[&str] = &["R", "G", "B", "COM"];
 const SEVEN_SEGMENT_PORTS: &[&str] = &["a", "b", "c", "d", "e", "f", "g", "dp", "COM"];
 
 /// Pin names of the four-digit display, in pin order.

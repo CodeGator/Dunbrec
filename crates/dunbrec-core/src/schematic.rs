@@ -519,6 +519,16 @@ const SEVEN_SEGMENT: &[PinDef] = &[
     pin("COM", 6, 0),
 ];
 
+/// An RGB LED: the three colours' pins, then the common one.
+const RGB_LED: &[PinDef] = &[
+    pin("R", -4, -2),
+    pin("G", -4, 0),
+    pin("B", -4, 2),
+    pin("COM", 4, 0),
+];
+const RGB_CATHODE: &[(usize, usize)] = &[(0, 3), (1, 3), (2, 3)];
+const RGB_ANODE: &[(usize, usize)] = &[(3, 0), (3, 1), (3, 2)];
+
 /// The anode and cathode pin of each LED of a 7-segment display with a
 /// common cathode (pin 8)...
 const SEVEN_SEGMENT_CATHODE: &[(usize, usize)] = &[
@@ -1493,6 +1503,11 @@ pub enum ComponentKind {
         colour: LedColour,
         common: CommonPin,
     },
+    /// A red, a green and a blue LED in one package, sharing one common pin.
+    /// Pins R, G, B and COM.
+    RgbLed {
+        common: CommonPin,
+    },
     /// A one-digit display of seven bar-shaped LEDs, `a` to `g`, and a
     /// decimal point, `dp`, all one colour and sharing one common pin.
     SevenSegment {
@@ -2023,6 +2038,7 @@ impl ComponentKind {
             ComponentKind::LogicLed => LOGIC_LED,
             ComponentKind::LedBar { .. } => LED_BAR,
             ComponentKind::SevenSegment { .. } => SEVEN_SEGMENT,
+            ComponentKind::RgbLed { .. } => RGB_LED,
             ComponentKind::FourDigit { .. } => FOUR_DIGIT,
             ComponentKind::Mcu { .. } => MCU,
             ComponentKind::OpAmp { .. } | ComponentKind::Lm393 => OPAMP,
@@ -2111,6 +2127,7 @@ impl ComponentKind {
             ComponentKind::Clock { .. } => "CLK",
             ComponentKind::LogicSwitch { .. } => "SW",
             ComponentKind::LogicLed | ComponentKind::Led { .. } => "LED",
+            ComponentKind::RgbLed { .. } => "LED",
             ComponentKind::LedBar { .. }
             | ComponentKind::SevenSegment { .. }
             | ComponentKind::FourDigit { .. } => "DS",
@@ -2123,6 +2140,13 @@ impl ComponentKind {
     pub fn led_segments(&self) -> Option<(LedColour, &'static [(usize, usize)])> {
         match self {
             ComponentKind::LedBar { colour } => Some((*colour, LED_BAR_SEGMENTS)),
+            ComponentKind::RgbLed { common } => Some((
+                LedColour::Red,
+                match common {
+                    CommonPin::Cathode => RGB_CATHODE,
+                    CommonPin::Anode => RGB_ANODE,
+                },
+            )),
             ComponentKind::SevenSegment { colour, common } => Some((
                 *colour,
                 match common {
@@ -2141,6 +2165,18 @@ impl ComponentKind {
         }
     }
 
+    /// The colour of LED `segment` of a display: that of the display, except
+    /// in an RGB LED, whose LEDs are red, green and blue.
+    pub fn segment_colour(&self, segment: usize) -> Option<LedColour> {
+        let (colour, _) = self.led_segments()?;
+        Some(match self {
+            ComponentKind::RgbLed { .. } => {
+                [LedColour::Red, LedColour::Green, LedColour::Blue][segment.min(2)]
+            }
+            _ => colour,
+        })
+    }
+
     /// How many digits of seven segments and a point a display has: none for
     /// anything else. Its LEDs are numbered eight to a digit, `a` first.
     pub fn digit_count(&self) -> usize {
@@ -2157,7 +2193,9 @@ impl ComponentKind {
     pub fn segment_name(&self, segment: usize) -> &'static str {
         const NUMBERS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
         const LETTERS: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "dp"];
+        const COLOURS: [&str; 3] = ["R", "G", "B"];
         let names: &[&str] = match self {
+            ComponentKind::RgbLed { .. } => &COLOURS,
             ComponentKind::SevenSegment { .. } => &LETTERS,
             ComponentKind::FourDigit { .. } => FOUR_DIGIT_NAMES,
             _ => &NUMBERS,

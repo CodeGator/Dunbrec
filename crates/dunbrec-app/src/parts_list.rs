@@ -174,6 +174,7 @@ fn item(kind: &K) -> Option<Item> {
         K::Led { .. }
         | K::LedBar { .. }
         | K::SevenSegment { .. }
+        | K::RgbLed { .. }
         | K::FourDigit { .. }
         | K::Gate { .. }
         | K::OpAmp { .. }

@@ -432,8 +432,8 @@ fn write_netlist(
                 n[1],
                 colour.model().name
             ),
-            K::LedBar { colour } | K::SevenSegment { colour, .. } | K::FourDigit { colour, .. } => {
-                display(d, &n, &e.kind, *colour)
+            K::LedBar { .. } | K::SevenSegment { .. } | K::FourDigit { .. } | K::RgbLed { .. } => {
+                display(d, &n, &e.kind)
             }
             K::Bjt { model, .. } => {
                 format!(
@@ -506,7 +506,10 @@ fn write_models(out: &mut String, netlist: &Netlist, schematic: &Schematic) {
         .into_iter()
         .filter(|&c| {
             netlist.elements.iter().any(|e| {
-                e.kind == K::Led { colour: c } || e.kind.led_segments().is_some_and(|s| s.0 == c)
+                e.kind == K::Led { colour: c }
+                    || e.kind.led_segments().is_some_and(|(_, segments)| {
+                        (0..segments.len()).any(|k| e.kind.segment_colour(k) == Some(c))
+                    })
             })
         })
         .map(LedColour::model);
@@ -759,15 +762,17 @@ fn speaker(d: &str, n: &[String], names: &[String], impedance: f64) -> String {
 }
 
 /// A display, written as its LEDs, one diode each.
-fn display(d: &str, n: &[String], kind: &K, colour: LedColour) -> String {
+fn display(d: &str, n: &[String], kind: &K) -> String {
     let name = element_name('D', d);
-    let model = colour.model().name;
     let segments = kind.led_segments().map_or(&[][..], |s| s.1);
     let lines: Vec<String> = segments
         .iter()
         .enumerate()
         .map(|(i, &(a, k))| {
             let segment = kind.segment_name(i);
+            let model = kind
+                .segment_colour(i)
+                .map_or_else(String::new, |c| c.model().name);
             format!("{name}_{segment} {} {} {model}", n[a], n[k])
         })
         .collect();
@@ -931,6 +936,28 @@ mod tests {
         assert_eq!(import(&text).unwrap().parts.len(), 8);
         let text = written(CommonPin::Anode);
         assert!(text.contains("DS1_b com b DUNBREC_LED_RED"), "{text}");
+    }
+
+    #[test]
+    fn an_rgb_led_is_written_as_a_red_a_green_and_a_blue_led() {
+        use dunbrec_core::CommonPin;
+        let names = ["r", "g", "b", "com"];
+        let written =
+            |common| export(&lone_part(K::RgbLed { common }, &names), "rgb", &[]).unwrap();
+        let text = written(CommonPin::Cathode);
+        assert!(text.contains("DLED1_R 0 com DUNBREC_LED_RED"), "{text}");
+        assert!(text.contains("DLED1_G g com DUNBREC_LED_GREEN"), "{text}");
+        assert!(text.contains("DLED1_B b com DUNBREC_LED_BLUE"), "{text}");
+        for colour in ["RED", "GREEN", "BLUE"] {
+            assert_eq!(
+                text.matches(&format!(".model DUNBREC_LED_{colour} D("))
+                    .count(),
+                1
+            );
+        }
+        assert_eq!(import(&text).unwrap().parts.len(), 3);
+        let text = written(CommonPin::Anode);
+        assert!(text.contains("DLED1_B com b DUNBREC_LED_BLUE"), "{text}");
     }
 
     #[test]

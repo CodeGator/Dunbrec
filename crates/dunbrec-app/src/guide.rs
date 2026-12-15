@@ -224,8 +224,8 @@ const GUIDE: &[Section] = &[
              2N3906, the BC547B and BC557B, the TIP120 power Darlington (no diode across it, so \
              add one for a coil), the 2N7000 and IRF540N MOSFETs, and an opto-coupler \
              (see below).",
-            "• LEDs and displays: Single LEDs, a 10-segment bar, and 7-segment and 4-digit \
-             displays. Always put a resistor in series with an LED.",
+            "• LEDs and displays: Single LEDs, RGB LEDs (red, green and blue in one package), a 10-segment bar, and 7-segment and 4-digit \
+             displays. Always put a resistor in series with an LED, one for each colour of an RGB LED.",
             "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
              uses your computer's audio. The speaker shows how much power it receives. The \
              microphone produces a sine-wave signal and must be powered through a resistor.",

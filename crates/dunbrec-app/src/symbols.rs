@@ -433,6 +433,7 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         ComponentKind::LedBar { .. } => led_bar(&mut p),
         // The digit itself is drawn from `segment_area`.
         ComponentKind::SevenSegment { common, .. } => seven_segment(&mut p, kind, *common),
+        ComponentKind::RgbLed { common } => rgb_led(&mut p, kind, *common),
         ComponentKind::FourDigit { common, .. } => four_digit(&mut p, kind, *common),
         ComponentKind::Bjt { polarity, .. } => bjt(&mut p, *polarity),
         ComponentKind::Mosfet { polarity, .. } => mosfet(&mut p, *polarity),
@@ -880,6 +881,20 @@ fn seven_segment(p: &mut Vec<Prim>, kind: &ComponentKind, common: CommonPin) -> 
     }
     p.push(text(0.0, 7.0, common_mark(common), 0.8));
     pos2(0.0, 9.0)
+}
+
+/// An RGB LED: a box with its pins' names, and what its common pin is.
+fn rgb_led(p: &mut Vec<Prim>, kind: &ComponentKind, common: CommonPin) -> Pos2 {
+    p.push(rect(-2.2, -4.2, 2.2, 4.2));
+    for pin in kind.pins() {
+        let (x, y) = (pin.offset.x as f32, pin.offset.y as f32);
+        let side = x.signum();
+        p.push(line(&[(x, y), (side * 2.2, y)]));
+        p.push(text(side * 1.1, y, pin.name, 0.55));
+    }
+    p.push(text(0.0, -3.2, "RGB", 0.6));
+    p.push(text(0.0, 3.4, common_mark(common), 0.45));
+    pos2(0.0, -5.0)
 }
 
 /// A 4-digit display.

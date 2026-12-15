@@ -90,6 +90,7 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::BridgeRectifier
                     | ComponentKind::Tl431
                     | ComponentKind::Subcircuit(_)
+                    | ComponentKind::RgbLed { .. }
                     | ComponentKind::Hc4051 { .. }
             )
         })

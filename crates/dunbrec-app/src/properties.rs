@@ -311,6 +311,7 @@ impl Properties {
             ComponentKind::Led { colour } | ComponentKind::LedBar { colour } => {
                 led_colour(ui, id, colour)
             }
+            ComponentKind::RgbLed { common } => rgb_led(ui, id, common),
             kind @ (ComponentKind::SevenSegment { .. } | ComponentKind::FourDigit { .. }) => {
                 digit_display(ui, id, kind)
             }
@@ -1417,6 +1418,32 @@ const ABOUT_HC4051: &str = "While /E is low, joins Z to one of Y0 to Y7: S0, S1 
     its number in binary. Signals pass either way. Connect VCC and GND; VEE usually goes to \
     ground. That the real chip passes only signals between VEE and VCC is not simulated.";
 
+/// An RGB LED: which of its ends the three LEDs share.
+fn rgb_led(ui: &mut Ui, id: ComponentId, common: &mut CommonPin) -> bool {
+    ui.label("Common pin");
+    let before = *common;
+    egui::ComboBox::from_id_salt(("common", id))
+        .selected_text(common.name())
+        .show_ui(ui, |ui| {
+            for c in CommonPin::ALL {
+                ui.selectable_value(common, c, c.name());
+            }
+        });
+    ui.end_row();
+    help_row(
+        ui,
+        match *common {
+            CommonPin::Cathode => {
+                "Connect COM to ground. To light a colour, drive its pin (R, G or B) high                  through a resistor of its own: the three need different ones, as blue and                  green drop more than red."
+            }
+            CommonPin::Anode => {
+                "Connect COM to the supply. To light a colour, pull its pin (R, G or B) low                  through a resistor of its own: the three need different ones, as blue and                  green drop more than red."
+            }
+        },
+    );
+    *common != before
+}
+
 /// A 7-segment display of one digit or four.
 fn digit_display(ui: &mut Ui, id: ComponentId, kind: &mut ComponentKind) -> bool {
     let digits = kind.digit_count();
@@ -1731,6 +1758,7 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::Led { .. } => "LED",
         ComponentKind::LedBar { .. } => "LED bar display",
         ComponentKind::SevenSegment { .. } => "7-segment display",
+        ComponentKind::RgbLed { .. } => "RGB LED",
         ComponentKind::FourDigit { .. } => "4-digit 7-segment display",
         ComponentKind::Mcu {
             chip: Chip::Atmega328p,

@@ -362,6 +362,7 @@ pub(crate) fn worked_by_eye(netlist: &Netlist) -> bool {
                 | K::LogicLed
                 | K::LedBar { .. }
                 | K::SevenSegment { .. }
+                | K::RgbLed { .. }
                 | K::FourDigit { .. }
                 | K::Relay { .. }
                 | K::Switch { .. }

@@ -434,6 +434,49 @@ fn a_digit_lights_the_segments_its_common_pin_allows() {
 }
 
 #[test]
+fn an_rgb_led_lights_each_colour_as_its_own_led_does() {
+    use dunbrec_core::{CommonPin, LedColour};
+    for common in CommonPin::ALL {
+        // Red and blue driven through 220 ohms, green left off.
+        let (own, shared) = match common {
+            CommonPin::Cathode => ("s", "0"),
+            CommonPin::Anode => ("0", "s"),
+        };
+        let netlist = NetlistBuilder::new()
+            .element("V1", K::VoltageSource { waveform: dc(5.0) }, &["s", "0"])
+            .element("Rr", K::Resistor { resistance: 220.0 }, &[own, "r"])
+            .element("Rb", K::Resistor { resistance: 220.0 }, &[own, "b"])
+            .element("LED1", K::RgbLed { common }, &["r", "g", "b", shared])
+            .build();
+        let kind = &netlist
+            .elements
+            .iter()
+            .find(|e| e.designator == "LED1")
+            .unwrap()
+            .kind;
+        assert_eq!(
+            [0, 1, 2].map(|k| kind.segment_colour(k)),
+            [LedColour::Red, LedColour::Green, LedColour::Blue].map(Some)
+        );
+        let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+        let op = operating_point(&circuit).unwrap();
+        let lit = |name: &str| op.current(&format!("LED1.{name}")).unwrap();
+        // (5 - 1.9) / 220 for red, (5 - 3.0) / 220 for blue.
+        assert!(
+            (0.012..0.016).contains(&lit("R")),
+            "{common:?}: {}",
+            lit("R")
+        );
+        assert!(
+            (0.007..0.011).contains(&lit("B")),
+            "{common:?}: {}",
+            lit("B")
+        );
+        assert!(lit("G").abs() < 1e-6, "{common:?}: {}", lit("G"));
+    }
+}
+
+#[test]
 fn only_the_digit_whose_common_pin_is_selected_lights() {
     use dunbrec_core::{CommonPin, LedColour};
     for common in CommonPin::ALL {

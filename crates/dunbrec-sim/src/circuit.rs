@@ -1067,6 +1067,7 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
         }
         kind @ (ComponentKind::LedBar { .. }
         | ComponentKind::SevenSegment { .. }
+        | ComponentKind::RgbLed { .. }
         | ComponentKind::FourDigit { .. }) => {
             let model = led_display(kind).expect("a display has LEDs");
             Box::new(Composite::new(name, model, &e.nodes)?)

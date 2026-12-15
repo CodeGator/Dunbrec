@@ -436,6 +436,20 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             },
         },
         PaletteEntry {
+            name: "RGB LED, common cathode",
+            group: "LEDs and displays",
+            make: || ComponentKind::RgbLed {
+                common: dunbrec_core::CommonPin::Cathode,
+            },
+        },
+        PaletteEntry {
+            name: "RGB LED, common anode",
+            group: "LEDs and displays",
+            make: || ComponentKind::RgbLed {
+                common: dunbrec_core::CommonPin::Anode,
+            },
+        },
+        PaletteEntry {
             name: "10-segment LED bar",
             group: "LEDs and displays",
             make: || ComponentKind::LedBar {
@@ -886,6 +900,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::OptoCoupler { .. } => "optocoupler optoisolator isolator pc817",
         K::Led { .. } => "light emitting diode",
         K::LedBar { .. } | K::SevenSegment { .. } | K::FourDigit { .. } => "led light digit number",
+        K::RgbLed { .. } => "led light colour multicolour tricolour rgb",
         K::Speaker { .. } => "audio",
         K::Microphone { .. } => "audio mic",
         K::Earphone { .. } => "radio audio headphone",
@@ -1197,6 +1212,8 @@ mod tests {
             names(&palette_groups("displays")),
             vec![
                 "LED",
+                "RGB LED, common cathode",
+                "RGB LED, common anode",
                 "10-segment LED bar",
                 "7-segment, common cathode",
                 "7-segment, common anode",

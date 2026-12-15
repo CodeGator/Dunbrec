@@ -1249,6 +1249,7 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         | ComponentKind::FourDigit { colour, common } => {
             format!("{}, {}", colour.name(), common.name())
         }
+        ComponentKind::RgbLed { common } => common.name().to_string(),
         ComponentKind::Mcu { firmware, .. } => firmware_label(firmware),
         ComponentKind::OpAmp { part } => part.clone(),
         ComponentKind::Timer555 => "NE555".into(),
@@ -1378,6 +1379,39 @@ impl Painter<'_> {
         let fill = light.gamma_multiply(0.22 + 0.78 * brightness);
         self.painter
             .add(Shape::convex_polygon(body, fill, Stroke::NONE));
+    }
+
+    /// The glow of an RGB LED: its three colours mixed, each as bright as its
+    /// own current.
+    fn rgb_light(&self, c: &dunbrec_core::Component, currents: &[f64]) {
+        let mut mix = [0.0_f32; 3];
+        let mut brightest = 0.0_f32;
+        for k in 0..3 {
+            let Some(colour) = c.kind.segment_colour(k) else {
+                return;
+            };
+            let b = leds::bold(leds::brightness(currents.get(k).copied().unwrap_or(0.0)));
+            let light = leds::light(colour);
+            for (m, channel) in mix.iter_mut().zip([light.r(), light.g(), light.b()]) {
+                *m += f32::from(channel) * b;
+            }
+            brightest = brightest.max(b);
+        }
+        if brightest <= 0.0 {
+            return;
+        }
+        // Colours add, and are brought back to full where they overshoot.
+        let top = mix.iter().copied().fold(255.0_f32, f32::max);
+        let [r, g, b] = mix.map(|m| (m * 255.0 / top) as u8);
+        let light = Color32::from_rgb(r, g, b);
+        let centre = self.screen(symbols::to_schematic(c, pos2(0.0, 0.0)));
+        for (radius, strength) in [(3.2, 0.3), (2.4, 0.5), (1.5, 1.0)] {
+            self.painter.circle_filled(
+                centre,
+                self.camera.scale * radius,
+                light.gamma_multiply(strength * brightest),
+            );
+        }
     }
 
     /// The filling of a relay coil that is holding its contacts over, drawn
@@ -2029,7 +2063,11 @@ impl Canvas {
                 p.led_light(c, leds::light(colour), leds::brightness(current));
             }
             if let Some((colour, _)) = c.kind.led_segments() {
-                p.display_light(c, leds::light(colour), currents);
+                if matches!(c.kind, ComponentKind::RgbLed { .. }) {
+                    p.rgb_light(c, currents);
+                } else {
+                    p.display_light(c, leds::light(colour), currents);
+                }
             }
             let pulled_in = lights.relays.contains(&c.id);
             if pulled_in {
