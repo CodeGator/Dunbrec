@@ -1290,6 +1290,11 @@ fn description(ui: &mut Ui, text: &str) -> bool {
 /// What the properties panel says about a regulator.
 fn about_regulator(part: RegulatorPart) -> &'static str {
     match part {
+        RegulatorPart::Lm1117x33 => {
+            "LM1117-3.3: holds OUT at 3.3 V above GND and supplies up to about 800 mA. A low-dropout              regulator: IN needs only about 1.2 V more than OUT, at least 4.5 V and no more than              15 V. Its pins are not in the order of a 7805: GND, OUT, IN. Heating is not              simulated.
+
+             Add 10 µF at OUT: the real chip needs it to stay steady."
+        }
         RegulatorPart::Lm7812 => {
             "7812: holds OUT at 12 V above GND. IN needs about 2 V more, at least 14 V and no \
              more than 35 V."

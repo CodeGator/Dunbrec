@@ -44,7 +44,7 @@ _Nothing open: what was left is put aside, below._
 
 - [ ] Outputs: RGB LED, servo (needs motor mechanics: the motor is held still, no back-EMF, no speed).
 - [ ] Inputs: keypad, rotary encoder, DIP switch.
-- [ ] 3.3 V positive regulator (the 7805, 7812, 7815 and LM317 are there).
+- [x] 3.3 V positive regulator: the LM1117-3.3, a low-dropout part (800 mA, about 1.2 V dropout, pins GND, OUT, IN). Its figures are fits to typical data sheet values, not yet checked against the data sheet. Others, such as the LM3940 or AMS1117 variants, can be added the same way.
 - [ ] Fuse, JFET, triac.
 - [ ] 16×2 character LCD (HD44780): much more work than the rest.
 - [ ] Examples for the LDR, thermistor, lamp and buzzer (built 12 December, none yet).

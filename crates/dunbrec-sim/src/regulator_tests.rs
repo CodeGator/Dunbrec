@@ -340,6 +340,57 @@ fn an_lm337_is_set_by_its_two_resistors() {
     }
 }
 
+// ----- the LM1117 -----
+
+/// An LM1117-3.3 fed `volts`, with its ground pin measured by source `VG`.
+fn ldo(volts: f64) -> NetlistBuilder {
+    NetlistBuilder::new()
+        .element("VIN", dc(volts), &["in", "0"])
+        .element(
+            "U1",
+            K::Regulator { part: P::Lm1117x33 },
+            &["pin1", "out", "in"],
+        )
+        .element("VG", dc(0.0), &["pin1", "0"])
+}
+
+#[test]
+fn an_lm1117_holds_3_point_3_volts() {
+    // 5 V in, 10 mA to 800 mA out.
+    for load in [330.0, 33.0, 4.125] {
+        let out = loaded(ldo(5.0), load);
+        assert!((out - 3.3).abs() < 0.04, "{load} ohms: {out}");
+    }
+    // 4.5 to 15 V in.
+    let (low, high) = (loaded(ldo(4.8), 33.0), loaded(ldo(15.0), 33.0));
+    assert!((low - high).abs() < 0.02, "{low} {high}");
+}
+
+#[test]
+fn an_lm1117_drops_out_about_1_point_2_volts_below_its_input() {
+    // Data sheet: 1.2 V typical at 800 mA, less with a light load.
+    for (load, dropout) in [(1e3, 0.85), (33.0, 0.95), (4.125, 1.2)] {
+        let out = loaded(ldo(3.3 + 0.3), load);
+        let drop = 3.6 - out;
+        assert!(
+            (drop - dropout).abs() < 0.25,
+            "{load} ohms: out {out}, drop {drop}"
+        );
+    }
+    assert!(loaded(ldo(0.0), 100.0).abs() < 0.05);
+}
+
+#[test]
+fn an_lm1117_draws_its_quiescent_current_and_limits_its_output() {
+    let netlist = ldo(5.0).element("RL", r(330.0), &["out", "0"]).build();
+    let ground = solve(&netlist).current("VG").unwrap();
+    // Data sheet: 5 mA typical.
+    assert!((2.5e-3..8e-3).contains(&ground), "{ground}");
+    // Into a short: about 1.5 A (data sheet, 800 mA at least).
+    let short = loaded(ldo(5.0), 0.01) / 0.01;
+    assert!((0.9..1.9).contains(&short), "{short}");
+}
+
 // ----- connectors -----
 
 fn plugged(form: ConnectorForm, plug: Plug) -> K {

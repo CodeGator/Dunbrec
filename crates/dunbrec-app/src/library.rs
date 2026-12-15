@@ -560,6 +560,13 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::Lm317,
         },
         PaletteEntry {
+            name: "LM1117 regulator (3.3 V, low dropout)",
+            group: "Voltage regulators",
+            make: || ComponentKind::Regulator {
+                part: RegulatorPart::Lm1117x33,
+            },
+        },
+        PaletteEntry {
             name: "7812 regulator (12 V)",
             group: "Voltage regulators",
             make: || ComponentKind::Regulator {

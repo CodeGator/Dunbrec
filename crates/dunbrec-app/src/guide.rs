@@ -235,9 +235,9 @@ const GUIDE: &[Section] = &[
              and output work down to ground.",
             "• Comparators: The LM393, one of the two in the chip. Its output only pulls \
              down, so it needs a resistor to a positive voltage.",
-            "• Voltage regulators: The 7805, 7812 and 7815, the negative 7905, 7912 and 7915, \
-             the adjustable LM317 and LM337, and the TL431 shunt regulator. A positive one needs about 2 V more at IN than \
-             it gives out; a negative one needs IN that much further below zero. The pins of the \
+            "• Voltage regulators: The LM1117 (3.3 V, low dropout), the 7805, 7812 and 7815, the negative 7905, 7912 and 7915, \
+             the adjustable LM317 and LM337, and the TL431 shunt regulator. A 78xx needs about 2 V more at IN than \
+             it gives out (the LM1117 about 1.2 V); a negative one needs IN that much further below zero. The pins of the \
              negative ones are not in the order of the positive ones.",
             "• Timers and clocks: The NE555 timer, its CMOS version the TLC555, and a clock \
              source.",

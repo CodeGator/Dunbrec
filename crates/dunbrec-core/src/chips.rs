@@ -508,6 +508,11 @@ struct RegulatorFigures {
     quiescent_resistor: f64,
     /// Current out of the adjustment pin (A).
     adjust_current: Option<f64>,
+    /// How far the error amplifier's output stops short of the input (V),
+    /// which with the pass transistor's drop makes the dropout voltage.
+    headroom: f64,
+    /// The resistor that senses the load current for the limiter (Ω).
+    sense: f64,
     /// Resistance that makes the output sag with load (Ω).
     output_resistance: f64,
     /// The chip's own divider from its output to its reference pin (Ω), for a
@@ -528,6 +533,8 @@ const LM7805: RegulatorFigures = RegulatorFigures {
     ports: LM7805_PORTS,
     reference_pin: "com",
     reference: 5.006,
+    headroom: 1.5,
+    sense: 0.3,
     quiescent_to: "com",
     quiescent_resistor: 118.0,
     adjust_current: None,
@@ -544,6 +551,8 @@ const LM317: RegulatorFigures = RegulatorFigures {
     ports: LM317_PORTS,
     reference_pin: "adj",
     reference: 1.252,
+    headroom: 1.5,
+    sense: 0.3,
     quiescent_to: "out",
     quiescent_resistor: 140.0,
     adjust_current: Some(50e-6),
@@ -600,6 +609,23 @@ const LM7815: RegulatorFigures = series_78(
     ["D7815", "Z7815", "DL7815", "QP7815", "QS7815"],
 );
 
+/// TI SNVS135 (LM1117-3.3): a low-dropout regulator, about 1.2 V at 800 mA,
+/// with its own current limit of about 1.5 A and 5 mA of supply current.
+const LM1117_3V3: RegulatorFigures = RegulatorFigures {
+    name: "LM1117_3V3",
+    title: "LM1117 3.3 V low-dropout regulator (Dunbrec's model)",
+    ports: &["gnd", "out", "in"],
+    reference_pin: "gnd",
+    reference: 3.304,
+    headroom: 0.8,
+    sense: 0.45,
+    quiescent_to: "gnd",
+    quiescent_resistor: 118.0,
+    divider: Some(3.3e3),
+    models: ["D1117", "Z1117", "DL1117", "QP1117", "QS1117"],
+    ..LM7805
+};
+
 /// One of the regulators that [`RegulatorPart`] names.
 ///
 /// A negative one is a positive one with every voltage and current turned
@@ -615,6 +641,7 @@ pub fn regulator_circuit(part: RegulatorPart) -> ChipCircuit {
     const PORTS_79: &[&str] = &["com", "in", "out"];
     const PORTS_337: &[&str] = &["adj", "in", "out"];
     match part {
+        P::Lm1117x33 => regulator(&LM1117_3V3),
         P::Lm7812 => regulator(&LM7812),
         P::Lm7815 => regulator(&LM7815),
         P::Lm7905 => mirrored(regulator(&positive(
@@ -758,7 +785,7 @@ fn regulator(f: &RegulatorFigures) -> ChipCircuit {
     // pin.
     let copy = || K::Vcvs { gain: 1.0 };
     c.add("EIN", copy(), &["cin", com, "in", com]);
-    c.v("VHI", "cin", "hi", 1.5);
+    c.v("VHI", "cin", "hi", f.headroom);
     c.diode("DHI", "g", "hi", d);
     c.v("VLO", com, "lo", 2.0);
     c.diode("DLO", "lo", "g", d);
@@ -770,7 +797,7 @@ fn regulator(f: &RegulatorFigures) -> ChipCircuit {
     // The pass transistor, the resistor that senses its current, and the one
     // behind the sensed output that makes the load regulation.
     c.bjt("QPASS", Polarity::N, ["in", "b", "e1"], pass);
-    c.r("RSENSE", "e1", "e2", 0.3);
+    c.r("RSENSE", "e1", "e2", f.sense);
     c.r("ROUT", "e2", "out", f.output_resistance);
     // The current limit: the base is held no further above the output than
     // 0.74 V and a diode drop, which about 2.2 A uses up in the transistor
@@ -977,6 +1004,7 @@ mod tests {
             regulator_circuit(RegulatorPart::Lm7812),
             regulator_circuit(RegulatorPart::Lm7915),
             regulator_circuit(RegulatorPart::Lm337),
+            regulator_circuit(RegulatorPart::Lm1117x33),
         ];
         for c in &circuits {
             let text = c.spice();

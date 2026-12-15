@@ -639,6 +639,9 @@ const LM7805: &[PinDef] = &[pin("IN", -5, 0), pin("GND", 0, 4), pin("OUT", 5, 0)
 /// LM317 pins in package order (pin 1 to pin 3).
 const LM317: &[PinDef] = &[pin("ADJ", 0, 4), pin("OUT", 5, 0), pin("IN", -5, 0)];
 
+/// LM1117 pins in package order (pin 1 to pin 3).
+const LM1117: &[PinDef] = &[pin("GND", 0, 4), pin("OUT", 5, 0), pin("IN", -5, 0)];
+
 /// 79xx pins in package order: not the order of a 78xx.
 const LM79XX: &[PinDef] = &[pin("GND", 0, 4), pin("IN", -5, 0), pin("OUT", 5, 0)];
 /// LM337 pins in package order: not the order of an LM317.
@@ -769,6 +772,8 @@ pub fn thermistor_resistance(r25: f64, beta: f64, celsius: f64) -> f64 {
 /// own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum RegulatorPart {
+    /// The LM1117 in its 3.3 V version, a low-dropout regulator.
+    Lm1117x33,
     Lm7812,
     Lm7815,
     Lm7905,
@@ -778,7 +783,8 @@ pub enum RegulatorPart {
 }
 
 impl RegulatorPart {
-    pub const ALL: [RegulatorPart; 6] = [
+    pub const ALL: [RegulatorPart; 7] = [
+        Self::Lm1117x33,
         Self::Lm7812,
         Self::Lm7815,
         Self::Lm7905,
@@ -790,6 +796,7 @@ impl RegulatorPart {
     /// The name of its SPICE subcircuit.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Lm1117x33 => "LM1117_3V3",
             Self::Lm7812 => "LM7812",
             Self::Lm7815 => "LM7815",
             Self::Lm7905 => "LM7905",
@@ -802,6 +809,7 @@ impl RegulatorPart {
     /// What is printed on the symbol.
     pub fn marking(self) -> &'static str {
         match self {
+            Self::Lm1117x33 => "1117-3.3",
             Self::Lm337 => "337",
             other => &other.name()[2..],
         }
@@ -2026,6 +2034,7 @@ impl ComponentKind {
                 RegulatorPart::Lm7812 | RegulatorPart::Lm7815 => LM7805,
                 RegulatorPart::Lm7905 | RegulatorPart::Lm7912 | RegulatorPart::Lm7915 => LM79XX,
                 RegulatorPart::Lm337 => LM337,
+                RegulatorPart::Lm1117x33 => LM1117,
             },
             ComponentKind::Electrolytic { .. } => TWO_TERMINAL,
             ComponentKind::Connector { form, .. } => match form {

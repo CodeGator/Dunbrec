@@ -12,7 +12,8 @@ quotes; git has those.
   part search with voltage and current (`part_search.rs`, "5V regulator, 1A"; the figures are from memory, not checked against data sheets);
   the parts list as a bill of materials (`bom.rs`: supplier search links, typed unit prices kept in the settings, cost totals, no live prices);
   and parts made from a SPICE subcircuit (`ComponentKind::Subcircuit`, `dunbrec_core::subcircuit`, palette button "Part from SPICE file…", "My parts" in the settings; file version 2).
-  Datasheet-driven models are put aside by the user. Next on the roadmap: the "New parts" list.
+  Also the LM1117-3.3 regulator (`RegulatorPart::Lm1117x33`; figures from typical data sheet values, not checked; no example yet).
+  Datasheet-driven models are put aside by the user. Next on the roadmap: the rest of the "New parts" list.
   In 0.18.0 (the layout work was seen in the app only in part): Edit > Layout circuit… asks for the flow and the labels (`tidy::Options`, kept in
   settings) and draws every example (38) and imports of up to 150 parts, with chips, relays, buses of
   switches or lights, and parts of one or two pins beside a chip; other buses become plain wires.

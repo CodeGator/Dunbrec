@@ -111,6 +111,7 @@ pub(crate) fn facts_of(name: &str) -> Option<Facts> {
     use Volts::{Adjustable, Fixed, Rating};
     match name {
         "7805 regulator (5 V)" => facts(Fixed(5.0), Some(1.5)),
+        "LM1117 regulator (3.3 V, low dropout)" => facts(Fixed(3.3), Some(0.8)),
         "7812 regulator (12 V)" => facts(Fixed(12.0), Some(1.5)),
         "7815 regulator (15 V)" => facts(Fixed(15.0), Some(1.5)),
         "7905 regulator (-5 V)" => facts(Fixed(-5.0), Some(1.5)),

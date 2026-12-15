@@ -287,6 +287,7 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("lm7912", "default", "the word default"),
     ("lm7915", "default", "the word default"),
     ("lm337", "default", "the word default"),
+    ("lm1117", "default", "the word default"),
     (
         "electrolytic",
         "100u@25",
@@ -433,6 +434,7 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
         "lm386" => (K::Lm386, "LM386 audio amplifier".to_string()),
         "lm7805" => (K::Lm7805, "7805 regulator".to_string()),
         "lm317" => (K::Lm317, "LM317 regulator".to_string()),
+        "lm1117" | "lm1117-3.3" | "lm1117-33" => regulator(RegulatorPart::Lm1117x33),
         "lm7812" => regulator(RegulatorPart::Lm7812),
         "lm7815" => regulator(RegulatorPart::Lm7815),
         "lm7905" => regulator(RegulatorPart::Lm7905),
@@ -611,6 +613,7 @@ fn usual_word(word: &str) -> &str {
         "7912" => "lm7912",
         "7915" => "lm7915",
         "337" => "lm337",
+        "1117" | "lm1117-3v3" => "lm1117",
         "xfmr" => "transformer",
         "opto-coupler" | "opto" | "optoisolator" | "opto-isolator" | "pc817" => "optocoupler",
         "spdt-relay" | "relay-spdt" => "relay",
