@@ -166,6 +166,7 @@ fn item(kind: &K) -> Option<Item> {
         | K::Tl431
         | K::LogicSwitch { .. } => (kind_name(kind), String::new()),
         K::Mcu { chip, .. } => ("Microcontroller", chip.name().to_string()),
+        K::DipSwitch { ways, .. } => (kind_name(kind), format!("{ways}-way")),
         K::Subcircuit(part) => (kind_name(kind), part.name.clone()),
         K::Cd4066 { .. } => ("Quad analog switch", value_text(kind)),
         K::Hc4051 { .. } | K::Uln2003 | K::Max7219 { .. } | K::Hc595 | K::LogicIc { .. } => {

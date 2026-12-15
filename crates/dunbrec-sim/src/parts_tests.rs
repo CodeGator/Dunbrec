@@ -477,6 +477,53 @@ fn an_rgb_led_lights_each_colour_as_its_own_led_does() {
 }
 
 #[test]
+fn each_switch_of_a_dip_switch_joins_its_own_pair_of_pins() {
+    // 4-way, the first and third closed. Pins 1 to 4 are fed from 5 V through
+    // 1 kΩ; pins 8 to 5 are the far ends, each with 1 kΩ to ground.
+    let mut b =
+        NetlistBuilder::new().element("V1", K::VoltageSource { waveform: dc(5.0) }, &["s", "0"]);
+    for (k, (near, far)) in [("a", "e"), ("b", "f"), ("c", "g"), ("d", "h")]
+        .into_iter()
+        .enumerate()
+    {
+        b = b
+            .element(
+                &format!("Rn{k}"),
+                K::Resistor { resistance: 1e3 },
+                &["s", near],
+            )
+            .element(
+                &format!("Rf{k}"),
+                K::Resistor { resistance: 1e3 },
+                &[far, "0"],
+            );
+    }
+    let netlist = b
+        .element(
+            "SW1",
+            K::DipSwitch {
+                ways: 4,
+                closed: 0b0101,
+                r_on: 0.01,
+                r_off: 1e9,
+            },
+            &["a", "b", "c", "d", "e", "f", "g", "h"],
+        )
+        .build();
+    let circuit = Circuit::from_netlist(&netlist, &ModelLibrary::new()).unwrap();
+    let op = operating_point(&circuit).unwrap();
+    // Pin 1 (a) to pin 8 (e), pin 3 (c) to pin 6 (g).
+    for (net, closed) in [("e", true), ("f", false), ("g", true), ("h", false)] {
+        let v = op.voltage_by_name(net).unwrap();
+        if closed {
+            assert!((v - 2.5).abs() < 0.01, "{net}: {v}");
+        } else {
+            assert!(v.abs() < 0.01, "{net}: {v}");
+        }
+    }
+}
+
+#[test]
 fn only_the_digit_whose_common_pin_is_selected_lights() {
     use dunbrec_core::{CommonPin, LedColour};
     for common in CommonPin::ALL {

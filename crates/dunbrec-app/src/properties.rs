@@ -312,6 +312,12 @@ impl Properties {
                 led_colour(ui, id, colour)
             }
             ComponentKind::RgbLed { common } => rgb_led(ui, id, common),
+            ComponentKind::DipSwitch {
+                ways,
+                closed,
+                r_on,
+                r_off,
+            } => self.dip_switch(ui, id, *ways, closed, [r_on, r_off]),
             kind @ (ComponentKind::SevenSegment { .. } | ComponentKind::FourDigit { .. }) => {
                 digit_display(ui, id, kind)
             }
@@ -488,6 +494,35 @@ impl Properties {
         let b = ui.checkbox(momentary, "").changed();
         ui.end_row();
         a | b
+            | self.value(ui, id, "On resistance", "Ω", r_on)
+            | self.value(ui, id, "Off resistance", "Ω", r_off)
+    }
+
+    /// A DIP switch: a box to tick for each of its switches.
+    fn dip_switch(
+        &mut self,
+        ui: &mut Ui,
+        id: ComponentId,
+        ways: u8,
+        closed: &mut u8,
+        [r_on, r_off]: [&mut f64; 2],
+    ) -> bool {
+        let mut changed = false;
+        for k in 0..ways.min(8) {
+            ui.label(format!("Switch {} closed", k + 1));
+            let mut on = *closed >> k & 1 == 1;
+            if ui.checkbox(&mut on, "").changed() {
+                *closed ^= 1 << k;
+                changed = true;
+            }
+            ui.end_row();
+        }
+        help_row(
+            ui,
+            "Each switch joins a pin on the left to the one across from it. While the \
+             circuit is shown, double-click a switch to flip it.",
+        );
+        changed
             | self.value(ui, id, "On resistance", "Ω", r_on)
             | self.value(ui, id, "Off resistance", "Ω", r_off)
     }
@@ -1759,6 +1794,7 @@ pub(crate) fn kind_name(kind: &ComponentKind) -> &'static str {
         ComponentKind::LedBar { .. } => "LED bar display",
         ComponentKind::SevenSegment { .. } => "7-segment display",
         ComponentKind::RgbLed { .. } => "RGB LED",
+        ComponentKind::DipSwitch { .. } => "DIP switch",
         ComponentKind::FourDigit { .. } => "4-digit 7-segment display",
         ComponentKind::Mcu {
             chip: Chip::Atmega328p,

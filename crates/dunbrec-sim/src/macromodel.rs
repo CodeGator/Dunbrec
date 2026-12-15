@@ -484,6 +484,35 @@ pub(crate) fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
     })
 }
 
+/// A DIP switch: one switch for each of its ways, between pin `k` and the
+/// pin across from it.
+pub(crate) fn dip_switch(ways: u8, closed: u8, r_on: f64, r_off: f64) -> MacroModel {
+    const PORTS_4: &[&str] = &["1", "2", "3", "4", "8", "7", "6", "5"];
+    const PORTS_8: &[&str] = &[
+        "1", "2", "3", "4", "5", "6", "7", "8", "16", "15", "14", "13", "12", "11", "10", "9",
+    ];
+    const NAMES: [&str; 8] = ["S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"];
+    let ports = if ways == 4 { PORTS_4 } else { PORTS_8 };
+    let n = usize::from(ways.min(8));
+    let mut e = Elements(Vec::new());
+    for k in 0..n {
+        let kind = ComponentKind::Switch {
+            closed: closed >> k & 1 == 1,
+            r_on,
+            r_off,
+            momentary: false,
+        };
+        e.add(NAMES[k], kind, &[ports[k], ports[n + k]]);
+    }
+    MacroModel {
+        ports,
+        elements: e.0,
+        models: ModelLibrary::new(),
+        lamps: 0,
+        through: None,
+    }
+}
+
 /// A loudspeaker: its voice coil's resistance, then its inductance.
 pub(crate) fn speaker(impedance: f64) -> MacroModel {
     let mut e = Elements(Vec::new());

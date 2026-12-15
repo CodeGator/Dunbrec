@@ -367,6 +367,7 @@ pub(crate) fn worked_by_eye(netlist: &Netlist) -> bool {
                 | K::Relay { .. }
                 | K::Switch { .. }
                 | K::MultiSwitch { .. }
+                | K::DipSwitch { .. }
                 | K::LogicSwitch { .. }
         )
     })

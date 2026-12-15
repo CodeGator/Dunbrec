@@ -434,6 +434,7 @@ pub(crate) fn symbol_styled(kind: &ComponentKind, zener: bool) -> Symbol {
         // The digit itself is drawn from `segment_area`.
         ComponentKind::SevenSegment { common, .. } => seven_segment(&mut p, kind, *common),
         ComponentKind::RgbLed { common } => rgb_led(&mut p, kind, *common),
+        ComponentKind::DipSwitch { ways, closed, .. } => dip_switch(&mut p, *ways, *closed),
         ComponentKind::FourDigit { common, .. } => four_digit(&mut p, kind, *common),
         ComponentKind::Bjt { polarity, .. } => bjt(&mut p, *polarity),
         ComponentKind::Mosfet { polarity, .. } => mosfet(&mut p, *polarity),
@@ -1304,6 +1305,51 @@ fn controlled_source(p: &mut Vec<Prim>, kind: &ComponentKind) -> Pos2 {
     pos2(0.2, 0.0)
 }
 
+/// A point of the schematic in a component's own coordinates: the opposite
+/// of [`to_schematic`].
+pub(crate) fn from_schematic(c: &Component, p: Pos2) -> Pos2 {
+    let (x, y) = (p.x - c.position.x as f32, p.y - c.position.y as f32);
+    let (x, y) = match c.rotation {
+        Rotation::R0 => (x, y),
+        Rotation::R90 => (y, -x),
+        Rotation::R180 => (-x, -y),
+        Rotation::R270 => (-y, x),
+    };
+    pos2(if c.mirrored { -x } else { x }, y)
+}
+
+/// Which switch of a DIP switch is at `p` (in the component's own
+/// coordinates), if any: the rows are two apart.
+pub(crate) fn dip_lever_at(ways: u8, p: Pos2) -> Option<usize> {
+    let n = f32::from(ways);
+    let row = ((p.y + n - 1.0) / 2.0).round();
+    let centre = 2.0 * row - (n - 1.0);
+    ((0.0..n).contains(&row) && p.x.abs() <= 4.5 && (p.y - centre).abs() <= 1.0)
+        .then_some(row as usize)
+}
+
+/// A DIP switch: a row for each switch, its blade down when open and across
+/// when closed, between the pins' numbers.
+fn dip_switch(p: &mut Vec<Prim>, ways: u8, closed: u8) -> Pos2 {
+    let n = i32::from(ways);
+    let top = -(n as f32);
+    p.push(rect(-2.6, top, 2.6, n as f32));
+    for k in 0..n {
+        let y = (2 * k - (n - 1)) as f32;
+        p.push(line(&[(-4.0, y), (-2.6, y)]));
+        p.push(line(&[(2.6, y), (4.0, y)]));
+        p.push(line(&[(-1.8, y), (-1.4, y)]));
+        p.push(line(&[(1.4, y), (1.8, y)]));
+        if closed >> k & 1 == 1 {
+            p.push(line(&[(-1.6, y), (1.6, y)]));
+        } else {
+            p.push(line(&[(-1.6, y), (1.4, y - 0.9)]));
+        }
+    }
+    p.push(text(0.0, top - 0.7, "DIP", 0.6));
+    pos2(0.0, top - 1.6)
+}
+
 /// Apply a component's mirror, rotation and position to a local point.
 pub(crate) fn to_schematic(c: &Component, p: Pos2) -> Pos2 {
     let x = if c.mirrored { -p.x } else { p.x };
@@ -1353,6 +1399,41 @@ pub(crate) fn bounds(c: &Component) -> Rect {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_point_on_a_dip_switch_finds_its_switch_however_it_is_turned() {
+        use dunbrec_core::{ComponentKind as K, Rotation, Schematic};
+        for (rotation, mirrored) in [
+            (Rotation::R0, false),
+            (Rotation::R90, false),
+            (Rotation::R180, true),
+            (Rotation::R270, true),
+        ] {
+            let mut s = Schematic::new();
+            let id = s.add_component(
+                K::DipSwitch {
+                    ways: 8,
+                    closed: 0,
+                    r_on: 0.01,
+                    r_off: 1e9,
+                },
+                dunbrec_core::Point::new(30, 40),
+            );
+            let c = s.component_mut(id).unwrap();
+            c.rotation = rotation;
+            c.mirrored = mirrored;
+            let c = s.component(id).unwrap();
+            for k in 0..8usize {
+                let local = pos2(0.5, (2 * k) as f32 - 7.0);
+                let there = to_schematic(c, local);
+                let back = from_schematic(c, there);
+                assert!((back - local).length() < 1e-4, "{rotation:?}");
+                assert_eq!(dip_lever_at(8, back), Some(k));
+            }
+            assert_eq!(dip_lever_at(8, pos2(0.0, 12.0)), None);
+            assert_eq!(dip_lever_at(8, pos2(9.0, 0.0)), None);
+        }
+    }
+
     use super::*;
     use crate::library::palette;
     use dunbrec_core::{ComponentId, Point};

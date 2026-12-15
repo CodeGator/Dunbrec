@@ -650,6 +650,41 @@ const LM7805: &[PinDef] = &[pin("IN", -5, 0), pin("GND", 0, 4), pin("OUT", 5, 0)
 const LM317: &[PinDef] = &[pin("ADJ", 0, 4), pin("OUT", 5, 0), pin("IN", -5, 0)];
 
 /// LM1117 pins in package order (pin 1 to pin 3).
+/// The numbers of switches a DIP switch comes with here.
+pub const DIP_WAYS: [u8; 2] = [4, 8];
+
+/// A 4-way DIP switch: pins 1 to 4 down the left, 8 to 5 down the right, each
+/// across from the one it switches to.
+const DIP4: &[PinDef] = &[
+    pin("1", -4, -3),
+    pin("2", -4, -1),
+    pin("3", -4, 1),
+    pin("4", -4, 3),
+    pin("8", 4, -3),
+    pin("7", 4, -1),
+    pin("6", 4, 1),
+    pin("5", 4, 3),
+];
+/// An 8-way one: pins 1 to 8 down the left, 16 to 9 down the right.
+const DIP8: &[PinDef] = &[
+    pin("1", -4, -7),
+    pin("2", -4, -5),
+    pin("3", -4, -3),
+    pin("4", -4, -1),
+    pin("5", -4, 1),
+    pin("6", -4, 3),
+    pin("7", -4, 5),
+    pin("8", -4, 7),
+    pin("16", 4, -7),
+    pin("15", 4, -5),
+    pin("14", 4, -3),
+    pin("13", 4, -1),
+    pin("12", 4, 1),
+    pin("11", 4, 3),
+    pin("10", 4, 5),
+    pin("9", 4, 7),
+];
+
 const LM1117: &[PinDef] = &[pin("GND", 0, 4), pin("OUT", 5, 0), pin("IN", -5, 0)];
 
 /// 79xx pins in package order: not the order of a 78xx.
@@ -1243,6 +1278,16 @@ pub enum ComponentKind {
     MultiSwitch {
         form: SwitchForm,
         thrown: bool,
+        r_on: f64,
+        r_off: f64,
+    },
+    /// A DIP switch: `ways` separate on/off switches in one package, the ones
+    /// whose bit is set in `closed` (the first is bit 0) closed. Pin `k` is
+    /// joined to the pin across from it, where the part has `ways * 2` pins
+    /// numbered round the package. See [`DIP_WAYS`].
+    DipSwitch {
+        ways: u8,
+        closed: u8,
         r_on: f64,
         r_off: f64,
     },
@@ -2010,6 +2055,8 @@ impl ComponentKind {
                 SwitchForm::Dpst => DPST,
                 SwitchForm::Dpdt => DPDT,
             },
+            ComponentKind::DipSwitch { ways: 4, .. } => DIP4,
+            ComponentKind::DipSwitch { .. } => DIP8,
             ComponentKind::Potentiometer { .. } => POT,
             ComponentKind::Relay { form, .. } => match form {
                 RelayForm::Spdt => RELAY_SPDT,
@@ -2095,6 +2142,7 @@ impl ComponentKind {
             ComponentKind::Bjt { .. } => "Q",
             ComponentKind::Mosfet { .. } => "M",
             ComponentKind::Switch { .. } | ComponentKind::MultiSwitch { .. } => "S",
+            ComponentKind::DipSwitch { .. } => "SW",
             ComponentKind::Potentiometer { .. } => "RV",
             ComponentKind::Relay { .. } => "K",
             ComponentKind::Transformer { .. } => "T",
@@ -2549,6 +2597,11 @@ impl Schematic {
                 part.check()?;
             }
         }
+        if self.components.iter().any(|c| {
+            matches!(&c.kind, ComponentKind::DipSwitch { ways, .. } if !DIP_WAYS.contains(ways))
+        }) {
+            return Err("a DIP switch has a number of switches that there is no part for");
+        }
         let crowded = |c: &Component| matches!(&c.kind, ComponentKind::Antenna { stations } if stations.len() > MAX_STATIONS);
         if self.components.iter().any(crowded) {
             return Err("an antenna has too many stations");
@@ -2724,6 +2777,38 @@ impl Schematic {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dip_switch_has_a_pin_across_from_each_of_its_switches() {
+        for ways in DIP_WAYS {
+            let kind = ComponentKind::DipSwitch {
+                ways,
+                closed: 0,
+                r_on: 0.01,
+                r_off: 1e9,
+            };
+            let pins = kind.pins();
+            let n = usize::from(ways);
+            assert_eq!(pins.len(), 2 * n);
+            for k in 0..n {
+                assert_eq!(pins[k].offset.y, pins[n + k].offset.y);
+                assert_eq!(pins[k].offset.x, -pins[n + k].offset.x);
+                // Pin numbers go round the package.
+                assert_eq!(pins[n + k].name, (2 * n - k).to_string());
+            }
+        }
+        let mut s = Schematic::new();
+        s.add_component(
+            ComponentKind::DipSwitch {
+                ways: 5,
+                closed: 0,
+                r_on: 0.01,
+                r_off: 1e9,
+            },
+            Point::new(0, 0),
+        );
+        assert!(s.check().is_err());
+    }
+
     use super::*;
     use approx::assert_relative_eq;
 

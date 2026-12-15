@@ -459,6 +459,12 @@ fn write_netlist(
                 r_off,
                 ..
             } => switch(d, &n, *closed, *r_on, *r_off),
+            K::DipSwitch {
+                ways,
+                closed,
+                r_on,
+                r_off,
+            } => dip_switch(d, &n, *ways, *closed, *r_on, *r_off),
             K::Potentiometer { resistance, wiper } => potentiometer(d, &n, *resistance, *wiper),
             K::Vcvs { gain } => format!(
                 "{} {} {} {} {} {}",
@@ -819,6 +825,26 @@ fn multi_switch(
     text
 }
 
+/// A DIP switch, as the resistance each of its switches has now.
+fn dip_switch(d: &str, n: &[String], ways: u8, closed: u8, r_on: f64, r_off: f64) -> String {
+    let name = element_name('R', d);
+    let ways = usize::from(ways);
+    let mut text = format!("* DIP switch {d}");
+    for k in 0..ways.min(n.len() / 2) {
+        let r = if closed >> k & 1 == 1 { r_on } else { r_off };
+        let _ = write!(
+            text,
+            "
+{name}_{} {} {} {}",
+            k + 1,
+            n[k],
+            n[ways + k],
+            num(r)
+        );
+    }
+    text
+}
+
 /// A switch, as the resistance it has now.
 fn switch(d: &str, n: &[String], closed: bool, r_on: f64, r_off: f64) -> String {
     let (r, state) = if closed {
@@ -958,6 +984,21 @@ mod tests {
         assert_eq!(import(&text).unwrap().parts.len(), 3);
         let text = written(CommonPin::Anode);
         assert!(text.contains("DLED1_B com b DUNBREC_LED_BLUE"), "{text}");
+    }
+
+    #[test]
+    fn a_dip_switch_is_written_as_a_resistance_for_each_switch() {
+        let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+        let kind = K::DipSwitch {
+            ways: 4,
+            closed: 0b0010,
+            r_on: 0.01,
+            r_off: 1e9,
+        };
+        let text = export(&lone_part(kind, &names), "dip", &[]).unwrap();
+        assert!(text.contains("RSW1_1 0 e 1e9"), "{text}");
+        assert!(text.contains("RSW1_2 b f 1e-2"), "{text}");
+        assert!(text.contains("RSW1_4 d h 1e9"), "{text}");
     }
 
     #[test]

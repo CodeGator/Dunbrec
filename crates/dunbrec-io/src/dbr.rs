@@ -91,6 +91,7 @@ fn needs_version_2(schematic: &Schematic) -> bool {
                     | ComponentKind::Tl431
                     | ComponentKind::Subcircuit(_)
                     | ComponentKind::RgbLed { .. }
+                    | ComponentKind::DipSwitch { .. }
                     | ComponentKind::Hc4051 { .. }
             )
         })

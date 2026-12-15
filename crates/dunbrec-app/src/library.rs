@@ -244,6 +244,16 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             make: || ComponentKind::relay(RelayForm::Dpdt, 5.0),
         },
         PaletteEntry {
+            name: "DIP switch, 4-way",
+            group: "Switches and relays",
+            make: || dip_switch(4),
+        },
+        PaletteEntry {
+            name: "DIP switch, 8-way",
+            group: "Switches and relays",
+            make: || dip_switch(8),
+        },
+        PaletteEntry {
             name: "CD4066 analog switch",
             group: "Switches and relays",
             make: || ComponentKind::Cd4066 {
@@ -861,6 +871,16 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
     P
 }
 
+/// A DIP switch of `ways` switches, all open.
+fn dip_switch(ways: u8) -> ComponentKind {
+    ComponentKind::DipSwitch {
+        ways,
+        closed: 0,
+        r_on: SWITCH_R_ON,
+        r_off: SWITCH_R_OFF,
+    }
+}
+
 /// Words a part is also found by: other names for it, and the uses someone
 /// might look for it under.
 fn search_words(kind: &ComponentKind) -> &'static str {
@@ -896,6 +916,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
             }
         }
         K::MultiSwitch { .. } => "",
+        K::DipSwitch { .. } => "dip switch bank dipswitch configuration",
         K::Relay { .. } => "switch coil",
         K::OptoCoupler { .. } => "optocoupler optoisolator isolator pc817",
         K::Led { .. } => "light emitting diode",
@@ -1244,6 +1265,8 @@ mod tests {
                 "Push button (normally closed)",
                 "SPDT relay",
                 "DPDT relay",
+                "DIP switch, 4-way",
+                "DIP switch, 8-way",
                 "CD4066 analog switch",
                 "74HC4051 multiplexer"
             ]

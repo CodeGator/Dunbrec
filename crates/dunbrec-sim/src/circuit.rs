@@ -22,7 +22,8 @@ use crate::linalg::{DenseMatrix, LinearSolver};
 use crate::macromodel::{
     CD4066_EDGE, CD4066_R_OFF, Composite, LM393_EDGE, LM393_PORTS, LM393_R_ON, TIMER555_EDGE,
     TIMER555_PORTS, TIMER555_R_OFF, TIMER555_R_ON, TLC555_EDGE, TLC555_R_ON, cd4066, dc_motor,
-    earphone, hc4051, led_display, lm317, lm386, lm393, lm7805, opamp, speaker, timer555, tlc555,
+    dip_switch, earphone, hc4051, led_display, lm317, lm386, lm393, lm7805, opamp, speaker,
+    timer555, tlc555,
 };
 use crate::mcu::{McuPin, McuSpec};
 use crate::microphone::Microphone;
@@ -986,6 +987,20 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             r_on,
             r_off,
         } => multi_switch(e, *form, *thrown, *r_on, *r_off)?,
+        &ComponentKind::DipSwitch {
+            ways,
+            closed,
+            r_on,
+            r_off,
+        } => {
+            check_positive(e, "on resistance", r_on)?;
+            check_positive(e, "off resistance", r_off)?;
+            Box::new(Composite::new(
+                name,
+                dip_switch(ways, closed, r_on, r_off),
+                &e.nodes,
+            )?)
+        }
         ComponentKind::Switch {
             closed,
             r_on,

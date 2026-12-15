@@ -212,8 +212,8 @@ const GUIDE: &[Section] = &[
             "• Passive: Resistors, potentiometers, fixed, electrolytic and variable capacitors, \
              inductors and transformers. An electrolytic has a + pin: Dunbrec warns while \
              running if it is backwards or over its voltage rating.",
-            "• Switches and relays: Switches, push buttons, relays, the CD4066 analog \
-             switch and the 74HC4051 multiplexer. Double-click a switch to change it, even while the circuit is running. A \
+            "• Switches and relays: Switches, push buttons, 4- and 8-way DIP switches, relays, the CD4066 analog \
+             switch and the 74HC4051 multiplexer. Double-click a switch to change it, even while the circuit is running; on a DIP switch, double-click the one you want. A \
              push button stays pressed while you hold the mouse button on it.",
             "• Diodes: General-purpose and zener diodes, specific part numbers such as the \
              1N4148, 1N4001, 1N4007 and 1N5819, a bridge rectifier and an SCR (thyristor). An \

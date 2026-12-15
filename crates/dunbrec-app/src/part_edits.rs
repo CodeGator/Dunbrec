@@ -339,6 +339,8 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("74hc4051", "default", "the word default"),
     ("led", "red", COLOURS),
     ("ledbar", "red", COLOURS),
+    ("dip4", "default", "the word default"),
+    ("dip8", "default", "the word default"),
     ("rgb-cathode", "default", "the word default"),
     ("rgb-anode", "default", "the word default"),
     ("7seg-cathode", "red", COLOURS),
@@ -550,6 +552,18 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
                 format!("{} 10-segment LED bar", colour.name()),
             )
         }
+        "dip4" | "dip8" => {
+            let ways = if word == "dip4" { 4 } else { 8 };
+            (
+                K::DipSwitch {
+                    ways,
+                    closed: 0,
+                    r_on: 0.01,
+                    r_off: 1e9,
+                },
+                format!("{ways}-way DIP switch"),
+            )
+        }
         "rgb-cathode" | "rgb-anode" => {
             let common = if word.ends_with("cathode") {
                 CommonPin::Cathode
@@ -639,6 +653,8 @@ fn usual_word(word: &str) -> &str {
         "pushbutton" => "button",
         "zener" => "diode",
         "arduino" | "mcu" | "microcontroller" => "atmega328p",
+        "dip-switch" | "dip" | "dipswitch" | "dip-4" => "dip4",
+        "dip-8" => "dip8",
         "rgb" | "rgb-led" | "rgb-led-cathode" | "rgb-cc" => "rgb-cathode",
         "rgb-led-anode" | "rgb-ca" => "rgb-anode",
         "7seg_cathode" | "7segment-cathode" | "7seg-cc" => "7seg-cathode",

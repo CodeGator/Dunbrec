@@ -962,6 +962,24 @@ pub(crate) fn toggle_switch(s: &mut Schematic, id: ComponentId) {
     }
 }
 
+/// Flip one switch of a DIP switch.
+pub(crate) fn toggle_dip(s: &mut Schematic, id: ComponentId, lever: usize) {
+    if let Some(c) = s.component_mut(id)
+        && let ComponentKind::DipSwitch { closed, .. } = &mut c.kind
+        && lever < 8
+    {
+        *closed ^= 1 << lever;
+    }
+}
+
+/// The switch of the DIP switch `c` that the point `at` is on.
+fn dip_lever(c: &dunbrec_core::Component, at: Pos2) -> Option<usize> {
+    let ComponentKind::DipSwitch { ways, .. } = c.kind else {
+        return None;
+    };
+    symbols::dip_lever_at(ways, symbols::from_schematic(c, at))
+}
+
 pub(crate) fn delete_items(s: &mut Schematic, items: &BTreeSet<Item>) {
     let items = &expanded(s, items);
     s.components
@@ -1206,6 +1224,9 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         | ComponentKind::Bjt { model, .. }
         | ComponentKind::Mosfet { model, .. } => model.clone(),
         ComponentKind::Switch { closed, .. } => (if *closed { "closed" } else { "open" }).into(),
+        ComponentKind::DipSwitch { ways, closed, .. } => {
+            format!("{ways}-way, {} closed", closed.count_ones())
+        }
         ComponentKind::MultiSwitch { form, thrown, .. } => {
             format!(
                 "{} {}",
@@ -2792,6 +2813,12 @@ impl Canvas {
             }
         }
         if response.double_clicked()
+            && let Some(at) = grid_pointer
+            && let Some(Item::Component(id)) = hit_test(doc.schematic(), at)
+            && let Some(lever) = doc.schematic().component(id).and_then(|c| dip_lever(c, at))
+        {
+            doc.edit(|s| toggle_dip(s, id, lever));
+        } else if response.double_clicked()
             && let Some(Item::Component(id)) =
                 grid_pointer.and_then(|p| hit_test(doc.schematic(), p))
             && matches!(
@@ -3435,13 +3462,15 @@ mod tests {
             .iter()
             .filter(|e| e.group == "Switches and relays")
             // A relay's coil moves it and a CD4066's control pins move it,
-            // not a double click.
+            // not a double click, and a DIP switch is flipped a switch at a
+            // time (`toggle_dip`).
             .filter(|e| {
                 !matches!(
                     (e.make)(),
                     ComponentKind::Relay { .. }
                         | ComponentKind::Cd4066 { .. }
                         | ComponentKind::Hc4051 { .. }
+                        | ComponentKind::DipSwitch { .. }
                 )
             })
             .map(|e| s.add_component((e.make)(), Point::new(0, 0)))
