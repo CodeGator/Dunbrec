@@ -97,4 +97,5 @@ mod tests;
 mod transformer_tests;
 #[cfg(test)]
 mod transient_tests;
+#[cfg(test)]
 mod triac_tests;
