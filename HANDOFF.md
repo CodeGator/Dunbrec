@@ -107,18 +107,10 @@ cargo fmt --all
 ```
 
 - Work branches are named after the version and merged into `main`.
-- "Release to GitHub", asked by the user, means all of these, without stopping to ask between
-  them: merge into `main` and push `main:release`; wait for the workflow to draft the release;
-  check its assets and checksums; publish it (`gh release edit v<version> --draft=false
-  --latest`); branch the next version (next minor number unless told otherwise) from `main`, bump
-  the version, update this file and push the branch; move open pull requests to it
-  (`gh pr edit <number> --base <version>`); then delete the old version branch, here and on
-  GitHub. Stop and say so if a check fails.
-- Delete it only if no open pull request targets it and all its commits are in `main`. GitHub's
-  rule "No force push or deletion" blocks this for everyone: add that one branch to the rule's
-  exclusions, delete it, and remove the exclusion again, even if deleting failed.
-- Pushing to `main`, `release` or a version branch uses the admin bypass of GitHub's rules, which
-  Git reports; that is expected. A published release and its tag can't be changed.
+- "Release to GitHub", asked by the user: the whole checklist in `CLAUDE.md`, in order, without
+  stopping to ask in between (merge into `main`, push `main:release`, publish the draft, start the
+  next version branch, move pull requests, delete the old branch). Pushes to `main`, `release` and
+  version branches use the admin bypass of GitHub's rules, which Git reports; that is expected.
 
 ## Decisions (agreed with the user)
 
