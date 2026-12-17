@@ -106,11 +106,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
 
-- Work branches are named after the version and merged into `main`.
-- "Release to GitHub", asked by the user: the whole checklist in `CLAUDE.md`, in order, without
-  stopping to ask in between (merge into `main`, push `main:release`, publish the draft, start the
-  next version branch, move pull requests, delete the old branch). Pushes to `main`, `release` and
-  version branches use the admin bypass of GitHub's rules, which Git reports; that is expected.
+Branching and "Release to GitHub": see `CLAUDE.md`.
 
 ## Decisions (agreed with the user)
 
@@ -120,7 +116,6 @@ cargo fmt --all
 - Publisher CodeGator; GPL-3.0-only. Own AVR emulator, ATmega328P first.
 - Nothing is copied from the `storytold` organisation's repositories (copyright). The one copied
   file, the release workflow, was rewritten in 0.7.0; older commits and tags still hold it.
-- Explain technical options in plain terms, recommend one, and get agreement before planning it.
 - Features still to build are in one list, [docs/roadmap.md](docs/roadmap.md) (agreed 14 December; it replaced
   `ideas.md` and the parts wish list). Open items below are about the state of
   things, not features. A feature is added to the roadmap, not to another list.
@@ -128,10 +123,7 @@ cargo fmt --all
   branch, under GPL-3.0-only: no sign-off or contributor agreement. Contributors get no write
   access.
 - Never build, run or open in an editor an outside pull request's code before reading it.
-- The README stays a summary with screenshots. The user guide is in the app (Help > User guide,
-  `guide.rs`): change it along with what it describes.
-- Don't search the user's personal folders, or drive their mouse or keyboard, without asking.
-  Window screenshots are fine.
+- The README stays a summary with screenshots; the user guide is in the app (Help > User guide).
 
 **Interface**
 
