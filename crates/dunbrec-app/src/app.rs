@@ -758,17 +758,17 @@ pub(crate) fn describe_diagnostic(schematic: &Schematic, d: &Diagnostic) -> Stri
             format!("More than one part is called {designator}.")
         }
         Diagnostic::ShortedSource { component } => format!(
-            "{} has both pins on the same net, so it drives nothing. Check the wire that joins              its + and − sides.",
+            "{} has both pins on the same net, so it drives nothing. Check the wire that joins its + and − sides.",
             name(*component)
         ),
         Diagnostic::LedWithoutResistor { component } => format!(
-            "{} is connected straight across a supply with no resistor, so nothing limits its              current. Put a resistor in series with it (about 330 Ω for 5 V).",
+            "{} is connected straight across a supply with no resistor, so nothing limits its current. Put a resistor in series with it (about 330 Ω for 5 V).",
             name(*component)
         ),
         Diagnostic::FloatingInput { components } => {
             let names: Vec<_> = components.iter().map(|c| name(*c)).collect();
             format!(
-                "The logic input of {} is not driven by anything, so it may read high or low                  at random. Connect it to a supply, to ground or to an output (a resistor to                  one of them holds it).",
+                "The logic input of {} is not driven by anything, so it may read high or low at random. Connect it to a supply, to ground or to an output (a resistor to one of them holds it).",
                 names.join(", ")
             )
         }
