@@ -53,8 +53,11 @@ next branch exists. The steps:
    the next minor number unless told otherwise. As its first commit, bump the version without
    asking: `version` under `[workspace.package]` in `Cargo.toml`, `Cargo.lock` (cargo updates it
    on build; check with `cargo metadata --locked`) and the version and branch sentences at the top
-   of `HANDOFF.md`. Commit as "Start X.Y.Z: bump the version", and push the branch. The release
-   workflow refuses to build while `Cargo.toml` matches a published release.
+   of `HANDOFF.md`. Stage those files by name and **commit** as "Start X.Y.Z: bump the version",
+   then **push the branch to GitHub** (`git push -u origin <next>`). The release is not done until
+   the bump commit is on GitHub: check with `git status -sb` that the branch is not ahead of
+   `origin/<next>`. The release workflow refuses to build while `Cargo.toml` matches a published
+   release.
 7. **Move open pull requests** to the new branch: `gh pr list`, then `gh pr edit <number> --base
    <next>` for each (contributors open them against the current version branch; Dependabot's come
    to `main`).
@@ -69,4 +72,4 @@ next branch exists. The steps:
    around it: do everything else, then tell the user and ask them to say "try again", warning them
    to answer yes to the prompt.
 9. **Report** what was published (the link), the checksum and workflow results, which branch is
-   current, and anything left undone.
+   current, that the version-bump commit was pushed, and anything left undone.
