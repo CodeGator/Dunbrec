@@ -279,7 +279,7 @@ fn job(ui: &Ui, spans: &[Span], scale: f32, strong: bool) -> LayoutJob {
         } else {
             FontId::new(size, body.family.clone())
         };
-        // There is no bold face: bold text is the brighter colour.
+        // There is no bold face: bold text is the brighter color.
         let color = if strong || span.bold {
             visuals.strong_text_color()
         } else {

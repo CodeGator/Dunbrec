@@ -3,7 +3,7 @@
 use std::f64::consts::TAU;
 
 use dunbrec_core::{
-    ComponentKind as K, DeviceModel, LedColour, ModelKind, ModelLibrary, NetlistBuilder, Waveform,
+    ComponentKind as K, DeviceModel, LedColor, ModelKind, ModelLibrary, NetlistBuilder, Waveform,
 };
 use num_complex::Complex64 as C64;
 
@@ -238,7 +238,7 @@ fn a_rectifier_on_the_secondary_runs_in_few_steps() {
         let diode = || match capacitance {
             Some(_) => K::Diode { model: "D".into() },
             None => K::Led {
-                colour: LedColour::Red,
+                color: LedColor::Red,
             },
         };
         let mut models = ModelLibrary::new();

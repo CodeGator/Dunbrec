@@ -268,8 +268,8 @@ mod tests {
 
     #[test]
     fn large_parts_get_room_and_stubs_that_join_nothing_else() {
-        use dunbrec_core::{CommonPin, LedColour};
-        let colour = LedColour::Red;
+        use dunbrec_core::{CommonPin, LedColor};
+        let color = LedColor::Red;
         let common = CommonPin::Cathode;
         let kinds = [
             ComponentKind::Mcu {
@@ -277,9 +277,9 @@ mod tests {
                 clock: 16e6,
                 chip: Default::default(),
             },
-            ComponentKind::LedBar { colour },
-            ComponentKind::SevenSegment { colour, common },
-            ComponentKind::FourDigit { colour, common },
+            ComponentKind::LedBar { color },
+            ComponentKind::SevenSegment { color, common },
+            ComponentKind::FourDigit { color, common },
             ComponentKind::Cd4066 { r_on: 100.0 },
         ];
         // Every pin on a net of its own, so any two that touched would show,

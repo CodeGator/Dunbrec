@@ -8,7 +8,7 @@
 //! |---|---|
 //! | `--example <n>` | Opens example `n` (counting from 1) in the scratch project |
 //! | `--width <px>`, `--height <px>` | The window's size (800 by 500 at least) |
-//! | `--show <names>` | Comma-separated: a ribbon tab (`edit`, `simulate`, `instruments`, `view`, `window`, `help`), `file` (the backstage), `fold` (the ribbon folded up), an instrument (`scope`, `meter`, `logic`, `spectrum`, `fgen`, `serial`, `debugger`, `bode`, `transfer`, `tracer`), `code` (the first source file beside the schematic), `run` (start the simulation), `guide`, `about`, `shortcuts` |
+//! | `--show <names>` | Comma-separated: a ribbon tab (`edit`, `simulate`, `instruments`, `view`, `window`, `help`), `file` (the backstage), `fold` (the ribbon folded up), an instrument (`scope`, `meter`, `logic`, `spectrum`, `fgen`, `serial`, `debugger`, `bode`, `transfer`, `tracer`), `code` (the first source file beside the schematic), `run` (start the simulation), `guide`, `about`, `shortcuts`, `calculators` (or `calc-ohm`, `calc-divider`, `calc-led`, `calc-rc`, `calc-color`, `calc-list`, with figures typed in) |
 //! | `--probe <slot>=<part>.<pin>` | Connects a probe: slot `scope1` to `scope4`, `logic1` to `logic8` or `spectrum`; for example `scope2=U1.out` |
 
 use std::ffi::OsString;
@@ -204,6 +204,10 @@ impl DunbrecApp {
                 "guide" => self.guide.bring_up(ctx),
                 "about" => self.show_about = true,
                 "shortcuts" => self.show_shortcuts = true,
+                "calculators" => self.calculators.open = true,
+                name if name.starts_with("calc-") => {
+                    self.calculators.demo(&name["calc-".len()..]);
+                }
                 "run" => {}
                 other => eprintln!("Nothing to show called {other:?}"),
             }

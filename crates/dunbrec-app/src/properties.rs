@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use dunbrec_core::Chip;
 use dunbrec_core::{
-    CommonPin, ComponentId, ComponentKind, ConnectorForm, LedColour, LogicIc, MOST_HEADER_PINS,
+    CommonPin, ComponentId, ComponentKind, ConnectorForm, LedColor, LogicIc, MOST_HEADER_PINS,
     ModelKind, Plug, Polarity, RegulatorPart, STATIONS, Schematic, SourceLanguage, Station,
     SwitchForm, Waveform,
     units::{format_ratio, format_value, parse_eng, parse_ratio, parse_spice},
@@ -322,8 +322,8 @@ impl Properties {
                 r
             }
             ComponentKind::LogicLed => false,
-            ComponentKind::Led { colour } | ComponentKind::LedBar { colour } => {
-                led_colour(ui, id, colour)
+            ComponentKind::Led { color } | ComponentKind::LedBar { color } => {
+                led_color(ui, id, color)
             }
             ComponentKind::RgbLed { common } => rgb_led(ui, id, common),
             ComponentKind::DipSwitch {
@@ -1493,10 +1493,10 @@ fn rgb_led(ui: &mut Ui, id: ComponentId, common: &mut CommonPin) -> bool {
         ui,
         match *common {
             CommonPin::Cathode => {
-                "Connect COM to ground. To light a colour, drive its pin (R, G or B) high                  through a resistor of its own: the three need different ones, as blue and                  green drop more than red."
+                "Connect COM to ground. To light a color, drive its pin (R, G or B) high                  through a resistor of its own: the three need different ones, as blue and                  green drop more than red."
             }
             CommonPin::Anode => {
-                "Connect COM to the supply. To light a colour, pull its pin (R, G or B) low                  through a resistor of its own: the three need different ones, as blue and                  green drop more than red."
+                "Connect COM to the supply. To light a color, pull its pin (R, G or B) low                  through a resistor of its own: the three need different ones, as blue and                  green drop more than red."
             }
         },
     );
@@ -1506,12 +1506,12 @@ fn rgb_led(ui: &mut Ui, id: ComponentId, common: &mut CommonPin) -> bool {
 /// A 7-segment display of one digit or four.
 fn digit_display(ui: &mut Ui, id: ComponentId, kind: &mut ComponentKind) -> bool {
     let digits = kind.digit_count();
-    let (ComponentKind::SevenSegment { colour, common }
-    | ComponentKind::FourDigit { colour, common }) = kind
+    let (ComponentKind::SevenSegment { color, common }
+    | ComponentKind::FourDigit { color, common }) = kind
     else {
         unreachable!("a digit display")
     };
-    let recoloured = led_colour(ui, id, colour);
+    let recolored = led_color(ui, id, color);
     ui.label(if digits == 1 {
         "Common pin"
     } else {
@@ -1553,7 +1553,7 @@ fn digit_display(ui: &mut Ui, id: ComponentId, kind: &mut ComponentKind) -> bool
             }
         },
     );
-    recoloured || *common != before
+    recolored || *common != before
 }
 
 /// An op-amp and which one it is.
@@ -1924,16 +1924,16 @@ fn transformer_note(secondary: f64, centre_tapped: bool) -> String {
     )
 }
 
-/// The colour of an LED part, and what that means for wiring it. True if it
+/// The color of an LED part, and what that means for wiring it. True if it
 /// was changed.
-fn led_colour(ui: &mut Ui, id: ComponentId, colour: &mut LedColour) -> bool {
-    ui.label("Colour");
-    let before = *colour;
+fn led_color(ui: &mut Ui, id: ComponentId, color: &mut LedColor) -> bool {
+    ui.label("Color");
+    let before = *color;
     egui::ComboBox::from_id_salt(("led", id))
-        .selected_text(colour.name())
+        .selected_text(color.name())
         .show_ui(ui, |ui| {
-            for c in LedColour::ALL {
-                ui.selectable_value(colour, c, c.name());
+            for c in LedColor::ALL {
+                ui.selectable_value(color, c, c.name());
             }
         });
     ui.end_row();
@@ -1942,11 +1942,11 @@ fn led_colour(ui: &mut Ui, id: ComponentId, colour: &mut LedColour) -> bool {
         &format!(
             "Drops about {} V when lit. Always use a series resistor: about {} Ω from a 5 V \
              supply.",
-            colour.forward_voltage(),
-            colour.resistor_from_5v()
+            color.forward_voltage(),
+            color.resistor_from_5v()
         ),
     );
-    *colour != before
+    *color != before
 }
 
 #[cfg(test)]

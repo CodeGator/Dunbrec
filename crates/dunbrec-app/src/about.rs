@@ -295,9 +295,9 @@ fn grab_bag(ui: &mut egui::Ui, people: Vec<Credit<'_>>) {
             // with a dot.
             let wide = |text: &str| {
                 let font = FontId::proportional(15.0);
-                let colour = ui.visuals().text_color();
+                let color = ui.visuals().text_color();
                 ui.painter()
-                    .layout_no_wrap(text.to_string(), font, colour)
+                    .layout_no_wrap(text.to_string(), font, color)
                     .size()
                     .x
             };
@@ -307,7 +307,7 @@ fn grab_bag(ui: &mut egui::Ui, people: Vec<Credit<'_>>) {
             }
             let name = RichText::new(who.shown()).size(15.0);
             let shown = match who.handle.map(|h| h.1).or(who.url) {
-                // A link keeps the link colour, so it can be seen to be one.
+                // A link keeps the link color, so it can be seen to be one.
                 Some(url) => ui.hyperlink_to(name, url),
                 None => ui.label(name.color(ui.visuals().strong_text_color())),
             };

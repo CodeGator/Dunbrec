@@ -254,6 +254,8 @@ pub(crate) struct DunbrecApp {
     settings_dialog: crate::settings_ui::SettingsDialog,
     /// The window for the temperature of the circuit in front is up.
     temperature_open: bool,
+    /// The calculators window.
+    calculators: crate::calculators::Calculators,
     /// The window for how Layout circuit redraws is up.
     layout_open: bool,
     /// The welcome tour, while it is under way.
@@ -570,6 +572,7 @@ impl DunbrecApp {
             settings,
             settings_dialog: Default::default(),
             temperature_open: false,
+            calculators: Default::default(),
             layout_open: false,
             tour: None,
             confirm_delete: None,

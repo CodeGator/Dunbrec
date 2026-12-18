@@ -44,7 +44,7 @@ use dunbrec_core::units::{format_ratio, format_value, parse_eng, parse_ratio};
 use dunbrec_core::{
     CD4066_DEFAULT_R_ON, Chip, CommonPin, ComponentId, ComponentKind as K, ConnectorForm,
     DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, EARPHONE_CAPACITANCE, GateOp, HC4051_DEFAULT_R_ON,
-    LedColour, LogicIc, MAX7219_DEFAULT_CURRENT, MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind,
+    LedColor, LogicIc, MAX7219_DEFAULT_CURRENT, MICROPHONE_CURRENT, MOST_HEADER_PINS, ModelKind,
     ModelLibrary, Netlist, NodeId, OPAMP_PARTS, Plug, Point, Polarity, RegulatorPart, RelayForm,
     Rotation, Schematic, SwitchForm, Waveform, build_netlist,
 };
@@ -341,16 +341,16 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("bridge", "default", "the word default"),
     ("tl431", "default", "the word default"),
     ("74hc4051", "default", "the word default"),
-    ("led", "red", COLOURS),
-    ("ledbar", "red", COLOURS),
+    ("led", "red", COLORS),
+    ("ledbar", "red", COLORS),
     ("dip4", "default", "the word default"),
     ("dip8", "default", "the word default"),
     ("rgb-cathode", "default", "the word default"),
     ("rgb-anode", "default", "the word default"),
-    ("7seg-cathode", "red", COLOURS),
-    ("7seg-anode", "red", COLOURS),
-    ("4digit-cathode", "red", COLOURS),
-    ("4digit-anode", "red", COLOURS),
+    ("7seg-cathode", "red", COLORS),
+    ("7seg-anode", "red", COLORS),
+    ("4digit-cathode", "red", COLORS),
+    ("4digit-anode", "red", COLORS),
     (
         "atmega328p",
         "none",
@@ -374,7 +374,7 @@ const OPAMPS: &str = "the part, one amplifier: TL072 or NE5532 for audio, LM358 
                       single supply, or uA741";
 
 /// What the value of a LED or display is.
-const COLOURS: &str = "the colour: red, yellow, green, blue or white";
+const COLORS: &str = "the color: red, yellow, green, blue or white";
 
 /// The kinds, values and pin orders, one per line, for the assistant.
 pub(crate) fn help() -> String {
@@ -549,14 +549,14 @@ fn build_kind(word: &str, value: &str) -> Result<(K, String), String> {
             "CD4066 analog switch".to_string(),
         ),
         "led" => {
-            let colour = led_colour(value)?;
-            (K::Led { colour }, format!("{} LED", colour.name()))
+            let color = led_color(value)?;
+            (K::Led { color }, format!("{} LED", color.name()))
         }
         "ledbar" => {
-            let colour = led_colour(value)?;
+            let color = led_color(value)?;
             (
-                K::LedBar { colour },
-                format!("{} 10-segment LED bar", colour.name()),
+                K::LedBar { color },
+                format!("{} 10-segment LED bar", color.name()),
             )
         }
         "dip4" | "dip8" => {
@@ -1266,18 +1266,18 @@ fn push_button(value: &str) -> Result<(K, String), String> {
 
 /// A 7-segment display of one digit or four.
 fn digit_display(word: &str, value: &str) -> Result<(K, String), String> {
-    let colour = led_colour(value)?;
+    let color = led_color(value)?;
     let common = if word.ends_with("cathode") {
         CommonPin::Cathode
     } else {
         CommonPin::Anode
     };
     let (kind, what) = if word.starts_with('7') {
-        (K::SevenSegment { colour, common }, "7-segment display")
+        (K::SevenSegment { color, common }, "7-segment display")
     } else {
-        (K::FourDigit { colour, common }, "4-digit display")
+        (K::FourDigit { color, common }, "4-digit display")
     };
-    Ok((kind, format!("{} {what}, {}", colour.name(), common.name())))
+    Ok((kind, format!("{} {what}, {}", color.name(), common.name())))
 }
 
 /// A microcontroller and its program.
@@ -1318,15 +1318,15 @@ fn transformer_summary(kind: &K) -> String {
     }
 }
 
-/// The colour of a LED: its name, or the word `default` for red.
-fn led_colour(value: &str) -> Result<LedColour, String> {
+/// The color of a LED: its name, or the word `default` for red.
+fn led_color(value: &str) -> Result<LedColor, String> {
     if value.eq_ignore_ascii_case("default") {
-        return Ok(LedColour::Red);
+        return Ok(LedColor::Red);
     }
-    LedColour::ALL
+    LedColor::ALL
         .into_iter()
         .find(|c| c.name().eq_ignore_ascii_case(value))
-        .ok_or_else(|| "the colour is red, yellow, green, blue or white.".into())
+        .ok_or_else(|| "the color is red, yellow, green, blue or white.".into())
 }
 
 /// A square-wave voltage source from `low:high@frequency`.
@@ -4119,7 +4119,7 @@ R1 resistor 47k AUDIO 0
         assert!(matches!(
             p[3].kind,
             K::Led {
-                colour: LedColour::Green
+                color: LedColor::Green
             }
         ));
         for bad in [

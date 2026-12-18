@@ -254,7 +254,7 @@ fn open_page(ctx: &egui::Context, latest: Version) {
     ctx.open_url(egui::OpenUrl::new_tab(page));
 }
 
-/// The colours of news, of good news and of trouble, readable in either
+/// The colors of news, of good news and of trouble, readable in either
 /// theme.
 fn colors(ui: &egui::Ui) -> [Color32; 3] {
     if ui.visuals().dark_mode {

@@ -1,5 +1,5 @@
 //! Message boxes and questions, all drawn the same way: one fixed width, a
-//! coloured icon and a title, the message wrapped in readable type, technical
+//! colored icon and a title, the message wrapped in readable type, technical
 //! detail set apart in its own box, and buttons on the right. Enter presses
 //! the highlighted button and Escape cancels, as in any other program.
 

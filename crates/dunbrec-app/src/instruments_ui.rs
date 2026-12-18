@@ -1,7 +1,7 @@
 //! Instrument windows (oscilloscope, multimeter) and the "bench" state that
 //! connects them to the schematic: which probe is where, and run speed.
 
-// Channels are addressed by number throughout (settings, colours, probes
+// Channels are addressed by number throughout (settings, colors, probes
 // and signals are parallel arrays), so index loops read most clearly.
 
 use crate::float::{self, Spec};
@@ -19,7 +19,7 @@ use crate::canvas::{Marker, NodeMap};
 use crate::logic_ui::{LOGIC_CHANNELS, LOGIC_COLOR, LogicAnalyzer};
 use crate::plot::{Axis, Series, plot_within};
 
-/// Trace colours, as on a classic four-channel scope.
+/// Trace colors, as on a classic four-channel scope.
 pub(crate) const CHANNEL_COLORS: [Color32; CHANNELS] = [
     Color32::from_rgb(250, 210, 30),
     Color32::from_rgb(40, 200, 255),

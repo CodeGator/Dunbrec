@@ -520,7 +520,7 @@ const SEVEN_SEGMENT: &[PinDef] = &[
     pin("COM", 6, 0),
 ];
 
-/// An RGB LED: the three colours' pins, then the common one.
+/// An RGB LED: the three colors' pins, then the common one.
 const RGB_LED: &[PinDef] = &[
     pin("R", -4, -2),
     pin("G", -4, 0),
@@ -1152,9 +1152,9 @@ impl Waveform {
     }
 }
 
-/// The colour of an LED, which also decides how much voltage it needs.
+/// The color of an LED, which also decides how much voltage it needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum LedColour {
+pub enum LedColor {
     Red,
     Yellow,
     Green,
@@ -1162,41 +1162,41 @@ pub enum LedColour {
     White,
 }
 
-impl LedColour {
-    pub const ALL: [LedColour; 5] = [
-        LedColour::Red,
-        LedColour::Yellow,
-        LedColour::Green,
-        LedColour::Blue,
-        LedColour::White,
+impl LedColor {
+    pub const ALL: [LedColor; 5] = [
+        LedColor::Red,
+        LedColor::Yellow,
+        LedColor::Green,
+        LedColor::Blue,
+        LedColor::White,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            LedColour::Red => "red",
-            LedColour::Yellow => "yellow",
-            LedColour::Green => "green",
-            LedColour::Blue => "blue",
-            LedColour::White => "white",
+            LedColor::Red => "red",
+            LedColor::Yellow => "yellow",
+            LedColor::Green => "green",
+            LedColor::Blue => "blue",
+            LedColor::White => "white",
         }
     }
 
-    /// The voltage across a typical LED of this colour at 10 mA.
+    /// The voltage across a typical LED of this color at 10 mA.
     pub fn forward_voltage(self) -> f64 {
         match self {
-            LedColour::Red => 1.9,
-            LedColour::Yellow => 2.0,
-            LedColour::Green => 2.1,
-            LedColour::Blue => 3.0,
-            LedColour::White => 3.1,
+            LedColor::Red => 1.9,
+            LedColor::Yellow => 2.0,
+            LedColor::Green => 2.1,
+            LedColor::Blue => 3.0,
+            LedColor::White => 3.1,
         }
     }
 
     /// A usual series resistor from 5 V, for about 15 mA.
     pub fn resistor_from_5v(self) -> f64 {
         match self {
-            LedColour::Red | LedColour::Yellow | LedColour::Green => 220.0,
-            LedColour::Blue | LedColour::White => 150.0,
+            LedColor::Red | LedColor::Yellow | LedColor::Green => 220.0,
+            LedColor::Blue | LedColor::White => 150.0,
         }
     }
 
@@ -1205,9 +1205,9 @@ impl LedColour {
         // Ideality and series resistance; the saturation current follows from
         // the voltage wanted at 10 mA (at 27 °C).
         let (n, rs) = match self {
-            LedColour::Red | LedColour::Yellow => (2.0, 5.0),
-            LedColour::Green => (2.0, 8.0),
-            LedColour::Blue | LedColour::White => (3.5, 10.0),
+            LedColor::Red | LedColor::Yellow => (2.0, 5.0),
+            LedColor::Green => (2.0, 8.0),
+            LedColor::Blue | LedColor::White => (3.5, 10.0),
         };
         const CURRENT: f64 = 0.010;
         const THERMAL: f64 = 0.025_865;
@@ -1591,19 +1591,19 @@ pub enum ComponentKind {
     /// A light-emitting diode: a real one, which needs a resistor in series
     /// and shines according to its current.
     Led {
-        colour: LedColour,
+        color: LedColor,
     },
-    /// A bar display of ten LEDs in one package, all one colour, each with
+    /// A bar display of ten LEDs in one package, all one color, each with
     /// its own anode and cathode pins.
     LedBar {
-        colour: LedColour,
+        color: LedColor,
     },
     /// Four digits like [`SevenSegment`](Self::SevenSegment) in one package.
     /// Each segment pin serves all four, and each digit has its own common
     /// pin, so a circuit lights one digit at a time, quickly enough that all
     /// of them seem lit.
     FourDigit {
-        colour: LedColour,
+        color: LedColor,
         common: CommonPin,
     },
     /// A red, a green and a blue LED in one package, sharing one common pin.
@@ -1612,9 +1612,9 @@ pub enum ComponentKind {
         common: CommonPin,
     },
     /// A one-digit display of seven bar-shaped LEDs, `a` to `g`, and a
-    /// decimal point, `dp`, all one colour and sharing one common pin.
+    /// decimal point, `dp`, all one color and sharing one common pin.
     SevenSegment {
-        colour: LedColour,
+        color: LedColor,
         common: CommonPin,
     },
 
@@ -2249,28 +2249,28 @@ impl ComponentKind {
         }
     }
 
-    /// For a display made of several real LEDs: their colour, and the anode
+    /// For a display made of several real LEDs: their color, and the anode
     /// and cathode pin of each, in order. Such a part has no single current
     /// through it; each of its LEDs has its own.
-    pub fn led_segments(&self) -> Option<(LedColour, &'static [(usize, usize)])> {
+    pub fn led_segments(&self) -> Option<(LedColor, &'static [(usize, usize)])> {
         match self {
-            ComponentKind::LedBar { colour } => Some((*colour, LED_BAR_SEGMENTS)),
+            ComponentKind::LedBar { color } => Some((*color, LED_BAR_SEGMENTS)),
             ComponentKind::RgbLed { common } => Some((
-                LedColour::Red,
+                LedColor::Red,
                 match common {
                     CommonPin::Cathode => RGB_CATHODE,
                     CommonPin::Anode => RGB_ANODE,
                 },
             )),
-            ComponentKind::SevenSegment { colour, common } => Some((
-                *colour,
+            ComponentKind::SevenSegment { color, common } => Some((
+                *color,
                 match common {
                     CommonPin::Cathode => SEVEN_SEGMENT_CATHODE,
                     CommonPin::Anode => SEVEN_SEGMENT_ANODE,
                 },
             )),
-            ComponentKind::FourDigit { colour, common } => Some((
-                *colour,
+            ComponentKind::FourDigit { color, common } => Some((
+                *color,
                 match common {
                     CommonPin::Cathode => FOUR_DIGIT_CATHODE,
                     CommonPin::Anode => FOUR_DIGIT_ANODE,
@@ -2280,15 +2280,15 @@ impl ComponentKind {
         }
     }
 
-    /// The colour of LED `segment` of a display: that of the display, except
+    /// The color of LED `segment` of a display: that of the display, except
     /// in an RGB LED, whose LEDs are red, green and blue.
-    pub fn segment_colour(&self, segment: usize) -> Option<LedColour> {
-        let (colour, _) = self.led_segments()?;
+    pub fn segment_color(&self, segment: usize) -> Option<LedColor> {
+        let (color, _) = self.led_segments()?;
         Some(match self {
             ComponentKind::RgbLed { .. } => {
-                [LedColour::Red, LedColour::Green, LedColour::Blue][segment.min(2)]
+                [LedColor::Red, LedColor::Green, LedColor::Blue][segment.min(2)]
             }
-            _ => colour,
+            _ => color,
         })
     }
 
@@ -2308,9 +2308,9 @@ impl ComponentKind {
     pub fn segment_name(&self, segment: usize) -> &'static str {
         const NUMBERS: [&str; 10] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
         const LETTERS: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "dp"];
-        const COLOURS: [&str; 3] = ["R", "G", "B"];
+        const COLORS: [&str; 3] = ["R", "G", "B"];
         let names: &[&str] = match self {
-            ComponentKind::RgbLed { .. } => &COLOURS,
+            ComponentKind::RgbLed { .. } => &COLORS,
             ComponentKind::SevenSegment { .. } => &LETTERS,
             ComponentKind::FourDigit { .. } => FOUR_DIGIT_NAMES,
             _ => &NUMBERS,

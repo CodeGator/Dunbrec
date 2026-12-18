@@ -1,7 +1,7 @@
 //! Example schematics, added from the File menu.
 
 use dunbrec_core::{
-    ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColour, LogicIc, Point, Polarity,
+    ComponentId, ComponentKind as K, EARPHONE_CAPACITANCE, LedColor, LogicIc, Point, Polarity,
     RegulatorPart, RelayForm, Rotation, Schematic, Waveform,
 };
 
@@ -458,10 +458,10 @@ pub(crate) fn relay_driver() -> Schematic {
     // The contacts, on a supply of their own.
     wire(&mut s, &[(2, 3), (2, 6)]);
     s.add_label("+12V", Point::new(2, 6));
-    for (from, y, colour) in [(0, -10, LedColour::Green), (4, -5, LedColour::Red)] {
+    for (from, y, color) in [(0, -10, LedColor::Green), (4, -5, LedColor::Red)] {
         wire(&mut s, &[(from, -3), (from, y), (8, y)]);
         place(&mut s, r(1e3), 10, y, Rotation::R0); // (8,y) (12,y)
-        place(&mut s, K::Led { colour }, 16, y, Rotation::R0); // (14,y) (18,y)
+        place(&mut s, K::Led { color }, 16, y, Rotation::R0); // (14,y) (18,y)
         wire(&mut s, &[(12, y), (14, y)]);
         wire(&mut s, &[(18, y), (20, y), (20, y + 1)]);
         place(&mut s, K::Ground, 20, y + 1, Rotation::R0);
@@ -885,7 +885,7 @@ pub(crate) fn arduino_counter() -> Schematic {
     wire(&mut s, &[(-18, -19), (-9, -19), (-9, -13), (-6, -13)]);
     // a to dp at x = 10, level with A to DP; D1 to D4 along y = 0.
     let display = K::FourDigit {
-        colour: LedColour::Red,
+        color: LedColor::Red,
         common: dunbrec_core::CommonPin::Cathode,
     };
     place(&mut s, display, 27, -10, Rotation::R0);
@@ -1124,7 +1124,7 @@ fn decoder_display_with(clock_hz: f64) -> Schematic {
     // The digit, with one resistor on its common pin to keep the current
     // down (a real display takes one for each segment).
     let display = K::SevenSegment {
-        colour: LedColour::Red,
+        color: LedColor::Red,
         common: dunbrec_core::CommonPin::Cathode,
     };
     place(&mut s, display, 18, 0, Rotation::R0); // a at (12,-7), COM (24,0)
@@ -1418,7 +1418,7 @@ pub(crate) fn scr_latch() -> Schematic {
     // The supply, a resistor and the LED, anode first, to the SCR.
     place(&mut s, r(470.0), 10, -8, Rotation::R0); // (8,-8) (12,-8)
     let red = K::Led {
-        colour: LedColour::Red,
+        color: LedColor::Red,
     };
     place(&mut s, red, 16, -8, Rotation::R0); // A (14,-8) K (18,-8)
     place(&mut s, K::Scr, 24, -8, Rotation::R0); // A (22,-8) K (26,-8) G (25,-6)
@@ -1509,7 +1509,7 @@ pub(crate) fn opto_coupler() -> Schematic {
     place(&mut s, source(12.0), 20, 0, Rotation::R0); // (20,-2) (20,2)
     place(&mut s, r(1e3), 14, -8, Rotation::R0); // (12,-8) (16,-8)
     let red = K::Led {
-        colour: LedColour::Red,
+        color: LedColor::Red,
     };
     place(&mut s, red, 8, -8, Rotation::R180); // A (10,-8) K (6,-8)
     wire(&mut s, &[(20, -2), (20, -8), (16, -8)]);

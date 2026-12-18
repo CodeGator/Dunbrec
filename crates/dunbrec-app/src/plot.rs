@@ -1,5 +1,5 @@
 //! A small XY plot widget: linear or logarithmic x axis, 1-2-5 ticks,
-//! several coloured series, and a hover cursor with read-outs.
+//! several colored series, and a hover cursor with read-outs.
 
 use dunbrec_core::units::format_value;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
@@ -16,7 +16,7 @@ pub(crate) struct Axis {
     pub log: bool,
 }
 
-/// Distinct colours for plot series.
+/// Distinct colors for plot series.
 pub(crate) const SERIES_COLORS: [Color32; 6] = [
     Color32::from_rgb(250, 210, 30),
     Color32::from_rgb(40, 200, 255),

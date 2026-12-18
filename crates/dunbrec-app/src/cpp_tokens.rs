@@ -1,4 +1,4 @@
-//! The coloured pieces of an Arduino sketch, for the source view.
+//! The colored pieces of an Arduino sketch, for the source view.
 //!
 //! This is deliberately basic: comments, text, numbers, preprocessor lines,
 //! the words of the C++ language, and the names Arduino and the chip define.
@@ -91,7 +91,7 @@ const KEYWORDS: &[&str] = &[
 ];
 
 /// Functions of Arduino (and the few of avr-libc that sketches often use),
-/// coloured where they are called.
+/// colored where they are called.
 const FUNCTIONS: &[&str] = &[
     "_delay_ms",
     "_delay_us",
@@ -143,7 +143,7 @@ const FUNCTIONS: &[&str] = &[
     "tone",
 ];
 
-/// Objects Arduino provides, coloured like its functions wherever they appear.
+/// Objects Arduino provides, colored like its functions wherever they appear.
 const OBJECTS: &[&str] = &["Serial"];
 
 /// Names Arduino defines. The chip's own registers and bits are recognised
@@ -186,7 +186,7 @@ fn ident(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
 }
 
-/// What colour a whole word gets, if any. `called` says that a `(` follows.
+/// What color a whole word gets, if any. `called` says that a `(` follows.
 fn word_kind(word: &str, called: bool) -> Option<Kind> {
     if KEYWORDS.contains(&word) {
         Some(Kind::Keyword)
@@ -218,7 +218,7 @@ fn quoted_end(b: &[u8], from: usize) -> usize {
     (i + 1).min(b.len())
 }
 
-/// The coloured pieces of one line of a sketch, in order. Gaps are plain.
+/// The colored pieces of one line of a sketch, in order. Gaps are plain.
 ///
 /// `in_comment` says whether the line starts inside a `/* ... */` comment, and
 /// is left saying whether the next one does.
@@ -307,7 +307,7 @@ pub(crate) fn tokenize(line: &str, in_comment: &mut bool) -> Vec<(Range<usize>, 
 mod tests {
     use super::*;
 
-    /// The coloured pieces of a line that starts outside any comment.
+    /// The colored pieces of a line that starts outside any comment.
     fn kinds(line: &str) -> Vec<(&str, Kind)> {
         tokenize(line, &mut false)
             .into_iter()
@@ -316,7 +316,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sketch_line_is_coloured_by_what_its_words_are() {
+    fn a_sketch_line_is_colored_by_what_its_words_are() {
         assert_eq!(
             kinds("  pinMode(LED_BUILTIN, OUTPUT); // the LED"),
             [

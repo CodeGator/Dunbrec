@@ -38,10 +38,11 @@ _Nothing open._
   in the app. Left: a supply shorted through wires only, a net with no DC path to ground, a chip
   without power, an LED on a chip pin with no resistor, fixes that can be applied with a click.
 - [ ] Guided lessons with a goal and automatic checking, built on the tour and examples.
-- [ ] Calculators for common circuit equations, in one window with a tab each: Ohm's law and power,
-  voltage divider, LED resistor, RC and RL time constant and cutoff, resistor colour code (both
-  ways), series and parallel, 555 timer, filter design, op-amp gain, regulator heat, reactance and
-  resonance. Typed values take engineering notation; the sums live in `dunbrec-core`.
+- [ ] Calculators for common circuit equations, in a tab beside the circuits, a list on the left (Instruments >
+  Calculators, `calculators.rs`; the sums are in `dunbrec_core::calc`). Built, with a teaching lesson for each (`lessons.rs`), not yet seen by the
+  user: Ohm's law and power, voltage divider, LED resistor, RC and RL, resistor color code and capacitor code (three, four
+  or five bands, both ways), series and parallel. Left: 555 timer, filter design, op-amp gain, regulator
+  heat, reactance and resonance, six-band (temperature coefficient) resistors; a chart of what each color means, as a popup if wanted.
   - [ ] "Place in circuit": put the calculated parts into the drawing with their values set. How it
     would work is not worked out yet.
 - [ ] Quizzes: a circuit is shown and the user works out a value ("what is the voltage at node A?",
@@ -79,7 +80,7 @@ _Nothing open._
 
 ### New parts
 
-- [x] RGB LED, common cathode and common anode (`ComponentKind::RgbLed`: three LEDs, each lit by its own current, the glow mixes the colours). Not yet seen in the app: how the symbol and its glow look.
+- [x] RGB LED, common cathode and common anode (`ComponentKind::RgbLed`: three LEDs, each lit by its own current, the glow mixes the colors). Not yet seen in the app: how the symbol and its glow look.
 - [ ] Servo (needs motor mechanics: the motor is held still, no back-EMF, no speed).
 - [x] DIP switch, 4-way and 8-way (`ComponentKind::DipSwitch`; double-click a switch on the drawing to flip it). Not yet seen in the app.
 - [ ] Inputs: keypad, rotary encoder.

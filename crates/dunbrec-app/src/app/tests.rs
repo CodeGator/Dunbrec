@@ -1630,8 +1630,8 @@ fn an_led_is_lit_by_its_current_stopped_and_running() {
         resistor = Some(s.add_component(r, Point::new(10, 0)));
         s.add_label("A", Point::new(8, 0));
         s.add_label("B", Point::new(12, 0));
-        let colour = dunbrec_core::LedColour::Red;
-        led = Some(s.add_component(K::Led { colour }, Point::new(20, 0)));
+        let color = dunbrec_core::LedColor::Red;
+        led = Some(s.add_component(K::Led { color }, Point::new(20, 0)));
         s.add_label("B", Point::new(18, 0));
         s.add_component(K::Ground, Point::new(22, 0));
     });
@@ -3380,6 +3380,30 @@ fn the_temperature_window_stays_up_over_a_circuit_and_changes_nothing_by_itself(
     f.rig.settle();
     assert!(f.rig.app.temperature_open);
     assert_eq!(f.rig.app.active().doc.schematic().temperature, None);
+}
+
+#[test]
+fn the_calculators_are_a_tab_beside_the_circuits() {
+    let mut f = fixture("calculators-tab");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    assert!(f.rig.app.circuit_in_front());
+    f.rig.app.calculators.open = true;
+    f.rig.settle();
+    assert!(dock::is_open(&f.rig.app.dock, Pane::Calculators));
+    // The circuit's commands have nothing to act on while they are in front.
+    assert!(!f.rig.app.circuit_in_front());
+    let id = f.rig.app.active().id;
+    dock::bring_to_front(&mut f.rig.app.dock, Pane::Circuit(id));
+    f.rig.settle();
+    assert!(f.rig.app.circuit_in_front());
+    assert!(f.rig.app.calculators.open);
+    // Shutting them takes the tab away, and it stays away.
+    f.rig.app.calculators.open = false;
+    dock::close(&mut f.rig.app.dock, Pane::Calculators);
+    f.rig.settle();
+    assert!(!f.rig.app.calculators.open);
+    assert!(!dock::is_open(&f.rig.app.dock, Pane::Calculators));
 }
 
 /// How the tidy router does on every example. `cargo test -p dunbrec-app

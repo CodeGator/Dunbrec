@@ -203,6 +203,19 @@ impl DunbrecApp {
             );
             flip(ui, ph::PATH, "Curve tracer", &mut self.analyses.show_tracer);
         });
+        g.group(ui, "Calculators", ph::MATH_OPERATIONS, |ui| {
+            let on = self.calculators.open;
+            if big_lit(ui, ph::MATH_OPERATIONS, "Calculators", true, on)
+                .on_hover_text("Ohm's law, voltage divider, LED resistor, RC and RL, color code, series and parallel")
+                .clicked()
+            {
+                if on {
+                    dock::bring_to_front(&mut self.dock, Pane::Calculators);
+                } else {
+                    self.calculators.open = true;
+                }
+            }
+        });
         g.group(ui, "Windows", ph::APP_WINDOW, |ui| {
             let popped = crate::float::any_popped(ui.ctx());
             if big(ui, ph::ARROW_SQUARE_IN, "Dock all instruments", popped)

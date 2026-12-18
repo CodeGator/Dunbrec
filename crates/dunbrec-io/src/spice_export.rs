@@ -19,7 +19,7 @@
 use std::fmt::Write;
 
 use dunbrec_core::{
-    ComponentKind as K, LedColour, ModelKind, Netlist, NodeId, RelayForm, Schematic, Severity,
+    ComponentKind as K, LedColor, ModelKind, Netlist, NodeId, RelayForm, Schematic, Severity,
     Station, SwitchForm, Waveform, build_netlist, units::format_ratio,
 };
 use dunbrec_core::{ConnectorForm, OPTO_BETA, Plug, opto_models};
@@ -435,12 +435,12 @@ fn write_netlist(
                 n[1],
                 sanitize(model)
             ),
-            K::Led { colour } => format!(
+            K::Led { color } => format!(
                 "{} {} {} {}",
                 element_name('D', d),
                 n[0],
                 n[1],
-                colour.model().name
+                color.model().name
             ),
             K::LedBar { .. } | K::SevenSegment { .. } | K::FourDigit { .. } | K::RgbLed { .. } => {
                 display(d, &n, &e.kind)
@@ -522,21 +522,21 @@ fn write_netlist(
     out
 }
 
-/// A `.model` line for each model of the schematic, and for each LED colour
+/// A `.model` line for each model of the schematic, and for each LED color
 /// in use.
 fn write_models(out: &mut String, netlist: &Netlist, schematic: &Schematic) {
-    // LEDs carry their own models: each colour in use is written once.
-    let leds = LedColour::ALL
+    // LEDs carry their own models: each color in use is written once.
+    let leds = LedColor::ALL
         .into_iter()
         .filter(|&c| {
             netlist.elements.iter().any(|e| {
-                e.kind == K::Led { colour: c }
+                e.kind == K::Led { color: c }
                     || e.kind.led_segments().is_some_and(|(_, segments)| {
-                        (0..segments.len()).any(|k| e.kind.segment_colour(k) == Some(c))
+                        (0..segments.len()).any(|k| e.kind.segment_color(k) == Some(c))
                     })
             })
         })
-        .map(LedColour::model);
+        .map(LedColor::model);
     let mut leds: Vec<_> = leds.collect();
     // So do opto-couplers.
     if netlist
@@ -795,7 +795,7 @@ fn display(d: &str, n: &[String], kind: &K) -> String {
         .map(|(i, &(a, k))| {
             let segment = kind.segment_name(i);
             let model = kind
-                .segment_colour(i)
+                .segment_color(i)
                 .map_or_else(String::new, |c| c.model().name);
             format!("{name}_{segment} {} {} {model}", n[a], n[k])
         })
@@ -922,16 +922,16 @@ mod tests {
     use dunbrec_core::Point;
 
     #[test]
-    fn leds_are_diodes_with_a_model_for_each_colour_used() {
+    fn leds_are_diodes_with_a_model_for_each_color_used() {
         let mut s = lone_part(
             K::Led {
-                colour: LedColour::Red,
+                color: LedColor::Red,
             },
             &["a", "k"],
         );
-        for (x, colour) in [(10, LedColour::Red), (30, LedColour::Blue)] {
+        for (x, color) in [(10, LedColor::Red), (30, LedColor::Blue)] {
             let at = Point::new(x, 0);
-            s.add_component(K::Led { colour }, at);
+            s.add_component(K::Led { color }, at);
             s.add_label("a", at + Point::new(-2, 0));
             s.add_label("k", at + Point::new(2, 0));
         }
@@ -957,8 +957,8 @@ mod tests {
             .chain((1..=10).map(|n| format!("k{n}")))
             .collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let colour = LedColour::Yellow;
-        let text = export(&lone_part(K::LedBar { colour }, &names), "bar", &[]).unwrap();
+        let color = LedColor::Yellow;
+        let text = export(&lone_part(K::LedBar { color }, &names), "bar", &[]).unwrap();
         assert!(text.contains("DS1_1 0 k1 DUNBREC_LED_YELLOW"), "{text}");
         assert!(text.contains("DS1_10 a10 k10 DUNBREC_LED_YELLOW"), "{text}");
         assert_eq!(text.matches(".model DUNBREC_LED_YELLOW D(").count(), 1);
@@ -969,9 +969,9 @@ mod tests {
     fn a_digit_is_written_with_its_common_pin_on_the_right_side_of_each_led() {
         use dunbrec_core::CommonPin;
         let names = ["a", "b", "c", "d", "e", "f", "g", "dp", "com"];
-        let colour = LedColour::Red;
+        let color = LedColor::Red;
         let written = |common| {
-            let kind = K::SevenSegment { colour, common };
+            let kind = K::SevenSegment { color, common };
             export(&lone_part(kind, &names), "digit", &[]).unwrap()
         };
         let text = written(CommonPin::Cathode);
@@ -992,9 +992,9 @@ mod tests {
         assert!(text.contains("DLED1_R 0 com DUNBREC_LED_RED"), "{text}");
         assert!(text.contains("DLED1_G g com DUNBREC_LED_GREEN"), "{text}");
         assert!(text.contains("DLED1_B b com DUNBREC_LED_BLUE"), "{text}");
-        for colour in ["RED", "GREEN", "BLUE"] {
+        for color in ["RED", "GREEN", "BLUE"] {
             assert_eq!(
-                text.matches(&format!(".model DUNBREC_LED_{colour} D("))
+                text.matches(&format!(".model DUNBREC_LED_{color} D("))
                     .count(),
                 1
             );

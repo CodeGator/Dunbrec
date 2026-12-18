@@ -33,6 +33,9 @@ pub(crate) enum Pane {
     /// a tab in the central area, holding the circuit's own row of tabs.
     /// Never kept between sessions.
     Circuit(u32),
+    /// The calculators: a tab in the central area beside the circuits, with
+    /// the room of a whole view. Never kept between sessions.
+    Calculators,
     /// A panel an older build could dock (the instruments, the Code panel).
     /// Layouts saved by those builds still load; these tabs are dropped on
     /// the way in.
@@ -60,6 +63,7 @@ impl Pane {
             Pane::Values => "Values",
             Pane::Project => "Project",
             Pane::Assistant => "Assistant",
+            Pane::Calculators => "Calculators",
             Pane::Workspace | Pane::Circuit(_) | Pane::Retired => "",
         }
     }
@@ -72,7 +76,7 @@ impl Pane {
     /// Whether the tab may be dragged out into a window of its own. The
     /// central area's contents stay in it.
     pub(crate) fn floats(self) -> bool {
-        !matches!(self, Pane::Workspace | Pane::Circuit(_))
+        !matches!(self, Pane::Workspace | Pane::Circuit(_) | Pane::Calculators)
     }
 }
 
@@ -149,6 +153,13 @@ pub(crate) fn open(dock: &mut DockState<Pane>, pane: Pane) {
             }
         }
         Pane::Workspace => dock.push_to_first_leaf(pane),
+        // Beside the circuits, and in front.
+        Pane::Calculators => {
+            if let Some((surface, centre, _)) = dock.find_tab(&Pane::Workspace) {
+                dock[surface][centre].append_tab(pane);
+                bring_to_front(dock, pane);
+            }
+        }
         Pane::Circuit(_) | Pane::Retired => {}
     }
 }
@@ -200,6 +211,9 @@ pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bo
                         .find_tab(p)
                         .is_some_and(|(s, n, _)| (s, n) != (surface, centre))
             }
+            Pane::Calculators => dock
+                .find_tab(p)
+                .is_some_and(|(s, n, _)| (s, n) != (surface, centre)),
             _ => false,
         });
         let Some(wrong) = wrong else { break };
@@ -214,10 +228,21 @@ pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bo
             changed = true;
         }
     }
-    if circuits.is_empty() {
+    if circuits.is_empty() && !is_open(dock, Pane::Calculators) {
         bring_to_front(dock, Pane::Workspace);
     }
     changed
+}
+
+/// Whether the calculators' tab is the one in front in the central area.
+pub(crate) fn calculators_in_front(dock: &DockState<Pane>) -> bool {
+    let Some((surface, node, _)) = dock.find_tab(&Pane::Workspace) else {
+        return false;
+    };
+    match &dock[surface][node] {
+        Node::Leaf(leaf) => leaf.tabs.get(leaf.active.0) == Some(&Pane::Calculators),
+        _ => false,
+    }
 }
 
 /// The open circuits in the order of their tabs, which the user can change.
@@ -271,7 +296,7 @@ fn expand(state: DockState<Pane>) -> DockState<Pane> {
 /// central area is replaced by the default.
 pub(crate) fn sanitize(state: DockState<Pane>) -> DockState<Pane> {
     let mut state = expand(state);
-    state.retain_tabs(|p| !matches!(p, Pane::Retired | Pane::Circuit(_)));
+    state.retain_tabs(|p| !matches!(p, Pane::Retired | Pane::Circuit(_) | Pane::Calculators));
     let mut seen: Vec<Pane> = Vec::new();
     state.retain_tabs(|p| {
         if seen.contains(p) {
@@ -620,5 +645,50 @@ mod tests {
         );
         // Garbage text does not parse at all (the caller then uses the default).
         assert!(ron::from_str::<DockState<Pane>>("not a layout").is_err());
+    }
+
+    #[test]
+    fn the_calculators_tab_joins_the_circuits_and_comes_to_the_front() {
+        let mut dock = default_layout();
+        sync_documents(&mut dock, &[1, 2]);
+        open(&mut dock, Pane::Calculators);
+        assert_eq!(
+            leaf_of(&dock, Pane::Calculators),
+            leaf_of(&dock, Pane::Circuit(1))
+        );
+        assert!(calculators_in_front(&dock));
+        assert_eq!(front_circuit(&dock), None);
+        // Opening a circuit's tab again puts it in front.
+        bring_to_front(&mut dock, Pane::Circuit(2));
+        assert!(!calculators_in_front(&dock));
+        assert_eq!(front_circuit(&dock), Some(2));
+        assert_eq!(circuit_order(&dock), vec![1, 2]);
+    }
+
+    #[test]
+    fn the_calculators_tab_is_put_back_in_the_central_area_and_not_kept() {
+        let mut dock = default_layout();
+        open(&mut dock, Pane::Calculators);
+        // Dragged to a side panel's group.
+        close(&mut dock, Pane::Calculators);
+        dock.set_focused_node_and_surface(leaf_of(&dock, Pane::Palette));
+        dock.push_to_focused_leaf(Pane::Calculators);
+        assert!(sync_documents(&mut dock, &[]));
+        assert!(!is_open(&dock, Pane::Calculators));
+        open(&mut dock, Pane::Calculators);
+        let saved = sanitize(dock);
+        assert!(!is_open(&saved, Pane::Calculators));
+        assert!(is_open(&saved, Pane::Workspace));
+    }
+
+    #[test]
+    fn with_no_circuit_the_calculators_stay_in_front() {
+        let mut dock = default_layout();
+        open(&mut dock, Pane::Calculators);
+        sync_documents(&mut dock, &[]);
+        assert!(calculators_in_front(&dock));
+        close(&mut dock, Pane::Calculators);
+        sync_documents(&mut dock, &[]);
+        assert!(!calculators_in_front(&dock));
     }
 }

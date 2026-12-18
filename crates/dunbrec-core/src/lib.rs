@@ -8,6 +8,7 @@
 //! * [`netlist`]: converts a schematic into the node/element form the
 //!   simulator consumes, with diagnostics for the editor to display.
 
+pub mod calc;
 pub mod chips;
 pub mod files;
 pub mod models;
@@ -32,7 +33,7 @@ pub use schematic::{
     ComponentId, ComponentKind, ConnectorForm, DEFAULT_LOGIC_DELAY, DEFAULT_MCU_CLOCK, DIP_WAYS,
     EARPHONE_CAPACITANCE, EARPHONE_LEAK, FUSE_BLOW_TIME, FUSE_COOL_TIME, FUSE_R_BLOWN, FuseHeat,
     GateOp, Group, GroupId, HC4051_DEFAULT_R_ON, HC4051_PINS, LDR_LUX_RANGE, LDR_R10, LabelId,
-    LedColour, LogicIc, MAX_CELSIUS, MAX_FREQUENCY, MAX_STATIONS, MAX7219_DEFAULT_CURRENT,
+    LedColor, LogicIc, MAX_CELSIUS, MAX_FREQUENCY, MAX_STATIONS, MAX7219_DEFAULT_CURRENT,
     MICROPHONE_CURRENT, MIN_CELSIUS, MOST_HEADER_PINS, NetLabel, OPAMP_PARTS, PinDomain, Plug,
     Point, Polarity, RELAY_COIL_LOSS_RATIO, RELAY_COILS, RELAY_R_OFF, RELAY_R_ON, RegulatorPart,
     RelayForm, Rotation, SOURCE_PREFIX, SPEAKER_COIL, SPEAKER_IMPEDANCES, STATIONS, Schematic,

@@ -470,7 +470,7 @@ pub(crate) fn led_display(kind: &ComponentKind) -> Option<MacroModel> {
         e.add(
             kind.segment_name(segment),
             ComponentKind::Led {
-                colour: kind.segment_colour(segment)?,
+                color: kind.segment_color(segment)?,
             },
             &[pins[a].name, pins[k].name],
         );

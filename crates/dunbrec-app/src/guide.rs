@@ -228,7 +228,7 @@ const GUIDE: &[Section] = &[
              add one for a coil), the 2N7000 and IRF540N MOSFETs, the 2N5457, 2N5460 and J111 JFETs, and an opto-coupler \
              (see below).",
             "• LEDs and displays: Single LEDs, RGB LEDs (red, green and blue in one package), a 10-segment bar, and 7-segment and 4-digit \
-             displays. Always put a resistor in series with an LED, one for each colour of an RGB LED.",
+             displays. Always put a resistor in series with an LED, one for each color of an RGB LED.",
             "• Sound: A speaker, an electret microphone and a crystal earphone. None of them \
              uses your computer's audio. The speaker shows how much power it receives. The \
              microphone produces a sine-wave signal and must be powered through a resistor.",
@@ -288,7 +288,7 @@ const GUIDE: &[Section] = &[
             "• Pins: A1 and A2 are the coil, and can be connected either way round. C is the \
              common contact, NC is normally closed and NO is normally open.",
             "• Operation: With the coil off, C is connected to NC. When the coil is energised, \
-             C switches to NO, and the coil symbol is filled with colour.",
+             C switches to NO, and the coil symbol is filled with color.",
             "• Coil voltage: Choose 5, 12 or 24 V in Properties.",
             "• Pull-in and drop-out: A new relay pulls in at 75% of its coil voltage and drops \
              out when the voltage falls to 10%. The contacts take a few milliseconds to move.",
@@ -359,6 +359,20 @@ const GUIDE: &[Section] = &[
             "• DC transfer: Steps a source through a range of values and plots the output.",
             "• Curve tracer: Plots the characteristic curves of a diode, transistor or MOSFET. \
              It tests the device on its own, outside your circuit.",
+        ],
+        pictures: &[],
+    },
+    Section {
+        title: "Calculators",
+        text: &[
+            "Instruments > Calculators opens a tab beside your circuits, with a list of small sums on the left. Type values as you would on a part: 4k7, 10u, 2.2M. Answers appear as you type, and each calculator draws a picture of what the sum means, with “What if” lines and a short explanation.",
+            "• Ohm's law: Fill in any two of voltage, current, resistance and power. A moving picture shows the current flowing, a graph shows the resistance as a slope, and “What if” lines show what doubling things does.",
+            "• Voltage divider: The output of two resistors, with or without a load.",
+            "• LED resistor: The resistor for a supply, an LED's drop and the current you want, rounded up to a standard (E24) value.",
+            "• RC and RL: Time constant, cutoff and rise time.",
+            "• Color code: Bands to value, and value to bands, for resistors of three, four or five bands.",
+            "• Capacitor code: The number printed on a small capacitor (104, 47, 4R7, with a tolerance letter such as K) to its value, and a value to its code.",
+            "• Series and parallel: The total of any list of resistances.",
         ],
         pictures: &[],
     },
@@ -686,11 +700,11 @@ fn item_text(visuals: &Visuals, item: &str) -> LayoutJob {
     let end = item.find(": ").map_or(0, |colon| colon + 1);
     let (term, rest) = item.split_at(end);
     let mut job = LayoutJob::default();
-    for (part, colour) in [
+    for (part, color) in [
         (term, visuals.strong_text_color()),
         (rest, visuals.text_color()),
     ] {
-        let format = TextFormat::simple(FontId::proportional(SIZE), colour);
+        let format = TextFormat::simple(FontId::proportional(SIZE), color);
         job.append(part, 0.0, format);
     }
     job

@@ -1,6 +1,6 @@
-//! The look of the interface: colours, corners, spacing and scrolling. It is
+//! The look of the interface: colors, corners, spacing and scrolling. It is
 //! meant to match Adua, the other CodeGator program, whose dark theme this is
-//! taken from; the light theme has the same shapes and blue, in light colours.
+//! taken from; the light theme has the same shapes and blue, in light colors.
 //! Spacing between items is left as egui has it, which suits the denser panels
 //! here.
 
@@ -9,7 +9,7 @@ use egui::{Color32, Context, CornerRadius, Margin, Shadow, Stroke, Style, Theme,
 /// The blue of selections and of the main button of a dialog (Adua's).
 const BLUE: Color32 = Color32::from_rgb(55, 100, 180);
 
-/// Colours that differ between the themes.
+/// Colors that differ between the themes.
 struct Palette {
     /// Behind the panels.
     panel: Color32,

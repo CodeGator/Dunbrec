@@ -697,7 +697,7 @@ mod tests {
         assert_eq!(l[0], line("R2", "1k"));
         assert!(l[1].wiper && l[1].part == "rv1");
         assert!(parse_set("R2 1k").is_err());
-        assert!(parse_set("R2.colour = red").is_err());
+        assert!(parse_set("R2.color = red").is_err());
         assert!(parse_set("R2 =").is_err());
         assert!(parse_set("# nothing").is_err());
     }

@@ -146,7 +146,7 @@ pub(crate) struct TagPlace {
     pub flip: bool,
 }
 
-/// A coloured flag on the canvas showing where an instrument is connected.
+/// A colored flag on the canvas showing where an instrument is connected.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Marker {
     pub at: Point,
@@ -356,7 +356,7 @@ impl Default for Canvas {
     }
 }
 
-// ------------------------------------------------------------ colours ---
+// ------------------------------------------------------------ colors ---
 
 struct Palette {
     background: Color32,
@@ -1271,10 +1271,10 @@ pub(crate) fn value_text(kind: &ComponentKind) -> String {
         | ComponentKind::LogicLed => String::new(),
         ComponentKind::Clock { frequency, .. } => format_value(*frequency, "Hz"),
         ComponentKind::LogicSwitch { high } => (if *high { "high" } else { "low" }).into(),
-        ComponentKind::Led { colour } | ComponentKind::LedBar { colour } => colour.name().into(),
-        ComponentKind::SevenSegment { colour, common }
-        | ComponentKind::FourDigit { colour, common } => {
-            format!("{}, {}", colour.name(), common.name())
+        ComponentKind::Led { color } | ComponentKind::LedBar { color } => color.name().into(),
+        ComponentKind::SevenSegment { color, common }
+        | ComponentKind::FourDigit { color, common } => {
+            format!("{}, {}", color.name(), common.name())
         }
         ComponentKind::RgbLed { common } => common.name().to_string(),
         ComponentKind::Mcu { firmware, .. } => firmware_label(firmware),
@@ -1356,13 +1356,13 @@ impl Painter<'_> {
             .collect()
     }
 
-    /// A display's colours, drawn behind its symbol: each segment pale when
+    /// A display's colors, drawn behind its symbol: each segment pale when
     /// off, and filled with a glow around it as bright as its current.
     fn display_light(&self, c: &dunbrec_core::Component, light: Color32, currents: &[f64]) {
-        let block = |segment: usize, grow: f32, colour: Color32| {
+        let block = |segment: usize, grow: f32, color: Color32| {
             let corners = self.segment_outline(c, segment, grow);
             self.painter
-                .add(Shape::convex_polygon(corners, colour, Stroke::NONE));
+                .add(Shape::convex_polygon(corners, color, Stroke::NONE));
         };
         let segments = c.kind.led_segments().map_or(0, |s| s.1.len());
         // A bar's LEDs are painted as boldly as single ones; a digit's
@@ -1384,7 +1384,7 @@ impl Painter<'_> {
         }
     }
 
-    /// An LED's colour, drawn behind its symbol: a pale filling when it is
+    /// An LED's color, drawn behind its symbol: a pale filling when it is
     /// off, and a bright centre with a glow around it, as strong as
     /// `brightness` makes them (see [`leds::bold`]).
     fn led_light(&self, c: &dunbrec_core::Component, light: Color32, brightness: f32) {
@@ -1409,17 +1409,17 @@ impl Painter<'_> {
             .add(Shape::convex_polygon(body, fill, Stroke::NONE));
     }
 
-    /// The glow of an RGB LED: its three colours mixed, each as bright as its
+    /// The glow of an RGB LED: its three colors mixed, each as bright as its
     /// own current.
     fn rgb_light(&self, c: &dunbrec_core::Component, currents: &[f64]) {
         let mut mix = [0.0_f32; 3];
         let mut brightest = 0.0_f32;
         for k in 0..3 {
-            let Some(colour) = c.kind.segment_colour(k) else {
+            let Some(color) = c.kind.segment_color(k) else {
                 return;
             };
             let b = leds::bold(leds::brightness(currents.get(k).copied().unwrap_or(0.0)));
-            let light = leds::light(colour);
+            let light = leds::light(color);
             for (m, channel) in mix.iter_mut().zip([light.r(), light.g(), light.b()]) {
                 *m += f32::from(channel) * b;
             }
@@ -1428,7 +1428,7 @@ impl Painter<'_> {
         if brightest <= 0.0 {
             return;
         }
-        // Colours add, and are brought back to full where they overshoot.
+        // Colors add, and are brought back to full where they overshoot.
         let top = mix.iter().copied().fold(255.0_f32, f32::max);
         let [r, g, b] = mix.map(|m| (m * 255.0 / top) as u8);
         let light = Color32::from_rgb(r, g, b);
@@ -2110,15 +2110,15 @@ impl Canvas {
                 colors.symbol
             };
             let currents = lights.leds.get(&c.id).map_or(&[][..], Vec::as_slice);
-            if let ComponentKind::Led { colour } = c.kind {
+            if let ComponentKind::Led { color } = c.kind {
                 let current = currents.first().copied().unwrap_or(0.0);
-                p.led_light(c, leds::light(colour), leds::brightness(current));
+                p.led_light(c, leds::light(color), leds::brightness(current));
             }
-            if let Some((colour, _)) = c.kind.led_segments() {
+            if let Some((color, _)) = c.kind.led_segments() {
                 if matches!(c.kind, ComponentKind::RgbLed { .. }) {
                     p.rgb_light(c, currents);
                 } else {
-                    p.display_light(c, leds::light(colour), currents);
+                    p.display_light(c, leds::light(color), currents);
                 }
             }
             let pulled_in = lights.relays.contains(&c.id);
@@ -4030,12 +4030,12 @@ mod tests {
         let mut s = Schematic::new();
         let id = s.add_component(
             ComponentKind::Led {
-                colour: dunbrec_core::LedColour::Green,
+                color: dunbrec_core::LedColor::Green,
             },
             Point::new(10, 10),
         );
         let mut rig = Rig::new(s);
-        let green = leds::light(dunbrec_core::LedColour::Green);
+        let green = leds::light(dunbrec_core::LedColor::Green);
         // How solidly its triangle is filled, how many glows surround it, and
         // the warning if there is one.
         let seen = |rig: &mut Rig, current: Option<f64>| {
@@ -4075,10 +4075,10 @@ mod tests {
     #[test]
     fn a_bar_display_lights_each_bar_by_itself_and_names_the_worst() {
         let mut s = Schematic::new();
-        let colour = dunbrec_core::LedColour::Green;
-        let id = s.add_component(ComponentKind::LedBar { colour }, Point::new(10, 10));
+        let color = dunbrec_core::LedColor::Green;
+        let id = s.add_component(ComponentKind::LedBar { color }, Point::new(10, 10));
         let mut rig = Rig::new(s);
-        let green = leds::light(colour);
+        let green = leds::light(color);
         // How solidly each bar is filled, top first, how many glows there
         // are, and the warning if there is one.
         let seen = |rig: &mut Rig, currents: Vec<f64>| {
@@ -4119,13 +4119,13 @@ mod tests {
 
     #[test]
     fn a_digit_lights_by_segment_and_reads_the_same_when_mirrored() {
-        use dunbrec_core::{CommonPin, LedColour};
+        use dunbrec_core::{CommonPin, LedColor};
         let mut s = Schematic::new();
-        let (colour, common) = (LedColour::Green, CommonPin::Cathode);
-        let kind = ComponentKind::SevenSegment { colour, common };
+        let (color, common) = (LedColor::Green, CommonPin::Cathode);
+        let kind = ComponentKind::SevenSegment { color, common };
         let id = s.add_component(kind, Point::new(10, 10));
         let mut rig = Rig::new(s);
-        let green = leds::light(colour);
+        let green = leds::light(color);
         // Where the brightly lit shapes are, and the warning if there is one.
         let seen = |rig: &mut Rig, currents: Vec<f64>| {
             rig.lights.leds = [(id, currents)].into_iter().collect();
@@ -4168,13 +4168,13 @@ mod tests {
 
     #[test]
     fn four_digits_stand_in_a_row_and_the_warning_says_which() {
-        use dunbrec_core::{CommonPin, LedColour};
+        use dunbrec_core::{CommonPin, LedColor};
         let mut s = Schematic::new();
-        let (colour, common) = (LedColour::Green, CommonPin::Anode);
-        let kind = ComponentKind::FourDigit { colour, common };
+        let (color, common) = (LedColor::Green, CommonPin::Anode);
+        let kind = ComponentKind::FourDigit { color, common };
         let id = s.add_component(kind, Point::new(20, 12));
         let mut rig = Rig::new(s);
-        let green = leds::light(colour);
+        let green = leds::light(color);
         // Segment a of each digit, fully lit, and too much through one.
         let mut currents = vec![0.0; 32];
         for digit in 0..4 {

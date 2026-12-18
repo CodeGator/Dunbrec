@@ -67,7 +67,7 @@ pub(super) struct Ribbon {
     widths: std::collections::HashMap<Tab, Vec<f32>>,
 }
 
-/// The colours of the ribbon, for the dark theme and the light one.
+/// The colors of the ribbon, for the dark theme and the light one.
 struct Look {
     body: Color32,
     strip: Color32,

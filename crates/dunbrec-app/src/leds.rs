@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use dunbrec_core::{ComponentId, ComponentKind, LedColour, Netlist};
+use dunbrec_core::{ComponentId, ComponentKind, LedColor, Netlist};
 use dunbrec_sim::Sample;
 use egui::Color32;
 
@@ -59,15 +59,15 @@ pub(crate) fn bold(brightness: f32) -> f32 {
     (brightness * 1.5).min(1.0)
 }
 
-/// The colour of an LED's light.
-pub(crate) fn light(colour: LedColour) -> Color32 {
-    match colour {
-        LedColour::Red => Color32::from_rgb(255, 45, 35),
-        LedColour::Yellow => Color32::from_rgb(255, 196, 0),
-        LedColour::Green => Color32::from_rgb(30, 205, 70),
-        LedColour::Blue => Color32::from_rgb(50, 120, 255),
+/// The color of an LED's light.
+pub(crate) fn light(color: LedColor) -> Color32 {
+    match color {
+        LedColor::Red => Color32::from_rgb(255, 45, 35),
+        LedColor::Yellow => Color32::from_rgb(255, 196, 0),
+        LedColor::Green => Color32::from_rgb(30, 205, 70),
+        LedColor::Blue => Color32::from_rgb(50, 120, 255),
         // Warm, so that it shows on a white page.
-        LedColour::White => Color32::from_rgb(255, 232, 150),
+        LedColor::White => Color32::from_rgb(255, 232, 150),
     }
 }
 
@@ -207,7 +207,7 @@ mod tests {
             .element(
                 "LED1",
                 K::Led {
-                    colour: LedColour::Red,
+                    color: LedColor::Red,
                 },
                 &["a", "0"],
             )
@@ -280,9 +280,9 @@ mod tests {
     fn each_led_of_a_display_is_followed_by_itself() {
         let nets: Vec<String> = (0..20).map(|i| format!("n{i}")).collect();
         let nets: Vec<&str> = nets.iter().map(String::as_str).collect();
-        let colour = LedColour::Green;
+        let color = LedColor::Green;
         let netlist = NetlistBuilder::new()
-            .element("DS1", K::LedBar { colour }, &nets)
+            .element("DS1", K::LedBar { color }, &nets)
             .build();
         let id = netlist.elements[0].component;
         let mut meter = LedMeter::new(&netlist);

@@ -141,11 +141,11 @@ impl SerialMonitor {
                         } else {
                             // The theme's strongest text, to be easy to read
                             // on its background, light or dark.
-                            let colour = ui.visuals().strong_text_color();
+                            let color = ui.visuals().strong_text_color();
                             ui.label(
                                 RichText::new(text)
                                     .text_style(TextStyle::Monospace)
-                                    .color(colour),
+                                    .color(color),
                             );
                         }
                     });

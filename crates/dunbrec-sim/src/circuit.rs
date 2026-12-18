@@ -1093,8 +1093,8 @@ pub(crate) fn make_device(e: &Element, models: &ModelLibrary) -> Result<Box<dyn 
             branch: None,
         }),
         ComponentKind::Diode { model } => diode(e, models, model)?,
-        ComponentKind::Led { colour } => {
-            let p = DiodeParams::from_model(&colour.model());
+        ComponentKind::Led { color } => {
+            let p = DiodeParams::from_model(&color.model());
             Box::new(Diode::new(name, node(0), node(1), p).folded())
         }
         kind @ (ComponentKind::LedBar { .. }

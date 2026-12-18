@@ -497,7 +497,7 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "LED",
             group: "LEDs and displays",
             make: || ComponentKind::Led {
-                colour: dunbrec_core::LedColour::Red,
+                color: dunbrec_core::LedColor::Red,
             },
         },
         PaletteEntry {
@@ -518,14 +518,14 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "10-segment LED bar",
             group: "LEDs and displays",
             make: || ComponentKind::LedBar {
-                colour: dunbrec_core::LedColour::Red,
+                color: dunbrec_core::LedColor::Red,
             },
         },
         PaletteEntry {
             name: "7-segment, common cathode",
             group: "LEDs and displays",
             make: || ComponentKind::SevenSegment {
-                colour: dunbrec_core::LedColour::Red,
+                color: dunbrec_core::LedColor::Red,
                 common: dunbrec_core::CommonPin::Cathode,
             },
         },
@@ -533,7 +533,7 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "7-segment, common anode",
             group: "LEDs and displays",
             make: || ComponentKind::SevenSegment {
-                colour: dunbrec_core::LedColour::Red,
+                color: dunbrec_core::LedColor::Red,
                 common: dunbrec_core::CommonPin::Anode,
             },
         },
@@ -541,7 +541,7 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "4-digit, common cathode",
             group: "LEDs and displays",
             make: || ComponentKind::FourDigit {
-                colour: dunbrec_core::LedColour::Red,
+                color: dunbrec_core::LedColor::Red,
                 common: dunbrec_core::CommonPin::Cathode,
             },
         },
@@ -549,7 +549,7 @@ pub(crate) fn palette() -> &'static [PaletteEntry] {
             name: "4-digit, common anode",
             group: "LEDs and displays",
             make: || ComponentKind::FourDigit {
-                colour: dunbrec_core::LedColour::Red,
+                color: dunbrec_core::LedColor::Red,
                 common: dunbrec_core::CommonPin::Anode,
             },
         },
@@ -978,7 +978,7 @@ fn search_words(kind: &ComponentKind) -> &'static str {
         K::OptoCoupler { .. } => "optocoupler optoisolator isolator pc817",
         K::Led { .. } => "light emitting diode",
         K::LedBar { .. } | K::SevenSegment { .. } | K::FourDigit { .. } => "led light digit number",
-        K::RgbLed { .. } => "led light colour multicolour tricolour rgb",
+        K::RgbLed { .. } => "led light color multicolor tricolor rgb",
         K::Speaker { .. } => "audio",
         K::Microphone { .. } => "audio mic",
         K::Earphone { .. } => "radio audio headphone",

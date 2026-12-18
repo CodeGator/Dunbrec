@@ -107,7 +107,7 @@ pub(crate) enum Kind {
     Function,
 }
 
-/// The coloured pieces of one line of assembly. Gaps are plain.
+/// The colored pieces of one line of assembly. Gaps are plain.
 pub(crate) fn tokenize(line: &str) -> Vec<(Range<usize>, Kind)> {
     let b = line.as_bytes();
     let mut out = Vec::new();
@@ -256,7 +256,7 @@ fn byte_of_column(line: &str, col: usize) -> usize {
         .map_or(line.len(), |(i, _)| i)
 }
 
-/// The text as a coloured layout, with the places of `errors` underlined.
+/// The text as a colored layout, with the places of `errors` underlined.
 fn highlight(
     text: &str,
     language: SourceLanguage,
@@ -970,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn instructions_are_coloured_by_what_they_are() {
+    fn instructions_are_colored_by_what_they_are() {
         assert_eq!(
             kinds("loop: ldi r16, 0xFF   ; set"),
             [
@@ -998,7 +998,7 @@ mod tests {
                 ("// c", Kind::Comment),
             ]
         );
-        // An unknown word in the mnemonic place gets no colour, and a user
+        // An unknown word in the mnemonic place gets no color, and a user
         // name in an operand stays plain.
         assert_eq!(kinds("frob mine"), []);
         assert_eq!(
@@ -1122,12 +1122,12 @@ mod tests {
     }
 
     #[test]
-    fn a_sketch_comment_over_two_lines_is_all_one_colour() {
+    fn a_sketch_comment_over_two_lines_is_all_one_color() {
         let font = FontId::monospace(13.0);
         let palette = Palette::new(false, Color32::BLACK);
         let text = "/* one\nint two\n*/ int three;";
         let job = highlight(text, SourceLanguage::Cpp, &font, &palette, &[]);
-        let colour_at = |word: &str| {
+        let color_at = |word: &str| {
             let at = text.find(word).unwrap();
             let section = job
                 .sections
@@ -1136,8 +1136,8 @@ mod tests {
                 .unwrap();
             section.format.color
         };
-        assert_eq!(colour_at("int two"), palette.color(Kind::Comment));
-        assert_eq!(colour_at("int three"), palette.color(Kind::Keyword));
+        assert_eq!(color_at("int two"), palette.color(Kind::Comment));
+        assert_eq!(color_at("int three"), palette.color(Kind::Keyword));
     }
 
     /// A circuit with one source file.

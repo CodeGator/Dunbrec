@@ -748,7 +748,7 @@ mod tests {
 
     fn led() -> ComponentKind {
         ComponentKind::Led {
-            colour: crate::schematic::LedColour::Red,
+            color: crate::schematic::LedColor::Red,
         }
     }
 
@@ -952,8 +952,8 @@ mod tests {
     #[test]
     fn only_a_half_connected_led_of_a_display_is_remarked_on() {
         let mut s = Schematic::new();
-        let colour = crate::schematic::LedColour::Red;
-        let id = s.add_component(ComponentKind::LedBar { colour }, Point::new(0, 0));
+        let color = crate::schematic::LedColor::Red;
+        let id = s.add_component(ComponentKind::LedBar { color }, Point::new(0, 0));
         // On its own: nothing to say about any of its twenty pins.
         let n = build_netlist(&s);
         let unconnected = |n: &Netlist| -> Vec<String> {
@@ -979,11 +979,11 @@ mod tests {
 
     #[test]
     fn a_digits_decimal_point_may_be_left_open_but_not_its_other_pins() {
-        use crate::schematic::{CommonPin, LedColour};
+        use crate::schematic::{CommonPin, LedColor};
         for common in CommonPin::ALL {
             let mut s = Schematic::new();
-            let colour = LedColour::Red;
-            let kind = ComponentKind::SevenSegment { colour, common };
+            let color = LedColor::Red;
+            let kind = ComponentKind::SevenSegment { color, common };
             let id = s.add_component(kind.clone(), Point::new(0, 0));
             let open = |s: &Schematic| -> Vec<String> {
                 build_netlist(s)
@@ -1015,11 +1015,11 @@ mod tests {
 
     #[test]
     fn a_four_digit_display_wants_every_digit_pin_but_not_the_point() {
-        use crate::schematic::{CommonPin, LedColour};
+        use crate::schematic::{CommonPin, LedColor};
         for common in CommonPin::ALL {
             let mut s = Schematic::new();
-            let colour = LedColour::Red;
-            let kind = ComponentKind::FourDigit { colour, common };
+            let color = LedColor::Red;
+            let kind = ComponentKind::FourDigit { color, common };
             s.add_component(kind.clone(), Point::new(0, 0));
             assert!(build_netlist(&s).diagnostics.len() <= 1);
             // Segments a to g and the first two digits are joined.

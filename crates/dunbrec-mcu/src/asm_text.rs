@@ -359,7 +359,7 @@ fn builtin(name: &str, data: bool, chip: Chip) -> Option<i64> {
 }
 
 /// Is `name` an instruction (or alias) the assembler knows? For editors that
-/// colour source text.
+/// color source text.
 pub fn is_mnemonic(name: &str) -> bool {
     instruction_words(&name.to_ascii_lowercase()).is_some()
 }

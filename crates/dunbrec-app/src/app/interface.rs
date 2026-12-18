@@ -402,7 +402,7 @@ impl DunbrecApp {
 
     /// The bar along the bottom: how to use the tool in hand, if it is not
     /// plain selecting, and the zoom of the schematic. Empty with no circuit
-    /// open. (It also takes the colour of a running simulation.)
+    /// open. (It also takes the color of a running simulation.)
     pub(super) fn status_bar(&mut self, ctx: &egui::Context) {
         let frame = self.run_frame(ctx);
         egui::TopBottomPanel::bottom("status")

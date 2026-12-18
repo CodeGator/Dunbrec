@@ -866,7 +866,7 @@ fn tl431(p: &mut Vec<Prim>) -> Pos2 {
 fn led(p: &mut Vec<Prim>) -> Pos2 {
     p.push(line(&[(-2.0, 0.0), (-0.8, 0.0)]));
     p.push(line(&[(0.8, 0.0), (2.0, 0.0)]));
-    // An open triangle: the canvas fills it with the LED's colour.
+    // An open triangle: the canvas fills it with the LED's color.
     p.push(line(&LED_BODY));
     p.push(line(&[(0.8, -0.8), (0.8, 0.8)]));
     for (from, to) in [((0.0, -1.1), (0.7, -1.8)), ((0.8, -0.9), (1.5, -1.6))] {
