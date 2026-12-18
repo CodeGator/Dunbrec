@@ -36,6 +36,24 @@ is opened or created; a circuit file opens in the project that lists it, if one 
 | `dunbrec-instruments` | Oscilloscope and multimeter signal processing |
 | `dunbrec-app` | egui/eframe desktop application |
 
+## Taking screenshots
+
+`dunbrec --screenshot <file.png>` draws the app in a scene set up by the options, saves a picture
+of the window and quits (`app/screenshot.rs`). It starts from new-person settings in a scratch
+project that is deleted again, and reads and writes none of the person's own.
+
+| Option | Meaning |
+|---|---|
+| `--example <n>` | Opens example `n` (from 1) in the scratch project |
+| `--width <px>`, `--height <px>` | The window's size (default 1440 by 900; 800 by 500 at least) |
+| `--show <names>` | Comma-separated: a ribbon tab (`edit`, `simulate`, `instruments`, `view`, `window`, `help`), `file` (the backstage), `fold`, an instrument (`scope`, `meter`, `logic`, `spectrum`, `fgen`, `serial`, `debugger`, `bode`, `transfer`, `tracer`), `code` (the first source file beside the schematic), `run`, `guide`, `about`, `shortcuts` |
+| `--probe <slot>=<part>.<pin>` | Connects a probe: `scope1`..`scope4`, `logic1`..`logic8` or `spectrum`; e.g. `scope2=U1.out` |
+
+The README's and the guide's pictures (`docs/images/`) were made like this, the oscilloscope one with
+`--example 12 --show instruments,scope,run --probe scope1=V1.+ --probe scope2=U1.out`; the logic one
+with example 8, `logic` and `logic1=U1.Q0` to `logic4=U1.Q3`; the Arduino one with example 11 and
+`serial,code,run`. Instrument windows open where the app puts them: on the right, clear of the schematic.
+
 ## Checks
 
 ```sh
@@ -146,7 +164,7 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - Run other programs with `process::run_limited`, which gives them a time limit.
 - `app.rs` holds the application's state and each frame; the rest of it is in `app/`, by
   subject.
-- **Panels** (`dock.rs`, `PaneViewer` in `app/viewers.rs`) are `egui_dock` tabs; the menu, toolbar and
+- **Panels** (`dock.rs`, `PaneViewer` in `app/viewers.rs`) are `egui_dock` tabs; the ribbon (`app/ribbon.rs`, `app/ribbontabs.rs`: tabs, groups that fold when narrow, the File backstage), toolbar and
   status bar are fixed. The layout is saved apart from `Settings` and restored through `sanitize`;
   bump the `dunbrec.layout.v1` key if old layouts cannot express a change. In a split, `fraction`
   is the first child's share, whatever the crate's wording says.
@@ -325,7 +343,4 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
 - Write scripts that edit source to a file; shell heredocs mangle escapes and long scripts.
 - Trying a real model through a temporary test: remove the test afterwards, and keep Claude Code
   tries few (they use the user's plan).
-- Screenshots come from a temporary patch that sets a scene and sends
-  `ViewportCommand::Screenshot`: give it a project, drop input, retitle the window, use separate
-  settings, and hide file paths. Restore the files afterwards. A release build for the README's
-  pictures; to check how something looks, `cargo build` is enough and far quicker.
+- Pictures: see "Taking screenshots"; use a release build for the README's, and `cargo build` to check how something looks.

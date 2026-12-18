@@ -29,6 +29,8 @@ pub(crate) fn definitions() -> FontDefinitions {
             family.insert(0, "Segoe UI".to_owned());
         }
     }
+    // The ribbon's pictures: Phosphor's, behind Segoe UI.
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
     fonts
 }
 

@@ -1094,7 +1094,7 @@ fn circuits_and_source_files_have_the_same_menu() {
         ] {
             assert!(shows(&f, item), "{row}: {item}");
         }
-        for gone in ["New", "Delete", "Folder…", "Add existing file…"] {
+        for gone in ["New", "Folder…", "Add existing file…"] {
             assert!(!shows(&f, gone), "{row}: {gone}");
         }
         f.rig
@@ -1322,30 +1322,28 @@ fn ctrl_tab_leaves_the_text_alone_stops_the_run_and_waits_for_questions() {
 }
 
 #[test]
-fn the_window_menu_lists_the_circuits_and_goes_to_them() {
+fn the_window_tab_lists_the_circuits_and_goes_to_them() {
     let (mut f, third) = three_open("window");
     f.rig.click("Window");
     for item in [
-        "Next circuit Ctrl+Tab",
-        "Previous circuit Ctrl+Shift+Tab",
+        "Next circuit",
+        "Previous circuit",
         "Close all but this one",
         "Close all circuits",
-        "Blink",
-        "Divider",
+        "Open circuits",
     ] {
         assert!(shows(&f, item), "{item}: {:?}", f.rig.seen);
     }
-    assert!(shows(&f, &third));
+    f.rig.click("Open circuits");
+    for name in ["Blink", "Divider", &third] {
+        assert!(shows(&f, name), "{name}: {:?}", f.rig.seen);
+    }
     f.rig.click("Divider");
     assert_eq!(f.rig.active_name(), "Divider");
-    f.rig.click("Window");
     f.rig.click("Close all but this one");
     assert_eq!(f.rig.open_names(), ["Divider"]);
-    f.rig.click("Window");
     f.rig.click("Close all circuits");
     assert!(f.rig.open_names().is_empty());
-    f.rig.click("Window");
-    assert!(shows(&f, "No circuit open"));
 }
 
 #[test]
@@ -1540,16 +1538,17 @@ fn height_of(rig: &Rig, label: &str) -> f32 {
 }
 
 #[test]
-fn the_chosen_size_changes_the_menus_and_the_toolbar() {
+fn the_chosen_size_changes_the_ribbon_the_backstage_and_the_toolbar() {
     let mut f = fixture("bar-size");
     f.open(&f.blink.clone());
-    // The menu bar, an open menu, a menu within it, and the toolbar.
+    // A tab, a button of the ribbon, a line of the backstage, and the toolbar.
     let heights: Vec<[f32; 4]> = BarSize::ALL
         .into_iter()
         .map(|size| {
             f.rig.app.settings.bar_size = size;
             f.rig.settle();
-            let bar = height_of(&f.rig, "File");
+            let tab = height_of(&f.rig, "Edit");
+            let button = height_of(&f.rig, "Undo");
             let run = f
                 .rig
                 .seen
@@ -1559,36 +1558,14 @@ fn the_chosen_size_changes_the_menus_and_the_toolbar() {
                 .1
                 .height();
             f.rig.click("File");
-            let item = height_of(&f.rig, "Open…");
-            // Its label ends with the arrow that marks a menu.
-            let opener = f
-                .rig
-                .seen
-                .iter()
-                .find(|(text, _)| text.starts_with("Open recent"))
-                .unwrap_or_else(|| panic!("no recent menu: {:?}", f.rig.seen))
-                .1
-                .center();
-            f.rig.click_at(opener, egui::PointerButton::Primary);
-            let within = height_of(&f.rig, "Clear");
-            f.rig.frame(vec![egui::Event::Key {
-                key: Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::NONE,
-            }]);
-            f.rig.settle();
-            [bar, item, within, run]
+            let line = height_of(&f.rig, "Open… Ctrl+O");
+            f.rig.click("File");
+            [tab, button, line, run]
         })
         .collect();
     for part in 0..4 {
         let [small, medium, large] = [heights[0][part], heights[1][part], heights[2][part]];
         assert!(small < medium && medium < large, "{part}: {heights:?}");
-    }
-    // A menu within a menu is enlarged once, like the one it is in.
-    for [_, item, within, _] in &heights {
-        assert!((item - within).abs() < 1.0, "{heights:?}");
     }
 }
 
@@ -1716,6 +1693,8 @@ fn open_blink_example(f: &mut Fixture) {
 fn the_junction_is_a_tool_and_only_the_first_part_groups_start_open() {
     let mut f = fixture("palette");
     f.open(&f.divider.clone());
+    // The ribbon folded up, as the old menu bar was, leaves the palette room.
+    f.rig.click("Edit");
     // The project's files share the palette's place.
     crate::dock::bring_to_front(&mut f.rig.app.dock, Pane::Palette);
     // The panels along the bottom give the palette room to show a whole group.
@@ -2193,7 +2172,7 @@ fn a_circuit_never_saved_runs_without_asking_for_a_name() {
 // ------------------------------- the menu without a project ---
 
 #[test]
-fn with_no_project_the_menu_offers_only_what_makes_sense() {
+fn with_no_project_the_ribbon_offers_only_what_makes_sense() {
     let mut f = fixture("screen-menu");
     // In a project, File makes and opens projects too.
     f.rig.click("File");
@@ -2204,29 +2183,15 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
     f.rig.click("File");
     f.rig.click("Close project");
     assert!(f.rig.app.project.is_none());
-    for heading in [
-        "File",
-        "Edit",
-        "Simulate",
-        "Instruments",
-        "View",
-        "Window",
-        "Help",
-    ] {
-        assert!(shows(&f, heading), "{heading}: {:?}", f.rig.seen);
+    // Only File and Help are left; the tabs for working on a circuit are not.
+    for tab in ["File", "Help"] {
+        assert!(shows(&f, tab), "{tab}: {:?}", f.rig.seen);
     }
-    // The screen has no buttons of its own for what the menu does.
+    for tab in ["Edit", "Simulate", "Instruments", "View", "Window"] {
+        assert!(!shows(&f, tab), "{tab}");
+    }
+    // The screen has no buttons of its own for what the backstage does.
     assert!(!shows(&f, "Preferences…") && !shows(&f, "Quit"));
-    // The greyed headings do not open.
-    for (heading, item) in [
-        ("Edit", "Undo Ctrl+Z"),
-        ("Simulate", "Recalculate DC now"),
-        ("View", "Reset layout"),
-        ("Window", "Close all circuits"),
-    ] {
-        f.rig.click(heading);
-        assert!(!shows(&f, item), "{heading} opened");
-    }
     // The greyed items of File do nothing.
     for item in ["New circuit… Ctrl+N", "Close project", "Save Ctrl+S"] {
         choose_in_file_menu(&mut f, item);
@@ -2243,7 +2208,7 @@ fn with_no_project_the_menu_offers_only_what_makes_sense() {
     assert!(f.rig.app.show_about);
 }
 
-/// Click `item` of the File menu, opening the menu if a click has closed it.
+/// Click `item` of the File backstage, opening it if a click has closed it.
 fn choose_in_file_menu(f: &mut Fixture, item: &str) {
     if !shows(f, item) {
         f.rig.click("File");
@@ -2897,32 +2862,15 @@ fn the_about_box_lists_the_contributors() {
 fn the_help_menu_leads_to_the_user_guide() {
     let mut f = fixture("guide");
     f.rig.click("Help");
-    // About first, then the guide and the keys; checking for updates is by
-    // itself at the bottom.
-    let order = [
+    for label in [
         "About Dunbrec",
-        "User guide F1",
+        "User guide",
         "Keyboard shortcuts",
         "Check for updates…",
-    ];
-    let boxes: Vec<egui::Rect> = order
-        .iter()
-        .map(|label| {
-            let found = f.rig.seen.iter().find(|(text, _)| text == label);
-            found
-                .unwrap_or_else(|| panic!("{label}: {:?}", f.rig.seen))
-                .1
-        })
-        .collect();
-    assert!(
-        boxes.windows(2).all(|w| w[0].bottom() <= w[1].top()),
-        "{boxes:?}"
-    );
-    // The separator makes more room above the last than between the others.
-    let gap = |i: usize| boxes[i + 1].top() - boxes[i].bottom();
-    assert!(gap(2) > gap(0) + 3.0, "{boxes:?}");
-
-    f.rig.click("User guide F1");
+    ] {
+        assert!(shows(&f, label), "{label}: {:?}", f.rig.seen);
+    }
+    f.rig.click("User guide");
     f.rig.settle();
     assert!(
         f.rig.app.guide.open && !f.rig.app.asking(),

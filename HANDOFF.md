@@ -152,8 +152,7 @@ Branching and "Release to GitHub": see `CLAUDE.md`.
   are search words.
 - The parts list prints through the web browser, has one line per value, and lists sources and
   other simulation-only items apart. No CSV file unless asked.
-- The menu bar shows on the Projects screen too, with only the project items, Preferences, Quit and
-  Help live and the other headings greyed; add no buttons to that screen for what a menu does.
+- The ribbon (Adua's, scaled by the menu and toolbar size) replaced the menu bar on 2026-12-18: File opens a backstage, the tabs are Edit, Simulate, Instruments, View, Window and Help. The Projects screen has only File and Help; add no buttons to it for what the backstage does. Not yet seen by the user in the app.
 - Instruments never dock. Popped-out window positions are not remembered, on purpose.
 - No close-all buttons on tab bars. No "New folder" or File > New submenu; program files are made
   from a chip's properties.

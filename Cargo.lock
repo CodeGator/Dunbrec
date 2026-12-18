@@ -862,6 +862,7 @@ dependencies = [
  "dunbrec-sim",
  "eframe",
  "egui",
+ "egui-phosphor",
  "egui_dock",
  "flate2",
  "image",
@@ -1003,6 +1004,15 @@ dependencies = [
  "serde",
  "smallvec",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "egui-phosphor"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3b2838620355debaeb7fa3cc331a1d8ab77e6387d40e65686fa468c229dbf63"
+dependencies = [
+ "egui",
 ]
 
 [[package]]

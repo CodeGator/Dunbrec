@@ -148,16 +148,25 @@ fn main() -> eframe::Result {
         updates::install::run_helper(job.as_ref());
         return Ok(());
     }
+    let (shot, args) = app::Shot::take(&args);
     let initial = startup(&args);
+    let [width, height] = shot.as_ref().map_or([1280.0, 800.0], app::Shot::size);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Dunbrec")
-            .with_inner_size([1280.0, 800.0])
+            .with_inner_size([width, height])
             .with_min_inner_size([800.0, 500.0])
             .with_icon(std::sync::Arc::new(
                 eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/dunbrec.png"))
                     .unwrap_or_default(),
             )),
+        // A screenshot run does not remember where its window was.
+        persist_window: shot.is_none(),
+        persistence_path: shot.as_ref().map(|_| {
+            let path = std::env::temp_dir().join("dunbrec-screenshot-storage.ron");
+            let _ = std::fs::remove_file(&path);
+            path
+        }),
         ..Default::default()
     };
     std::thread::spawn(ai::claude_code::tidy);
@@ -165,7 +174,7 @@ fn main() -> eframe::Result {
     let ran = eframe::run_native(
         "Dunbrec",
         options,
-        Box::new(|cc| Ok(Box::new(app::DunbrecApp::start(cc, initial)))),
+        Box::new(|cc| Ok(Box::new(app::DunbrecApp::start(cc, initial, shot)))),
     );
     // An answer still being written is no longer wanted, nor a build.
     ai::claude_code::close();

@@ -153,8 +153,10 @@ impl SettingsDialog {
             }
         });
         ui.label(
-            RichText::new("Makes everything larger: menus, panels, dialogs and the schematic.")
-                .weak(),
+            RichText::new(
+                "Makes everything larger: the ribbon, panels, dialogs and the schematic.",
+            )
+            .weak(),
         );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -168,7 +170,7 @@ impl SettingsDialog {
                 });
         });
         ui.label(
-            RichText::new("The menus and the toolbar at the top, on top of the text size.").weak(),
+            RichText::new("The ribbon and the toolbar at the top, on top of the text size.").weak(),
         );
     }
 

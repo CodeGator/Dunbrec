@@ -704,7 +704,7 @@ impl CodeEditor {
                 self.build_controls(ui, name, &file.text, chip);
                 // A sketch has no gutter to click: say where to go instead.
                 ui.separator();
-                ui.label("Breakpoints: set them in the MCU debugger's listing (Instruments menu)");
+                ui.label("Breakpoints: set them in the MCU debugger's listing (Instruments tab)");
                 return;
             }
             match self.built.get(name) {

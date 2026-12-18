@@ -41,7 +41,10 @@ mod files;
 mod interface;
 mod projects;
 mod recover;
+mod ribbon;
+mod ribbontabs;
 mod run;
+mod screenshot;
 mod simulation;
 #[cfg(test)]
 mod tests;
@@ -51,6 +54,7 @@ mod viewers;
 mod welcome;
 
 use run::{Run, Simulation};
+pub(crate) use screenshot::Shot;
 use viewers::PaneViewer;
 
 /// Keyboard shortcuts shown under Help.
@@ -239,6 +243,10 @@ pub(crate) struct DunbrecApp {
     pub(crate) show_about: bool,
     pub(crate) about: crate::about::AboutState,
     show_shortcuts: bool,
+    /// A screenshot run: the scene it sets up, and how far it has got.
+    shot: Option<screenshot::Shot>,
+    /// The ribbon: its tab, and whether the File backstage is open.
+    ribbon: ribbon::Ribbon,
     settings: Settings,
     settings_dialog: crate::settings_ui::SettingsDialog,
     /// The window for the temperature of the circuit in front is up.
@@ -422,7 +430,14 @@ fn feed(bench: &mut Bench, signals: &Signals, s: &Sample) {
 
 impl DunbrecApp {
     /// The app as the command line asks for it.
-    pub(crate) fn start(cc: &eframe::CreationContext<'_>, startup: Startup) -> Self {
+    pub(crate) fn start(
+        cc: &eframe::CreationContext<'_>,
+        startup: Startup,
+        shot: Option<screenshot::Shot>,
+    ) -> Self {
+        if let Some(shot) = shot {
+            return Self::for_screenshot(cc, shot);
+        }
         let nothing_asked = matches!(startup, Startup::Nothing);
         let (startup, report) = match startup {
             Startup::Updated(report) => (Startup::Nothing, Some(*report)),
@@ -547,6 +562,8 @@ impl DunbrecApp {
             show_about: false,
             about: Default::default(),
             show_shortcuts: false,
+            shot: None,
+            ribbon: ribbon::Ribbon::default(),
             settings,
             settings_dialog: Default::default(),
             temperature_open: false,
@@ -1129,6 +1146,10 @@ impl eframe::App for DunbrecApp {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        // A screenshot run leaves no trace.
+        if self.shot.is_some() {
+            return;
+        }
         // The tour's example project is not the user's: it is not remembered.
         let mut settings = self.settings.clone();
         if let Some(file) = self.tour_project_file() {
@@ -1146,6 +1167,7 @@ impl eframe::App for DunbrecApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.drive_screenshot(ctx);
         // The tour points at what is drawn this frame.
         if self.tour.is_some() {
             crate::tour::forget_marks(ctx);
@@ -1182,7 +1204,7 @@ impl eframe::App for DunbrecApp {
                 ctx.send_viewport_cmd(ViewportCommand::Title("Dunbrec".into()));
                 self.title = "Dunbrec".into();
             }
-            self.menu_bar(ctx);
+            self.ribbon_bar(ctx);
             let unsaved = self.circuit_open.then(|| self.active().name());
             let view = crate::projects_screen::View {
                 recent: &self.settings.recent_projects,
@@ -1240,7 +1262,7 @@ impl eframe::App for DunbrecApp {
             self.title = title;
         }
 
-        self.menu_bar(ctx);
+        self.ribbon_bar(ctx);
         self.run_toolbar(ctx);
         self.status_bar(ctx);
         self.dock_area(ctx);

@@ -28,7 +28,7 @@ pub(crate) enum Spot {
     Properties,
     /// The Checks and Values panels.
     Results,
-    /// The Help menu.
+    /// The Help tab of the ribbon.
     Help,
 }
 
@@ -53,7 +53,7 @@ pub(crate) const STEPS: [Step; 9] = [
         text: "Dunbrec draws circuits and runs them, with virtual instruments to measure them \
                and microcontrollers that run real programs.\n\nThis tour takes about a \
                minute. You can leave it at any time with Esc, and bring it back from the \
-               Help menu.",
+               Help tab.",
     },
     Step {
         in_project: false,
@@ -91,7 +91,7 @@ The project in front of                you holds the example the tour opened.",
         title: "Run it, and measure it",
         text: "Run starts a live simulation, and Space pauses and resumes it. Speed slows it \
                down or speeds it up.\n\nProbe connects an instrument to a point in the \
-               circuit. The oscilloscope and multimeter are here, and the Instruments menu \
+               circuit. The oscilloscope and multimeter are here, and the Instruments tab \
                has the rest.",
     },
     Step {

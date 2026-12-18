@@ -74,7 +74,7 @@ const GUIDE: &[Section] = &[
     Section {
         title: "The window",
         text: &[
-            "• Top: The menu bar and toolbar.",
+            "• Top: The ribbon (File, Edit and the other tabs) and the toolbar.",
             "• Left: The parts palette and the project's files.",
             "• Middle: The schematic, with a tab for each open circuit.",
             "• Right: The properties of whatever is selected.",
@@ -82,7 +82,7 @@ const GUIDE: &[Section] = &[
             "You can drag panels to new positions or close them. View > Panels brings a closed \
              panel back, and View > Reset layout restores the original arrangement.",
             "In File > Preferences… you can choose a light or dark theme, change the text size to \
-             make everything larger, or change the size of just the menus and toolbar.",
+             make everything larger, or change the size of just the ribbon and toolbar.",
         ],
         pictures: &[],
     },
@@ -191,7 +191,7 @@ const GUIDE: &[Section] = &[
         title: "Getting around a circuit",
         text: &[
             "• Zoom: Hold Ctrl and turn the mouse wheel, or pinch on a touchpad. You can also \
-             press + and -, use the buttons at the bottom right, or use the View menu.",
+             press + and -, use the buttons at the bottom right, or use the View tab.",
             "• Whole circuit: Press F, or Fit at the bottom right, to see all of it however big \
              it is. Press 0, or Actual size, to go back to 100 %.",
             "• Move: The wheel scrolls up and down, and with Shift left and right. Drag with the \
@@ -315,7 +315,7 @@ const GUIDE: &[Section] = &[
              the circuit is too demanding to run at the chosen speed, the toolbar shows what \
              fraction of that speed is being reached.",
             "You can show DC voltages on the schematic while the circuit is stopped, using the \
-             option in the Simulate menu. The Values panel lists voltages and currents. A large \
+             option on the Simulate tab. The Values panel lists voltages and currents. A large \
              circuit may take a moment to work out: you can carry on, and the Values panel says \
              Calculating until the new values arrive.",
         ],
@@ -324,7 +324,7 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Instruments",
         text: &[
-            "Open instruments from the Instruments menu or the toolbar. To connect an input, \
+            "Open instruments from the Instruments tab or the toolbar. To connect an input, \
              press its Probe button, then click a wire or pin.",
             "• Oscilloscope: Four channels. Set the time per division and each channel's volts \
              per division. AC coupling removes the DC level. The trigger can be Auto, Normal or \
@@ -390,12 +390,12 @@ const GUIDE: &[Section] = &[
     Section {
         title: "Debugging and serial output",
         text: &[
-            "• MCU debugger: Open it from the Instruments menu. You can start paused at reset, \
+            "• MCU debugger: Open it from the Instruments tab. You can start paused at reset, \
              step one instruction at a time, and view registers and memory.",
             "• Breakpoints: Click beside an instruction in the debugger's listing. In an assembly \
              file you can also click beside a line of code. A C++ sketch takes no breakpoints \
              on its own lines, only on the compiled instructions in the listing.",
-            "• Serial monitor: Open it from the Instruments menu. It shows what each \
+            "• Serial monitor: Open it from the Instruments tab. It shows what each \
              microcontroller sends from its TX pin, D1.",
         ],
         pictures: &[],

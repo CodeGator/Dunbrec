@@ -85,7 +85,7 @@ impl SerialMonitor {
             title: float::SERIAL_MONITOR,
             size: [460.0, 300.0],
             resizable: true,
-            pos: None,
+            pos: Some(ctx.content_rect().right_top() + egui::vec2(-520.0, 400.0)),
         };
         float::window(ctx, spec, &mut open, |ui| self.ui(ui));
         if !open {

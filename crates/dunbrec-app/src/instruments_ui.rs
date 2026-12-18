@@ -966,7 +966,7 @@ impl Bench {
             title: float::LOGIC_ANALYSER,
             size: [560.0, 420.0],
             resizable: true,
-            pos: None,
+            pos: Some(ctx.content_rect().right_top() + vec2(-530.0, 250.0)),
         };
         float::window(ctx, spec, &mut open, |ui| {
             probe_clicked = self.logic_ui(ui, s, netlist, map, probe_tool_active);
