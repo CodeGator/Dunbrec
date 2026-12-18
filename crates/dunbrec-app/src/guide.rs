@@ -367,7 +367,7 @@ const GUIDE: &[Section] = &[
         text: &[
             "Learn > Quizzes opens a tab with a question on the left and a circuit beside it. The circuit is made up fresh with random part values, so the questions do not repeat. Work out the answer, type it as you would on a part (4k7, 10m), and press Check; Dunbrec solves the same circuit with the simulator and compares.",
             "You may probe the circuit while you work, as you would with a meter: click a wire or a pin for its voltage, or a part for the current through it. The count of readings is kept beside the question.",
-            "A wrong answer says how far off it was and whether it was high or low. “Show the working” gives the answer and the sum behind it. The kinds of question are a voltage divider with and without a load, series and parallel resistors, the current in one branch, and the current through an LED; choose one from the list, or leave it on anything.",
+            "A wrong answer says how far off it was and whether it was high or low. “Show the working” gives the answer and the sum behind it. Once you have answered, “Explain the theory” opens a window that says why the answer is what it is, which is worth reading after a wrong one. The kinds of question are a voltage divider with and without a load, series and parallel resistors, the current in one branch, the current through an LED, the drop across diodes, a transistor's bias and its use as a switch, and inverting and non-inverting op-amp amplifiers; choose one from the list, or leave it on anything.",
         ],
         pictures: &[],
     },

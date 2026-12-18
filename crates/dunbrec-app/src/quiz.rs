@@ -16,6 +16,9 @@ use crate::document::Document;
 use crate::examples::{place, r, wire};
 use crate::leds::Lights;
 
+mod active;
+mod theory;
+
 /// The width of the question's column.
 const SIDE_WIDTH: f32 = 320.0;
 
@@ -27,15 +30,25 @@ pub(crate) enum Kind {
     SeriesParallel,
     BranchCurrent,
     LedCurrent,
+    TransistorBias,
+    TransistorSwitch,
+    DiodeDrop,
+    InvertingAmp,
+    NonInvertingAmp,
 }
 
 impl Kind {
-    const ALL: [Kind; 5] = [
+    const ALL: [Kind; 10] = [
         Kind::Divider,
         Kind::LoadedDivider,
         Kind::SeriesParallel,
         Kind::BranchCurrent,
         Kind::LedCurrent,
+        Kind::DiodeDrop,
+        Kind::TransistorBias,
+        Kind::TransistorSwitch,
+        Kind::InvertingAmp,
+        Kind::NonInvertingAmp,
     ];
 
     fn name(self) -> &'static str {
@@ -45,6 +58,27 @@ impl Kind {
             Kind::SeriesParallel => "Series and parallel",
             Kind::BranchCurrent => "Current in a branch",
             Kind::LedCurrent => "LED current",
+            Kind::TransistorBias => "Transistor bias",
+            Kind::TransistorSwitch => "Transistor switch",
+            Kind::DiodeDrop => "Diode drop",
+            Kind::InvertingAmp => "Inverting amplifier",
+            Kind::NonInvertingAmp => "Non-inverting amplifier",
+        }
+    }
+
+    /// The name that `--show quiz-<slug>` asks for.
+    fn slug(self) -> &'static str {
+        match self {
+            Kind::Divider => "divider",
+            Kind::LoadedDivider => "loaded",
+            Kind::SeriesParallel => "series",
+            Kind::BranchCurrent => "branch",
+            Kind::LedCurrent => "led",
+            Kind::TransistorBias => "bias",
+            Kind::TransistorSwitch => "switch",
+            Kind::DiodeDrop => "diode",
+            Kind::InvertingAmp => "inverting",
+            Kind::NonInvertingAmp => "noninverting",
         }
     }
 }
@@ -116,12 +150,17 @@ fn amps(v: f64) -> String {
 
 /// The battery at the left; its designator.
 fn battery(s: &mut Schematic, volts: f64) -> String {
+    battery_at(s, 0, volts)
+}
+
+/// A battery with its middle at (x, 0).
+fn battery_at(s: &mut Schematic, x: i32, volts: f64) -> String {
     let id = place(
         s,
         K::VoltageSource {
             waveform: Waveform::Dc(volts),
         },
-        0,
+        x,
         0,
         Rotation::R0,
     );
@@ -346,6 +385,11 @@ pub(crate) fn make(kind: Kind, rng: &mut Rng) -> Question {
         Kind::SeriesParallel => branch_question(rng, true),
         Kind::BranchCurrent => branch_question(rng, false),
         Kind::LedCurrent => led_question(rng),
+        Kind::TransistorBias => active::bias_question(rng),
+        Kind::TransistorSwitch => active::switch_question(rng),
+        Kind::DiodeDrop => active::diode_question(rng),
+        Kind::InvertingAmp => active::opamp_question(rng, true),
+        Kind::NonInvertingAmp => active::opamp_question(rng, false),
     }
 }
 
@@ -396,6 +440,33 @@ fn mark(typed: &str, answer: f64, tolerance: f64) -> Verdict {
     }
 }
 
+/// The theory behind a kind of question.
+fn show_theory(ui: &mut Ui, kind: Kind) {
+    use theory::Block;
+    for block in theory::theory(kind) {
+        match block {
+            Block::Heading(text) => {
+                ui.add_space(6.0);
+                ui.label(RichText::new(*text).strong());
+            }
+            Block::Text(text) => {
+                ui.label(*text);
+            }
+            Block::Formula(text) => {
+                egui::Frame::group(ui.style())
+                    .inner_margin(6.0)
+                    .show(ui, |ui| {
+                        ui.set_width((ui.available_width() - 4.0).max(0.0));
+                        ui.label(RichText::new(*text).strong());
+                    });
+            }
+            Block::Tip(text) => {
+                ui.label(RichText::new(*text).weak().italics());
+            }
+        }
+    }
+}
+
 /// A question being worked on.
 struct Run {
     question: Question,
@@ -409,6 +480,8 @@ struct Run {
     probes: usize,
     verdict: Option<Verdict>,
     shown: bool,
+    /// The theory behind the answer is being read.
+    theory: bool,
     frames: u32,
 }
 
@@ -427,6 +500,7 @@ impl Run {
             probes: 0,
             verdict: None,
             shown: false,
+            theory: false,
             frames: 0,
         }
     }
@@ -457,6 +531,19 @@ impl Quizzes {
         self.answer.clear();
     }
 
+    /// Open on a question of the kind `slug` names (see [`Kind::slug`]), for the screenshots. False
+    /// if there is no such kind.
+    pub(crate) fn demo(&mut self, slug: &str) -> bool {
+        let Some(kind) = Kind::ALL.into_iter().find(|k| k.slug() == slug) else {
+            return false;
+        };
+        self.kind = Some(kind);
+        self.rng = Some(Rng::new(12345));
+        self.new_question();
+        self.open = true;
+        true
+    }
+
     /// Fill the tab: the question at the left, the circuit to probe beside it.
     pub(crate) fn show_tab(&mut self, ui: &mut Ui) {
         if self.run.is_none() {
@@ -474,6 +561,32 @@ impl Quizzes {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show_inside(ui, |ui| self.circuit(ui));
+        self.theory_window(ui.ctx());
+    }
+
+    /// The theory behind the answer, in a window of its own that can be moved and left open.
+    fn theory_window(&mut self, ctx: &egui::Context) {
+        let Some(run) = &mut self.run else { return };
+        if !run.theory {
+            return;
+        }
+        let kind = run.question.kind;
+        let mut open = true;
+        egui::Window::new(format!("{}: the theory", kind.name()))
+            .id(egui::Id::new("quiz_theory"))
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(440.0)
+            .default_height(440.0)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
+            .show(ctx, |ui| {
+                crate::calculators::tighten(ui);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| show_theory(ui, kind));
+            });
+        run.theory = open;
     }
 
     fn side(&mut self, ui: &mut Ui) {
@@ -568,6 +681,13 @@ impl Quizzes {
                 None => {
                     ui.label("The simulator could not solve this circuit.");
                 }
+            }
+        }
+        // Whoever has answered, rightly or not, may read why.
+        if run.verdict.is_some() || run.shown {
+            ui.add_space(6.0);
+            if ui.button("Explain the theory").clicked() {
+                run.theory = true;
             }
         }
         ui.add_space(10.0);

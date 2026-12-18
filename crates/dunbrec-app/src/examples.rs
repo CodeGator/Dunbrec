@@ -305,7 +305,7 @@ pub(crate) fn examples() -> &'static [Example] {
 
 /// DC supply `volts` at (x, -6) with its - pin (or + pin, if `negative`)
 /// grounded below and the other pin wired up to a `label` at (x, -10).
-fn supply(s: &mut Schematic, x: i32, volts: f64, negative: bool, label: &str) {
+pub(crate) fn supply(s: &mut Schematic, x: i32, volts: f64, negative: bool, label: &str) {
     let rotation = if negative {
         Rotation::R180
     } else {

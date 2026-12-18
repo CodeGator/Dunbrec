@@ -45,7 +45,7 @@ _Nothing open._
   heat, reactance and resonance, six-band (temperature coefficient) resistors; a chart of what each color means, as a popup if wanted.
   - [ ] "Place in circuit": put the calculated parts into the drawing with their values set. How it
     would work is not worked out yet.
-- [ ] Quizzes. Built (Learn > Quizzes, `quiz.rs`): a tab with the question at the left and a circuit to probe beside it, five kinds (divider, loaded divider, series and parallel, current in a branch, LED current), answers checked against the simulator, not yet seen by the user. Left: transistor bias, op-amp gain, RC time constants (needs a transient run), and more kinds. The original idea: a circuit is shown and the user works out a value ("what is the voltage at node A?",
+- [ ] Quizzes. Built (Learn > Quizzes, `quiz.rs`): a tab with the question at the left and a circuit to probe beside it, ten kinds (divider, loaded divider, series and parallel, current in a branch, LED current, diode drop, transistor bias, transistor switch, inverting and non-inverting op-amp), answers checked against the simulator, not yet seen by the user. Left: RC time constants and other questions that need a transient run, MOSFETs, filters, and more kinds. The original idea: a circuit is shown and the user works out a value ("what is the voltage at node A?",
   a transistor's bias point, an op-amp stage's gain). Dunbrec checks the answer against the
   simulator, so the answer is never a stored table, and can explain the working. Questions are
   generated from circuit templates with random part values, so they don't repeat. Related to the
