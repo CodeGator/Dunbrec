@@ -1,7 +1,7 @@
 # Roadmap
 
-**The one place for features and future work.** If it is something Dunbrec could have, or has been
-decided against, it is here and nowhere else. Other documents describe how things work or why they
+**The one place for features and future work.** If it is something Dunbrec could have, it is here
+and nowhere else. Other documents describe how things work or why they
 were built that way; they hold no plans. Being listed here does not mean a thing is agreed or
 planned: ask first (see HANDOFF.md). When something is built, take it off this list; what is left
 of it stays as its own item.
@@ -10,7 +10,7 @@ Suggested first two: "why isn't this working?" checks, and the rest of the param
 
 ## Layout and editing
 
-_Nothing open: what was left is put aside, below._
+_Nothing open._
 
 ## Simulation
 
@@ -21,13 +21,46 @@ _Nothing open: what was left is put aside, below._
 - [ ] Scope cursors and automatic measurements: rise time, RMS, frequency, THD.
 - [ ] Operating-point overlay: current arrows and power on the schematic, hot parts glowing.
 - [ ] Run until a condition: pause when a node crosses a threshold.
+- [ ] Worst-case analysis: every tolerance at its extreme at once; cheaper than Monte Carlo.
+- [ ] Power budget: a table of each part's dissipation, supply current and efficiency, with parts
+  over their rating flagged (`ratings.rs` has much of it).
+- [ ] Stability margin: gain and phase margin from an AC sweep, for op-amp circuits.
+- [ ] Thermal estimate: temperature rise from a part's power and its thermal resistance.
+- [ ] Battery life: the average current over a run gives hours for a chosen cell.
+- [ ] Bode plot button: sweep an input and plot gain and phase without setting up an AC analysis.
+- [ ] Curve tracer: I-V curves for a diode or transistor on its own, which also checks the part
+  models against their data sheets.
 
 ## Learning and debugging
 
 - [ ] "Why isn't this working?" checks: floating inputs, no ground, LED without a resistor,
   shorted rails, with suggested fixes (the netlist diagnostics are a start).
 - [ ] Guided lessons with a goal and automatic checking, built on the tour and examples.
+- [ ] Calculators for common circuit equations, in one window with a tab each: Ohm's law and power,
+  voltage divider, LED resistor, RC and RL time constant and cutoff, resistor colour code (both
+  ways), series and parallel, 555 timer, filter design, op-amp gain, regulator heat, reactance and
+  resonance. Typed values take engineering notation; the sums live in `dunbrec-core`.
+  - [ ] "Place in circuit": put the calculated parts into the drawing with their values set. How it
+    would work is not worked out yet.
+- [ ] Quizzes: a circuit is shown and the user works out a value ("what is the voltage at node A?",
+  a transistor's bias point, an op-amp stage's gain). Dunbrec checks the answer against the
+  simulator, so the answer is never a stored table, and can explain the working. Questions are
+  generated from circuit templates with random part values, so they don't repeat. Related to the
+  guided lessons above, and could share their checking.
+- [ ] Hint ladder: progressively stronger hints before the answer, for quizzes, lessons and checks.
+- [ ] Progress and streaks: topics covered, kept locally; quizzes weight the weak ones.
+- [ ] Predict, then run: guess a value or waveform before Run, then see how far off it was.
+- [ ] Break it: a fault switch on examples (open resistor, shorted capacitor, swapped part); find
+  the fault from measurements alone.
+- [ ] Concept cards: short guide cards ("what is a pull-up") opened from a part or a diagnostic.
+- [ ] Design rule checks: missing pull-up, no decoupling capacitor, LED over its current rating.
+  Extends the "why isn't this working?" checks.
+- [ ] Circuit templates: a "Start from" gallery of common blocks (power supply, H-bridge,
+  debounce) with values matched to the user's inputs. What "Place in circuit" could grow into.
+- [ ] Standard-value snapping: round resistors and capacitors to E12 or E24 and show how far the
+  results moved.
 - [ ] Compare two versions of a circuit: what changed in parts and nets.
+- [ ] Revision history: named snapshots of a circuit, shown with the compare item above.
 - [ ] Microcontroller debugger linked to the schematic: pin changes highlight on the drawing.
 
 ## Parts and libraries
@@ -38,6 +71,8 @@ _Nothing open: what was left is put aside, below._
 - [x] Bill of materials with supplier links and cost totals: File > Parts list has a search link per line (Mouser, Digi-Key, LCSC, Farnell) and unit prices typed by the user, remembered by part (`bom.rs`). No live prices: Dunbrec works offline.
   Not yet seen in the app: the window's column widths at larger text sizes.
 - [x] User-defined parts from a SPICE subcircuit, with a generated symbol: palette button "Part from SPICE file…" (`ComponentKind::Subcircuit`, `dunbrec_core::subcircuit`). Left for later: editing a part's pins or symbol, swapping a changed definition into every placed copy, subcircuit parameters, nested user parts.
+- [ ] Alternative parts: "what could replace this?", filtered by pin-out and ratings, using the
+  part search.
 - [ ] Datasheet-driven models: a few specs in, a working transistor or op-amp model out. (Put aside for now; it needs a decision on which parts first and whether it is a form or the assistant.)
 
 ### New parts
@@ -127,6 +162,8 @@ Unsupported today:
 
 - [ ] Export to PNG, SVG or PDF, drawn tidily, for documentation.
 - [ ] Export to KiCad (import exists) so a design can go on to PCB layout.
+- [ ] Printable lab sheet: a circuit, its parts list and questions as a PDF handout. Builds on the
+  export item above.
 - [ ] Share a read-only link or single-file bundle that opens into a running simulation.
 - [ ] Embed a live circuit in a web page with a lightweight viewer.
 
@@ -135,24 +172,3 @@ Unsupported today:
 - [ ] Explain this circuit, block by block.
 - [ ] Suggest improvements: a better filter value, a missing decoupling capacitor.
 - [ ] Natural-language edits that go through the preview-and-Apply card, including asking for Tidy.
-
-## Put aside (decided against, don't propose again)
-
-- ATtiny85 (5 December 2026). The plan stays in [more-avr-chips.md](more-avr-chips.md), with
-  decisions not agreed.
-- More radio parts (3 December): the radio example is enough. FM broadcast frequencies are left out.
-- 14 or 16 segment displays.
-- A per-user installer (7 December): all-users only for now.
-- Keeping KiCad's arrangement of imported circuits (3 December).
-- Live sound from the speaker: wanted over a play button, but not worth the faster solver it
-  needs yet.
-- Noise and distortion analysis; saturating transformer cores; an ideal transformer.
-- Relay bounce, sound, latching, solid-state and AC-coil relays.
-- Speeding up simulation with displays (the MAX7219 counter runs at about 35 % of real speed).
-- A linked 8-pin dual op-amp package: dual op-amps are one triangle per amplifier.
-- Local models explaining circuits poorly is accepted: the guide says so.
-- Reopening circuits at startup or when a project opens.
-- Tidy selection only: redrawing just the selected parts (14 December).
-- Align and distribute selected parts (14 December): the same idea as tidying a selection, which is put aside.
-- A bus between two chips kept as a bus: Layout draws it as plain wires (14 December).
-- A group used again as a part: groups are a collapsible box only (14 December).

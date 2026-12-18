@@ -163,8 +163,7 @@ Branching and "Release to GitHub": see `CLAUDE.md`.
 - A circuit or source file new to a project asks to be saved into it at once ("Save" or
   "Cancel", which closes it and adds nothing), instead of waiting for a manual save. "Not now" was
   removed (5 December).
-- Imported circuits are drawn with wires (up to 150 parts); KiCad's arrangement is not kept, and
-  keeping it was turned down (3 December): don't propose it.
+- Imported circuits are drawn with wires (up to 150 parts); KiCad's arrangement is not kept.
 
 **Files**
 
@@ -186,9 +185,6 @@ Branching and "Release to GitHub": see `CLAUDE.md`.
 **Parts**
 
 - Transformers are two coupled coils: no saturating core, no ideal version.
-- Radio: the user only wanted the radio example, which is built, and is not much interested in
-  radio circuits (3 December): don't propose more radio parts. FM broadcast frequencies are left
-  out.
 - The antenna makes up its stations; its other end is ground.
 - Relays are electrically real (coil resistance, inductance, pull-in, drop-out, switching
   times), with SPDT or DPDT contacts. Left out: bounce, sound, latching, solid-state and
@@ -201,7 +197,7 @@ Branching and "Release to GitHub": see `CLAUDE.md`.
 
 **Displays**
 
-- LEDs are electrically real. No 14 or 16 segment display (don't propose it).
+- LEDs are electrically real.
 - Simulation speed with displays is acceptable; don't work on it unasked.
 - The MAX7219 counter example runs at about 35 % of real speed (looked into 5 December, and left
   there): no one part of the work dominates, and skipping the matrix's empty entries was slower.
@@ -223,10 +219,8 @@ Branching and "Release to GitHub": see `CLAUDE.md`.
    user tried both (3 December). It is now given the logic analyser's channels; not yet tried in
    the app. Local models explaining circuits poorly is accepted (3 December): the guide says so,
    don't work on it.
-4. **More chips:** the ATmega168 is built; the user tried it and it works (3 December). The
-   ATtiny85 is put aside (5 December): don't propose it. Its plan stays in
-   [docs/more-avr-chips.md](docs/more-avr-chips.md), decisions not agreed. Dunbrec up to 0.12.0
-   opens an ATmega168 circuit as an ATmega328P.
+4. **More chips:** the ATmega168 is built; the user tried it and it works (3 December). Dunbrec
+   up to 0.12.0 opens an ATmega168 circuit as an ATmega328P.
 5. **Not supported:** SPI, I²C, EEPROM, watchdog, serial receive; temperatures other than 27 °C,
    MOSFET above level 1, more than one logic family; KiCad hierarchical sheets, SPICE `.param`
    expressions, EXP/SFFM sources; saturating cores, SPICE `K` couplings that make no transformer
