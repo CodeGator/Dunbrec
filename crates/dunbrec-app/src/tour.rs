@@ -83,7 +83,7 @@ The project in front of                you holds the example the tour opened.",
         spot: Some(Spot::Schematic),
         title: "The schematic",
         text: "This is your circuit: a 555 timer making an LED blink.\n\nClick a pin to start \
-               a wire, drag a part to move it, and zoom with Ctrl and the mouse wheel.",
+               a wire, drag a part to move it, and zoom with the mouse wheel.",
     },
     Step {
         in_project: true,

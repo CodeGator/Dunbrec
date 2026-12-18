@@ -98,6 +98,14 @@ pub enum Diagnostic {
         designator: String,
         components: Vec<ComponentId>,
     },
+    /// A voltage source has both pins on one net, so it drives nothing.
+    ShortedSource { component: ComponentId },
+    /// An LED sits straight across a source or ground with nothing to limit
+    /// its current.
+    LedWithoutResistor { component: ComponentId },
+    /// Logic inputs share a net that nothing drives, so what they read is
+    /// undefined.
+    FloatingInput { components: Vec<ComponentId> },
 }
 
 impl Diagnostic {
@@ -110,7 +118,10 @@ impl Diagnostic {
             Diagnostic::UnconnectedPin { .. }
             | Diagnostic::ConflictingLabels { .. }
             | Diagnostic::LoneBusTap { .. }
-            | Diagnostic::DuplicateDesignator { .. } => Severity::Warning,
+            | Diagnostic::DuplicateDesignator { .. }
+            | Diagnostic::ShortedSource { .. }
+            | Diagnostic::LedWithoutResistor { .. }
+            | Diagnostic::FloatingInput { .. } => Severity::Warning,
         }
     }
 }
@@ -661,13 +672,142 @@ pub fn build_netlist(schematic: &Schematic) -> Netlist {
         }
     }
 
+    diagnostics.extend(netlist.behaviour_checks());
     netlist.diagnostics = diagnostics;
     netlist
+}
+
+impl Netlist {
+    /// Mistakes that wire up fine but do not work: a shorted source, an LED
+    /// with no resistor, logic inputs nothing drives.
+    fn behaviour_checks(&self) -> Vec<Diagnostic> {
+        use crate::schematic::PinDomain;
+        let mut found = Vec::new();
+        // Nets held by an ideal source, or ground.
+        let mut held: HashSet<NodeId> = HashSet::from([NodeId::GROUND]);
+        for e in &self.elements {
+            if let ComponentKind::VoltageSource { .. } = e.kind {
+                held.extend(e.nodes.iter().copied());
+                if e.nodes.len() == 2 && e.nodes[0] == e.nodes[1] {
+                    found.push(Diagnostic::ShortedSource {
+                        component: e.component,
+                    });
+                }
+            }
+        }
+        for e in &self.elements {
+            if matches!(e.kind, ComponentKind::Led { .. })
+                && e.nodes.len() == 2
+                && e.nodes[0] != e.nodes[1]
+                && e.nodes.iter().all(|n| held.contains(n))
+            {
+                found.push(Diagnostic::LedWithoutResistor {
+                    component: e.component,
+                });
+            }
+        }
+        // Nets whose every pin is a logic input.
+        let mut inputs: BTreeMap<NodeId, (usize, Vec<ComponentId>)> = BTreeMap::new();
+        let mut others: HashSet<NodeId> = HashSet::new();
+        for e in &self.elements {
+            for (pin, &n) in e.kind.pins().iter().zip(&e.nodes) {
+                if pin.domain == PinDomain::DigitalIn {
+                    let entry = inputs.entry(n).or_default();
+                    entry.0 += 1;
+                    if !entry.1.contains(&e.component) {
+                        entry.1.push(e.component);
+                    }
+                } else {
+                    others.insert(n);
+                }
+            }
+        }
+        for (node, (pins, components)) in inputs {
+            let alone = pins == 1 && !self.nodes[node.0].labelled;
+            if !node.is_ground() && !others.contains(&node) && !alone {
+                found.push(Diagnostic::FloatingInput { components });
+            }
+        }
+        found
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn behaviour(n: &Netlist) -> Vec<Diagnostic> {
+        n.behaviour_checks()
+    }
+
+    fn vsource(v: f64) -> ComponentKind {
+        ComponentKind::VoltageSource {
+            waveform: crate::schematic::Waveform::Dc(v),
+        }
+    }
+
+    fn led() -> ComponentKind {
+        ComponentKind::Led {
+            colour: crate::schematic::LedColour::Red,
+        }
+    }
+
+    #[test]
+    fn a_source_with_both_pins_on_one_net_is_shorted() {
+        let n = NetlistBuilder::new()
+            .element("V1", vsource(5.0), &["a", "a"])
+            .element("R1", res(1e3), &["a", "0"])
+            .build();
+        assert!(matches!(
+            behaviour(&n)[..],
+            [Diagnostic::ShortedSource { .. }]
+        ));
+    }
+
+    #[test]
+    fn an_led_straight_across_a_supply_wants_a_resistor() {
+        let bare = NetlistBuilder::new()
+            .element("V1", vsource(5.0), &["in", "0"])
+            .element("D1", led(), &["in", "0"])
+            .build();
+        assert!(matches!(
+            behaviour(&bare)[..],
+            [Diagnostic::LedWithoutResistor { .. }]
+        ));
+        let limited = NetlistBuilder::new()
+            .element("V1", vsource(5.0), &["in", "0"])
+            .element("R1", res(330.0), &["in", "mid"])
+            .element("D1", led(), &["mid", "0"])
+            .build();
+        assert!(behaviour(&limited).is_empty());
+    }
+
+    #[test]
+    fn logic_inputs_nothing_drives_are_floating() {
+        let hc14 = ComponentKind::LogicIc {
+            part: crate::schematic::LogicIc::Hc14,
+        };
+        let wired = |first: &str, extra: bool| {
+            let mut b = NetlistBuilder::new();
+            b.push(
+                "U1",
+                hc14.clone(),
+                &[
+                    first, "x", "0", "0", "0", "0", "y1", "y2", "y3", "y4", "y5", "y6",
+                ],
+            );
+            if extra {
+                b.push("R1", res(1e4), &["x", "0"]);
+            }
+            b.build()
+        };
+        let floating = wired("x", false);
+        assert!(matches!(
+            behaviour(&floating)[..],
+            [Diagnostic::FloatingInput { .. }]
+        ));
+        assert!(behaviour(&wired("x", true)).is_empty());
+    }
 
     /// Two resistors a side, tapped onto the two sides of a bus.
     fn bussed(names: [&str; 4]) -> Schematic {

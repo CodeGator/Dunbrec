@@ -324,6 +324,9 @@ pub(crate) struct Canvas {
     view: Vec2,
     /// Show the overview map while part of the drawing is out of view.
     pub overview: bool,
+    /// The wheel last turned was a mouse wheel with no modifier key, so its
+    /// (smoothed) scrolling is zoom. A touchpad's scrolling pans.
+    wheel_zooms: bool,
 }
 
 impl Default for Canvas {
@@ -346,6 +349,7 @@ impl Default for Canvas {
             centring: Some(Vec2::ZERO),
             view: Vec2::ZERO,
             overview: true,
+            wheel_zooms: false,
             clipboard: None,
             paste_count: 0,
         }
@@ -1871,10 +1875,34 @@ impl Canvas {
             .and_then(|_| ui.input(|i| i.pointer.latest_pos()))
             .map(|p| snap(self.camera.to_grid(origin, p)));
 
-        // ---- navigation: the wheel scrolls (sideways with Shift) and zooms
-        // with Ctrl, as does a pinch; the middle button drags the drawing ----
+        // ---- navigation: the mouse wheel zooms, as does Ctrl with it or a
+        // pinch; Shift scrolls sideways and Alt up and down (a touchpad's
+        // scrolling pans); the middle button drags the drawing ----
         if response.hovered() {
-            let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta()));
+            let (scroll, mut zoom, mouse_wheel) = ui.input(|i| {
+                let turned = i.events.iter().rev().find_map(|e| match e {
+                    egui::Event::MouseWheel {
+                        unit, modifiers, ..
+                    } => Some(
+                        *unit != egui::MouseWheelUnit::Point
+                            && !modifiers.ctrl
+                            && !modifiers.command
+                            && !modifiers.shift
+                            && !modifiers.alt,
+                    ),
+                    _ => None,
+                });
+                (i.smooth_scroll_delta, i.zoom_delta(), turned)
+            });
+            if let Some(zooms) = mouse_wheel {
+                self.wheel_zooms = zooms;
+            }
+            let mut scroll = scroll;
+            if self.wheel_zooms && scroll != Vec2::ZERO {
+                // A notch is 80 points of scrolling: about 10 % a notch.
+                zoom *= (scroll.y / 800.0).exp();
+                scroll = Vec2::ZERO;
+            }
             if let Some(p) = pointer
                 && (zoom - 1.0).abs() > 1e-4
             {
@@ -3340,30 +3368,40 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_scrolls_and_zooms_with_ctrl() {
+    fn the_wheel_zooms_and_shift_and_alt_scroll() {
         let mut rig = Rig::new(voltage_divider());
         let start = rig.canvas.camera;
-        rig.wheel(-2.0, egui::Modifiers::NONE);
-        let down = rig.canvas.camera;
-        assert_eq!(down.scale, start.scale);
-        assert!(down.offset.y < start.offset.y, "further down the drawing");
-        assert_eq!(down.offset.x, start.offset.x);
-        rig.wheel(-2.0, egui::Modifiers::SHIFT);
-        let right = rig.canvas.camera;
-        assert!(right.offset.x < down.offset.x, "further to the right");
-        assert_eq!((right.scale, right.offset.y), (down.scale, down.offset.y));
-        // Zooming keeps what is under the pointer where it is.
+        // Away from the user zooms in, keeping what is under the pointer
+        // where it is.
+        let at = pos2(300.0, 300.0);
+        let under = start.to_grid(Pos2::ZERO, at);
+        rig.wheel(2.0, egui::Modifiers::NONE);
+        let zoomed = rig.canvas.camera;
+        assert!(zoomed.scale > start.scale);
+        assert!(zoomed.to_grid(Pos2::ZERO, at).distance(under) < 0.01);
+        rig.wheel(-4.0, egui::Modifiers::NONE);
+        assert!(rig.canvas.camera.scale < zoomed.scale, "towards zooms out");
+        // Ctrl zooms the same way.
         let ctrl = egui::Modifiers {
             ctrl: true,
             command: true,
             ..Default::default()
         };
-        let at = pos2(300.0, 300.0);
-        let under = right.to_grid(Pos2::ZERO, at);
+        let before = rig.canvas.camera;
         rig.wheel(2.0, ctrl);
-        let zoomed = rig.canvas.camera;
-        assert!(zoomed.scale > right.scale);
-        assert!(zoomed.to_grid(Pos2::ZERO, at).distance(under) < 0.01);
+        assert!(rig.canvas.camera.scale > before.scale);
+        // Shift scrolls sideways and Alt up and down, without zooming.
+        let before = rig.canvas.camera;
+        rig.wheel(-2.0, egui::Modifiers::SHIFT);
+        let right = rig.canvas.camera;
+        assert_eq!(right.scale, before.scale);
+        assert!(right.offset.x < before.offset.x, "further to the right");
+        assert_eq!(right.offset.y, before.offset.y);
+        rig.wheel(-2.0, egui::Modifiers::ALT);
+        let down = rig.canvas.camera;
+        assert_eq!(down.scale, right.scale);
+        assert!(down.offset.y < right.offset.y, "further down the drawing");
+        assert_eq!(down.offset.x, right.offset.x);
     }
 
     #[test]
@@ -3964,7 +4002,7 @@ mod tests {
             assert!(at.distance((view / 2.0).to_pos2()) <= 1.0, "{at:?}");
             assert_eq!(rig.canvas.camera.scale, Camera::default().scale);
             // From then on the view stays where the user takes it.
-            rig.wheel(-2.0, egui::Modifiers::NONE);
+            rig.wheel(-2.0, egui::Modifiers::SHIFT);
             let scrolled = rig.canvas.camera.offset;
             rig.settle();
             assert_eq!(rig.canvas.camera.offset, scrolled);

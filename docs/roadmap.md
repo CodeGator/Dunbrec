@@ -6,7 +6,7 @@ were built that way; they hold no plans. Being listed here does not mean a thing
 planned: ask first (see HANDOFF.md). When something is built, take it off this list; what is left
 of it stays as its own item.
 
-Suggested first two: "why isn't this working?" checks, and the rest of the parameter sweeps.
+Suggested first two: the rest of the "why isn't this working?" checks, and the rest of the parameter sweeps.
 
 ## Layout and editing
 
@@ -33,8 +33,10 @@ _Nothing open._
 
 ## Learning and debugging
 
-- [ ] "Why isn't this working?" checks: floating inputs, no ground, LED without a resistor,
-  shorted rails, with suggested fixes (the netlist diagnostics are a start).
+- [ ] "Why isn't this working?" checks. Built (in the Checks panel, `Netlist::behaviour_checks`): a
+  shorted voltage source, an LED straight across a supply, logic inputs nothing drives; not yet seen
+  in the app. Left: a supply shorted through wires only, a net with no DC path to ground, a chip
+  without power, an LED on a chip pin with no resistor, fixes that can be applied with a click.
 - [ ] Guided lessons with a goal and automatic checking, built on the tour and examples.
 - [ ] Calculators for common circuit equations, in one window with a tab each: Ohm's law and power,
   voltage divider, LED resistor, RC and RL time constant and cutoff, resistor colour code (both

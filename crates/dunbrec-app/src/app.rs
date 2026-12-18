@@ -117,9 +117,12 @@ const SHORTCUTS: &[(&str, &str)] = &[
         "Hold a push button",
         "Press it for as long as the mouse is down",
     ),
-    ("Mouse wheel", "Scroll the schematic up and down"),
+    (
+        "Mouse wheel",
+        "Zoom the schematic (so does a pinch on a touchpad)",
+    ),
     ("Shift + wheel", "Scroll it left and right"),
-    ("Ctrl + wheel", "Zoom (so does a pinch on a touchpad)"),
+    ("Alt + wheel", "Scroll it up and down"),
     ("+ / -", "Zoom the schematic in / out"),
     ("F", "Show the whole circuit"),
     ("0", "Zoom to actual size (100 %)"),
@@ -753,6 +756,21 @@ pub(crate) fn describe_diagnostic(schematic: &Schematic, d: &Diagnostic) -> Stri
         ),
         Diagnostic::DuplicateDesignator { designator, .. } => {
             format!("More than one part is called {designator}.")
+        }
+        Diagnostic::ShortedSource { component } => format!(
+            "{} has both pins on the same net, so it drives nothing. Check the wire that joins              its + and − sides.",
+            name(*component)
+        ),
+        Diagnostic::LedWithoutResistor { component } => format!(
+            "{} is connected straight across a supply with no resistor, so nothing limits its              current. Put a resistor in series with it (about 330 Ω for 5 V).",
+            name(*component)
+        ),
+        Diagnostic::FloatingInput { components } => {
+            let names: Vec<_> = components.iter().map(|c| name(*c)).collect();
+            format!(
+                "The logic input of {} is not driven by anything, so it may read high or low                  at random. Connect it to a supply, to ground or to an output (a resistor to                  one of them holds it).",
+                names.join(", ")
+            )
         }
     }
 }

@@ -183,19 +183,21 @@ const GUIDE: &[Section] = &[
              10u or 2.2M.",
             "Every circuit needs a ground, because all voltages are measured from it. You will \
              find it in the palette under Sources and ground. The Checks panel lists any \
-             problems, and unconnected pins are circled.",
+             problems, and unconnected pins are circled. It also says when a source is \
+             shorted, an LED has no resistor, or logic inputs have nothing driving them.",
         ],
         pictures: &[],
     },
     Section {
         title: "Getting around a circuit",
         text: &[
-            "• Zoom: Hold Ctrl and turn the mouse wheel, or pinch on a touchpad. You can also \
+            "• Zoom: Turn the mouse wheel, or pinch on a touchpad. You can also \
              press + and -, use the buttons at the bottom right, or use the View tab.",
             "• Whole circuit: Press F, or Fit at the bottom right, to see all of it however big \
              it is. Press 0, or Actual size, to go back to 100 %.",
-            "• Move: The wheel scrolls up and down, and with Shift left and right. Drag with the \
-             middle button, or use the scroll bars.",
+            "• Move: Hold Alt and turn the wheel to scroll up and down, or Shift for left and \
+             right (a touchpad scrolls as usual). Drag with the middle button, or use the \
+             scroll bars.",
             "• Overview map: While part of the circuit is out of view, a small map in the corner \
              shows all of it, with a frame round what you see. Click or drag on the map to go \
              there. View > Overview map turns it off.",
