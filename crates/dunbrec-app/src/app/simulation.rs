@@ -1038,6 +1038,9 @@ impl DunbrecApp {
         if self.calculators.open && !dock::is_open(&self.dock, Pane::Calculators) {
             dock::open(&mut self.dock, Pane::Calculators);
         }
+        if self.quizzes.open && !dock::is_open(&self.dock, Pane::Quizzes) {
+            dock::open(&mut self.dock, Pane::Quizzes);
+        }
         if dock::sync_documents(&mut self.dock, &ids) {
             self.show_active_tab();
         }
@@ -1051,6 +1054,8 @@ impl DunbrecApp {
         // Why the panels about a circuit have nothing to say, if they do not.
         let no_circuit = if dock::calculators_in_front(&self.dock) {
             Some("The calculators are in front, not a circuit")
+        } else if dock::quizzes_in_front(&self.dock) {
+            Some("The quizzes are in front, not a circuit")
         } else if !self.circuit_open {
             Some("No circuit open")
         } else if self.program_in_front() {
@@ -1201,6 +1206,7 @@ impl DunbrecApp {
             my_parts: &mut self.settings.my_parts,
             add_part: &mut add_part,
             calculators: &mut self.calculators,
+            quizzes: &mut self.quizzes,
             accent: ctx.style().visuals.selection,
         };
         // There is one active circuit, so circuits are not put side by side.
@@ -1227,6 +1233,7 @@ impl DunbrecApp {
             self.dragging_circuit = false;
         }
         self.calculators.open = dock::is_open(&self.dock, Pane::Calculators);
+        self.quizzes.open = dock::is_open(&self.dock, Pane::Quizzes);
         // A circuit dragged elsewhere goes back; otherwise the tab the user
         // brought to the front is the active circuit.
         let ids = self.open_ids();

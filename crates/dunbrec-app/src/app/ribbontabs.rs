@@ -146,6 +146,36 @@ impl DunbrecApp {
         });
     }
 
+    /// The Learn tab's groups.
+    pub(super) fn learn_groups(&mut self, ui: &mut Ui, g: &mut Groups) {
+        g.group(ui, "Calculators", ph::MATH_OPERATIONS, |ui| {
+            let on = self.calculators.open;
+            if big_lit(ui, ph::MATH_OPERATIONS, "Calculators", true, on)
+                .on_hover_text("Ohm's law, voltage divider, LED resistor, RC and RL, color code, series and parallel")
+                .clicked()
+            {
+                if on {
+                    dock::bring_to_front(&mut self.dock, Pane::Calculators);
+                } else {
+                    self.calculators.open = true;
+                }
+            }
+        });
+        g.group(ui, "Quizzes", ph::QUESTION, |ui| {
+            let on = self.quizzes.open;
+            if big_lit(ui, ph::QUESTION, "Quizzes", true, on)
+                .on_hover_text("Work out a value in a circuit, probe it, and have the answer checked by the simulator")
+                .clicked()
+            {
+                if on {
+                    dock::bring_to_front(&mut self.dock, Pane::Quizzes);
+                } else {
+                    self.quizzes.open = true;
+                }
+            }
+        });
+    }
+
     /// The Instruments tab's groups.
     pub(super) fn instruments_groups(&mut self, ui: &mut Ui, g: &mut Groups) {
         let front = self.circuit_in_front();
@@ -202,19 +232,6 @@ impl DunbrecApp {
                 &mut self.analyses.show_transfer,
             );
             flip(ui, ph::PATH, "Curve tracer", &mut self.analyses.show_tracer);
-        });
-        g.group(ui, "Calculators", ph::MATH_OPERATIONS, |ui| {
-            let on = self.calculators.open;
-            if big_lit(ui, ph::MATH_OPERATIONS, "Calculators", true, on)
-                .on_hover_text("Ohm's law, voltage divider, LED resistor, RC and RL, color code, series and parallel")
-                .clicked()
-            {
-                if on {
-                    dock::bring_to_front(&mut self.dock, Pane::Calculators);
-                } else {
-                    self.calculators.open = true;
-                }
-            }
         });
         g.group(ui, "Windows", ph::APP_WINDOW, |ui| {
             let popped = crate::float::any_popped(ui.ctx());

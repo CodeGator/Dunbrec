@@ -363,9 +363,18 @@ const GUIDE: &[Section] = &[
         pictures: &[],
     },
     Section {
+        title: "Quizzes",
+        text: &[
+            "Learn > Quizzes opens a tab with a question on the left and a circuit beside it. The circuit is made up fresh with random part values, so the questions do not repeat. Work out the answer, type it as you would on a part (4k7, 10m), and press Check; Dunbrec solves the same circuit with the simulator and compares.",
+            "You may probe the circuit while you work, as you would with a meter: click a wire or a pin for its voltage, or a part for the current through it. The count of readings is kept beside the question.",
+            "A wrong answer says how far off it was and whether it was high or low. “Show the working” gives the answer and the sum behind it. The kinds of question are a voltage divider with and without a load, series and parallel resistors, the current in one branch, and the current through an LED; choose one from the list, or leave it on anything.",
+        ],
+        pictures: &[],
+    },
+    Section {
         title: "Calculators",
         text: &[
-            "Instruments > Calculators opens a tab beside your circuits, with a list of small sums on the left. Type values as you would on a part: 4k7, 10u, 2.2M. Answers appear as you type, and each calculator draws a picture of what the sum means, with “What if” lines and a short explanation.",
+            "Learn > Calculators opens a tab beside your circuits, with a list of small sums on the left. Type values as you would on a part: 4k7, 10u, 2.2M. Answers appear as you type, and each calculator draws a picture of what the sum means, with “What if” lines and a short explanation.",
             "• Ohm's law: Fill in any two of voltage, current, resistance and power. A moving picture shows the current flowing, a graph shows the resistance as a slope, and “What if” lines show what doubling things does.",
             "• Voltage divider: The output of two resistors, with or without a load.",
             "• LED resistor: The resistor for a supply, an LED's drop and the current you want, rounded up to a standard (E24) value.",

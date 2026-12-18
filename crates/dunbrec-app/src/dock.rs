@@ -36,6 +36,9 @@ pub(crate) enum Pane {
     /// The calculators: a tab in the central area beside the circuits, with
     /// the room of a whole view. Never kept between sessions.
     Calculators,
+    /// The quizzes: a tab in the central area like the calculators. Never kept
+    /// between sessions.
+    Quizzes,
     /// A panel an older build could dock (the instruments, the Code panel).
     /// Layouts saved by those builds still load; these tabs are dropped on
     /// the way in.
@@ -64,6 +67,7 @@ impl Pane {
             Pane::Project => "Project",
             Pane::Assistant => "Assistant",
             Pane::Calculators => "Calculators",
+            Pane::Quizzes => "Quizzes",
             Pane::Workspace | Pane::Circuit(_) | Pane::Retired => "",
         }
     }
@@ -76,7 +80,10 @@ impl Pane {
     /// Whether the tab may be dragged out into a window of its own. The
     /// central area's contents stay in it.
     pub(crate) fn floats(self) -> bool {
-        !matches!(self, Pane::Workspace | Pane::Circuit(_) | Pane::Calculators)
+        !matches!(
+            self,
+            Pane::Workspace | Pane::Circuit(_) | Pane::Calculators | Pane::Quizzes
+        )
     }
 }
 
@@ -154,7 +161,7 @@ pub(crate) fn open(dock: &mut DockState<Pane>, pane: Pane) {
         }
         Pane::Workspace => dock.push_to_first_leaf(pane),
         // Beside the circuits, and in front.
-        Pane::Calculators => {
+        Pane::Calculators | Pane::Quizzes => {
             if let Some((surface, centre, _)) = dock.find_tab(&Pane::Workspace) {
                 dock[surface][centre].append_tab(pane);
                 bring_to_front(dock, pane);
@@ -211,7 +218,7 @@ pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bo
                         .find_tab(p)
                         .is_some_and(|(s, n, _)| (s, n) != (surface, centre))
             }
-            Pane::Calculators => dock
+            Pane::Calculators | Pane::Quizzes => dock
                 .find_tab(p)
                 .is_some_and(|(s, n, _)| (s, n) != (surface, centre)),
             _ => false,
@@ -228,7 +235,7 @@ pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bo
             changed = true;
         }
     }
-    if circuits.is_empty() && !is_open(dock, Pane::Calculators) {
+    if circuits.is_empty() && !is_open(dock, Pane::Calculators) && !is_open(dock, Pane::Quizzes) {
         bring_to_front(dock, Pane::Workspace);
     }
     changed
@@ -236,11 +243,20 @@ pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bo
 
 /// Whether the calculators' tab is the one in front in the central area.
 pub(crate) fn calculators_in_front(dock: &DockState<Pane>) -> bool {
+    in_front(dock, Pane::Calculators)
+}
+
+/// Whether the quizzes' tab is the one in front in the central area.
+pub(crate) fn quizzes_in_front(dock: &DockState<Pane>) -> bool {
+    in_front(dock, Pane::Quizzes)
+}
+
+fn in_front(dock: &DockState<Pane>, pane: Pane) -> bool {
     let Some((surface, node, _)) = dock.find_tab(&Pane::Workspace) else {
         return false;
     };
     match &dock[surface][node] {
-        Node::Leaf(leaf) => leaf.tabs.get(leaf.active.0) == Some(&Pane::Calculators),
+        Node::Leaf(leaf) => leaf.tabs.get(leaf.active.0) == Some(&pane),
         _ => false,
     }
 }
@@ -296,7 +312,12 @@ fn expand(state: DockState<Pane>) -> DockState<Pane> {
 /// central area is replaced by the default.
 pub(crate) fn sanitize(state: DockState<Pane>) -> DockState<Pane> {
     let mut state = expand(state);
-    state.retain_tabs(|p| !matches!(p, Pane::Retired | Pane::Circuit(_) | Pane::Calculators));
+    state.retain_tabs(|p| {
+        !matches!(
+            p,
+            Pane::Retired | Pane::Circuit(_) | Pane::Calculators | Pane::Quizzes
+        )
+    });
     let mut seen: Vec<Pane> = Vec::new();
     state.retain_tabs(|p| {
         if seen.contains(p) {

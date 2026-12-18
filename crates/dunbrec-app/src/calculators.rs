@@ -1,4 +1,4 @@
-//! Instruments > Calculators: the small sums of electronics (Ohm's law, a voltage divider, an LED's
+//! Learn > Calculators: the small sums of electronics (Ohm's law, a voltage divider, an LED's
 //! resistor, time constants, the resistor color code, series and parallel), in a tab of the
 //! central area beside the circuits, with a list of calculators on the left. Typed values take engineering notation (`4k7`, `10u`, `2.2M`). The sums are in
 //! `dunbrec_core::calc`; this file only asks for the figures and writes the answers.
@@ -797,7 +797,7 @@ fn color_box(ui: &mut Ui, id: &str, chosen: &mut usize, range: std::ops::Range<u
 
 /// The calculators sit a little smaller and closer than the rest of the program: text about a
 /// tenth smaller and less space between things.
-fn tighten(ui: &mut Ui) {
+pub(crate) fn tighten(ui: &mut Ui) {
     let style = ui.style_mut();
     for font in style.text_styles.values_mut() {
         font.size *= 0.9;

@@ -16,16 +16,18 @@ pub(super) enum Tab {
     Edit,
     Simulate,
     Instruments,
+    Learn,
     View,
     Window,
     Help,
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [
+    const ALL: [Tab; 7] = [
         Tab::Edit,
         Tab::Simulate,
         Tab::Instruments,
+        Tab::Learn,
         Tab::View,
         Tab::Window,
         Tab::Help,
@@ -39,6 +41,7 @@ impl Tab {
             Tab::Edit => "Edit",
             Tab::Simulate => "Simulate",
             Tab::Instruments => "Instruments",
+            Tab::Learn => "Learn",
             Tab::View => "View",
             Tab::Window => "Window",
             Tab::Help => "Help",
@@ -373,6 +376,7 @@ impl DunbrecApp {
                                 Tab::Edit => self.edit_groups(ui, &mut g),
                                 Tab::Simulate => self.simulate_groups(ui, &mut g),
                                 Tab::Instruments => self.instruments_groups(ui, &mut g),
+                                Tab::Learn => self.learn_groups(ui, &mut g),
                                 Tab::View => self.view_groups(ui, &mut g),
                                 Tab::Window => self.window_groups(ui, &mut g),
                                 Tab::Help => self.help_groups(ui, &mut g),

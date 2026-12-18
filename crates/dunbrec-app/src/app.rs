@@ -256,6 +256,8 @@ pub(crate) struct DunbrecApp {
     temperature_open: bool,
     /// The calculators window.
     calculators: crate::calculators::Calculators,
+    /// The quizzes' tab.
+    quizzes: crate::quiz::Quizzes,
     /// The window for how Layout circuit redraws is up.
     layout_open: bool,
     /// The welcome tour, while it is under way.
@@ -573,6 +575,7 @@ impl DunbrecApp {
             settings_dialog: Default::default(),
             temperature_open: false,
             calculators: Default::default(),
+            quizzes: Default::default(),
             layout_open: false,
             tour: None,
             confirm_delete: None,

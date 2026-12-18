@@ -28,7 +28,10 @@ impl DunbrecApp {
 
     /// Whether a circuit is the tab in front.
     pub(super) fn circuit_in_front(&self) -> bool {
-        self.circuit_open && !self.active().is_program() && !dock::calculators_in_front(&self.dock)
+        self.circuit_open
+            && !self.active().is_program()
+            && !dock::calculators_in_front(&self.dock)
+            && !dock::quizzes_in_front(&self.dock)
     }
 
     /// The open circuits (and program files) that have unsaved changes.

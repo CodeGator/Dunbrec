@@ -2187,7 +2187,7 @@ fn with_no_project_the_ribbon_offers_only_what_makes_sense() {
     for tab in ["File", "Help"] {
         assert!(shows(&f, tab), "{tab}: {:?}", f.rig.seen);
     }
-    for tab in ["Edit", "Simulate", "Instruments", "View", "Window"] {
+    for tab in ["Edit", "Simulate", "Instruments", "Learn", "View", "Window"] {
         assert!(!shows(&f, tab), "{tab}");
     }
     // The screen has no buttons of its own for what the backstage does.
@@ -3404,6 +3404,24 @@ fn the_calculators_are_a_tab_beside_the_circuits() {
     f.rig.settle();
     assert!(!f.rig.app.calculators.open);
     assert!(!dock::is_open(&f.rig.app.dock, Pane::Calculators));
+}
+
+#[test]
+fn the_quizzes_are_a_tab_beside_the_circuits() {
+    let mut f = fixture("quizzes-tab");
+    f.open_both();
+    f.rig.click_circuit("Divider");
+    f.rig.app.quizzes.open = true;
+    f.rig.settle();
+    assert!(dock::is_open(&f.rig.app.dock, Pane::Quizzes));
+    assert!(dock::quizzes_in_front(&f.rig.app.dock));
+    assert!(!f.rig.app.circuit_in_front());
+    // Shutting it takes the tab away, and it stays away.
+    f.rig.app.quizzes.open = false;
+    dock::close(&mut f.rig.app.dock, Pane::Quizzes);
+    f.rig.settle();
+    assert!(!f.rig.app.quizzes.open);
+    assert!(!dock::is_open(&f.rig.app.dock, Pane::Quizzes));
 }
 
 /// How the tidy router does on every example. `cargo test -p dunbrec-app

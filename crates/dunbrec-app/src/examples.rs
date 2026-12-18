@@ -2002,7 +2002,7 @@ pub(crate) fn cmos_inverter() -> Schematic {
     s
 }
 
-fn place(s: &mut Schematic, kind: K, x: i32, y: i32, rotation: Rotation) -> ComponentId {
+pub(crate) fn place(s: &mut Schematic, kind: K, x: i32, y: i32, rotation: Rotation) -> ComponentId {
     ensure_model(s, &kind);
     let id = s.add_component(kind, Point::new(x, y));
     s.component_mut(id).expect("just added").rotation = rotation;
@@ -2010,13 +2010,13 @@ fn place(s: &mut Schematic, kind: K, x: i32, y: i32, rotation: Rotation) -> Comp
 }
 
 /// Add a wire through a sequence of points.
-fn wire(s: &mut Schematic, points: &[(i32, i32)]) {
+pub(crate) fn wire(s: &mut Schematic, points: &[(i32, i32)]) {
     for w in points.windows(2) {
         s.add_wire(Point::new(w[0].0, w[0].1), Point::new(w[1].0, w[1].1));
     }
 }
 
-fn r(ohms: f64) -> K {
+pub(crate) fn r(ohms: f64) -> K {
     K::Resistor { resistance: ohms }
 }
 

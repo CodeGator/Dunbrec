@@ -59,6 +59,7 @@ pub(super) struct PaneViewer<'a> {
     pub(super) my_parts: &'a mut Vec<std::sync::Arc<dunbrec_core::subcircuit::Subcircuit>>,
     pub(super) add_part: &'a mut bool,
     pub(super) calculators: &'a mut crate::calculators::Calculators,
+    pub(super) quizzes: &'a mut crate::quiz::Quizzes,
     /// The colors of the active circuit's tab.
     pub(super) accent: egui::style::Selection,
 }
@@ -214,6 +215,7 @@ impl TabViewer for PaneViewer<'_> {
                 }
             }
             Pane::Calculators => self.calculators.show_tab(ui),
+            Pane::Quizzes => self.quizzes.show_tab(ui),
             Pane::Workspace | Pane::Retired => {}
         }
     }
@@ -276,7 +278,7 @@ impl TabViewer for PaneViewer<'_> {
         global: &egui_dock::TabStyle,
     ) -> Option<egui_dock::TabStyle> {
         match tab {
-            Pane::Circuit(_) | Pane::Calculators => {
+            Pane::Circuit(_) | Pane::Calculators | Pane::Quizzes => {
                 let mut style = global.clone();
                 style.tab_body.inner_margin = egui::Margin::ZERO;
                 for s in [
