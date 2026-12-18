@@ -33,25 +33,36 @@ _Nothing open._
 
 ## Learning and debugging
 
-- [ ] "Why isn't this working?" checks. Built (in the Checks panel, `Netlist::behaviour_checks`): a
-  shorted voltage source, an LED straight across a supply, logic inputs nothing drives; not yet seen
-  in the app. Left: a supply shorted through wires only, a net with no DC path to ground, a chip
-  without power, an LED on a chip pin with no resistor, fixes that can be applied with a click.
+- [x] "Why isn't this working?" checks (Checks panel, `Netlist::behaviour_checks`): a shorted voltage
+  source, an LED straight across a supply, an LED with no resistor, logic inputs nothing drives. Not yet seen in the app.
+  - [ ] More checks: a supply shorted through wires only, a net with no DC path to ground, a chip
+    without power, fixes that can be applied with a click.
 - [ ] Guided lessons with a goal and automatic checking, built on the tour and examples.
-- [ ] Calculators for common circuit equations, in a tab beside the circuits, a list on the left (Instruments >
-  Calculators, `calculators.rs`; the sums are in `dunbrec_core::calc`). Built, with a teaching lesson for each (`lessons.rs`), not yet seen by the
-  user: Ohm's law and power, voltage divider, LED resistor, RC and RL, resistor color code and capacitor code (three, four
-  or five bands, both ways), series and parallel. Left: 555 timer, filter design, op-amp gain, regulator
-  heat, reactance and resonance, six-band (temperature coefficient) resistors; a chart of what each color means, as a popup if wanted.
+- [x] Calculators for common circuit equations, in a tab beside the circuits, a list on the left (Learn >
+  Calculators, `calculators.rs`; the sums are in `dunbrec_core::calc`), each with a teaching lesson
+  (`lessons.rs`): Ohm's law and power, voltage divider, LED resistor, RC and RL, resistor color code
+  (three, four or five bands, both ways), capacitor code, series and parallel. Not yet seen by the user
+  at its final size.
+  - [ ] More calculators: 555 timer, filter design, op-amp gain, regulator heat, reactance and
+    resonance, six-band (temperature coefficient) resistors; a chart of what each color means, as a popup if wanted.
   - [ ] "Place in circuit": put the calculated parts into the drawing with their values set. How it
     would work is not worked out yet.
-- [ ] Quizzes. Built (Learn > Quizzes, `quiz.rs`): a tab with the question at the left and a circuit to probe beside it, fourteen kinds (Ohm's law, power, resistor bands and capacitor code to read off a picture, divider, loaded divider, series and parallel, current in a branch, LED current, diode drop, transistor bias, transistor switch, inverting and non-inverting op-amp), answers checked against the simulator, not yet seen by the user. Left: RC time constants and other questions that need a transient run, MOSFETs, filters, and more kinds. The original idea: a circuit is shown and the user works out a value ("what is the voltage at node A?",
-  a transistor's bias point, an op-amp stage's gain). Dunbrec checks the answer against the
-  simulator, so the answer is never a stored table, and can explain the working. Questions are
-  generated from circuit templates with random part values, so they don't repeat. Related to the
-  guided lessons above, and could share their checking.
-- [ ] Hint ladder: progressively stronger hints before the answer, for lessons and checks. Built for quizzes (three hints: where to look, the rule, the first step; `quiz/hints.rs`), not yet seen by the user.
-- [ ] Progress and streaks: topics covered, kept locally. Built for quizzes (`quiz/progress.rs`, kept in the settings: a streak, how each kind has gone, and kinds that go badly come up more often), not yet seen by the user. Left: the calculators' lessons, and the Assistant.
+- [x] Quizzes (Learn > Quizzes, `quiz.rs`, `quiz/`): a tab with the question at the left and a circuit to
+  probe beside it. Questions are made from templates with random part values, so they don't repeat,
+  and a circuit's answer is checked against the simulator, never a stored table. Fourteen kinds: Ohm's
+  law, power, resistor bands and capacitor code (read off a picture), divider, loaded divider, series
+  and parallel, current in a branch, LED current, diode drop, transistor bias, transistor switch,
+  inverting and non-inverting op-amp. Each has a theory popup, three hints, and counts towards a
+  streak and a progress gauge kept in the settings (kinds that go badly come up more often). Not yet seen by the user in its final form.
+  - [ ] Time and frequency (suggested next): RC and RL time constants, the voltage after so many time
+    constants, a filter's cutoff, rectifier ripple. Needs the quiz to ask for a transient run or an AC
+    sweep, which the simulator already does.
+  - [ ] More circuit kinds: Kirchhoff with two sources, a bridge, a Zener regulator, the LM317, a
+    MOSFET switch, logic gates.
+  - [ ] Answers by choice, not a typed number: finding the broken part (see "Break it" below), what a
+    logic network outputs.
+  - [ ] A difficulty setting, so someone new is not given an op-amp.
+  - [ ] Hints, streaks and progress for the calculators' lessons, and for the checks.
 - [ ] Predict, then run: guess a value or waveform before Run, then see how far off it was.
 - [ ] Break it: a fault switch on examples (open resistor, shorted capacitor, swapped part); find
   the fault from measurements alone.
