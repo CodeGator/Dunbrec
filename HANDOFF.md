@@ -6,9 +6,9 @@ Where the project stands, what was decided and what is open. How the code works 
 **Keep this file short:** replace lines rather than adding sections. No history, test steps or
 quotes; git has those.
 
-## Status (2026-12-15)
+## Status (2026-12-18)
 
-- **0.19.0** is released and published (16 December). **0.20.0** is on branch `0.20.0`. Parts and libraries work, committed and not yet tried in the app by the user:
+- **0.20.0** is released and published (18 December). **0.21.0** is on branch `0.21.0`. What 0.20.0 holds, not yet tried in the app by the user: the ribbon and File backstage in place of the menu bar (`app/ribbon.rs`), `--screenshot` (`app/screenshot.rs`) and the parts and libraries:
   part search with voltage and current (`part_search.rs`, "5V regulator, 1A"; the figures are from memory, not checked against data sheets);
   the parts list as a bill of materials (`bom.rs`: supplier search links, typed unit prices kept in the settings, cost totals, no live prices);
   and parts made from a SPICE subcircuit (`ComponentKind::Subcircuit`, `dunbrec_core::subcircuit`, palette button "Part from SPICE file…", "My parts" in the settings; file version 2).
