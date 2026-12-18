@@ -17,7 +17,12 @@ use crate::examples::{place, r, wire};
 use crate::leds::Lights;
 
 mod active;
+mod basics;
+mod hints;
+mod progress;
 mod theory;
+
+pub(crate) use progress::Progress;
 
 /// The width of the question's column.
 const SIDE_WIDTH: f32 = 320.0;
@@ -35,10 +40,18 @@ pub(crate) enum Kind {
     DiodeDrop,
     InvertingAmp,
     NonInvertingAmp,
+    OhmsLaw,
+    Power,
+    ResistorBands,
+    CapacitorCode,
 }
 
 impl Kind {
-    const ALL: [Kind; 10] = [
+    const ALL: [Kind; 14] = [
+        Kind::OhmsLaw,
+        Kind::Power,
+        Kind::ResistorBands,
+        Kind::CapacitorCode,
         Kind::Divider,
         Kind::LoadedDivider,
         Kind::SeriesParallel,
@@ -63,6 +76,10 @@ impl Kind {
             Kind::DiodeDrop => "Diode drop",
             Kind::InvertingAmp => "Inverting amplifier",
             Kind::NonInvertingAmp => "Non-inverting amplifier",
+            Kind::OhmsLaw => "Ohm's law",
+            Kind::Power => "Power in a resistor",
+            Kind::ResistorBands => "Resistor color code",
+            Kind::CapacitorCode => "Capacitor code",
         }
     }
 
@@ -79,6 +96,10 @@ impl Kind {
             Kind::DiodeDrop => "diode",
             Kind::InvertingAmp => "inverting",
             Kind::NonInvertingAmp => "noninverting",
+            Kind::OhmsLaw => "ohm",
+            Kind::Power => "power",
+            Kind::ResistorBands => "bands",
+            Kind::CapacitorCode => "capcode",
         }
     }
 }
@@ -92,6 +113,22 @@ enum Target {
     Current(String),
     /// The resistance a source sees: its voltage over its current.
     Resistance { source: String, volts: f64 },
+    /// The power in a resistor of this size, from the current through it.
+    Power { part: String, ohms: f64 },
+    /// A figure to read off a picture, with nothing to simulate.
+    Reading { value: f64, picture: Picture },
+}
+
+/// What is drawn for a question that has no circuit.
+#[derive(Debug, Clone, PartialEq)]
+enum Picture {
+    /// A resistor's bands, as color indices (0 to 9, 10 gold, 11 silver).
+    Resistor {
+        bands: Vec<usize>,
+        has_tolerance: bool,
+    },
+    /// A capacitor with its code printed on it.
+    Capacitor(String),
 }
 
 /// One question: the circuit, what to find, and the working.
@@ -390,17 +427,28 @@ pub(crate) fn make(kind: Kind, rng: &mut Rng) -> Question {
         Kind::DiodeDrop => active::diode_question(rng),
         Kind::InvertingAmp => active::opamp_question(rng, true),
         Kind::NonInvertingAmp => active::opamp_question(rng, false),
+        Kind::OhmsLaw => basics::ohm_question(rng),
+        Kind::Power => basics::power_question(rng),
+        Kind::ResistorBands => basics::resistor_question(rng),
+        Kind::CapacitorCode => basics::capacitor_question(rng),
     }
 }
 
 impl Question {
     /// The answer the simulator gives.
-    fn simulated(&self, op: &OperatingPoint) -> Option<f64> {
+    fn answer(&self, op: Option<&OperatingPoint>) -> Option<f64> {
         match &self.target {
-            Target::Voltage(label) => op.voltage_by_name(label),
-            Target::Current(d) => op.current(d).map(f64::abs),
-            Target::Resistance { source, volts } => op.current(source).map(|i| volts / i.abs()),
+            Target::Reading { value, .. } => Some(*value),
+            Target::Voltage(label) => op?.voltage_by_name(label),
+            Target::Current(d) => op?.current(d).map(f64::abs),
+            Target::Resistance { source, volts } => op?.current(source).map(|i| volts / i.abs()),
+            Target::Power { part, ohms } => op?.current(part).map(|i| i * i * ohms),
         }
+    }
+
+    /// Whether there is a circuit to look at and probe.
+    fn has_circuit(&self) -> bool {
+        !matches!(self.target, Target::Reading { .. })
     }
 }
 
@@ -438,6 +486,29 @@ fn mark(typed: &str, answer: f64, tolerance: f64) -> Verdict {
     } else {
         Verdict::Off(off)
     }
+}
+
+/// The picture a question with no circuit is about, in the middle of the view.
+fn show_picture(ui: &mut Ui, picture: &Picture) {
+    ui.vertical_centered(|ui| {
+        ui.add_space((ui.available_height() * 0.25).max(20.0));
+        match picture {
+            Picture::Resistor {
+                bands,
+                has_tolerance,
+            } => {
+                // No captions: the bands are what is to be read.
+                let bands: Vec<crate::lessons::Band> = bands
+                    .iter()
+                    .map(|&color| (color, "", String::new()))
+                    .collect();
+                crate::lessons::color_resistor(ui, &bands, *has_tolerance);
+            }
+            Picture::Capacitor(marking) => crate::lessons::capacitor_disc(ui, marking),
+        }
+        ui.add_space(12.0);
+        ui.label(RichText::new("Nothing to probe here: read what is printed.").weak());
+    });
 }
 
 /// The theory behind a kind of question.
@@ -482,13 +553,23 @@ struct Run {
     shown: bool,
     /// The theory behind the answer is being read.
     theory: bool,
+    /// Hints given so far.
+    hints: usize,
+    /// Answers checked, not counting ones that were not values.
+    tries: u32,
+    /// Whether it has been counted in the progress, as solved or given up on.
+    recorded: bool,
     frames: u32,
 }
 
 impl Run {
     fn new(question: Question) -> Self {
         let original = question.schematic.clone();
-        let (netlist, op) = solve(&original);
+        let (netlist, op) = if question.has_circuit() {
+            solve(&original)
+        } else {
+            (Netlist::default(), None)
+        };
         Self {
             doc: Document::new(original.clone(), None),
             question,
@@ -501,6 +582,9 @@ impl Run {
             verdict: None,
             shown: false,
             theory: false,
+            hints: 0,
+            tries: 0,
+            recorded: false,
             frames: 0,
         }
     }
@@ -516,17 +600,26 @@ pub(crate) struct Quizzes {
     run: Option<Run>,
     answer: String,
     rng: Option<Rng>,
+    /// Reset was pressed once: the next press does it.
+    confirm_reset: bool,
 }
 
 impl Quizzes {
-    fn new_question(&mut self) {
+    fn new_question(&mut self, progress: &mut Progress) {
+        // One that was tried or helped along and then left counts as given up on.
+        if let Some(run) = &self.run
+            && !run.recorded
+            && (run.tries > 0 || run.hints > 0)
+        {
+            progress.gave_up(run.question.kind);
+        }
         let rng = self.rng.get_or_insert_with(|| {
             let nanos = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(1, |d| d.as_nanos() as u64);
             Rng::new(nanos)
         });
-        let kind = self.kind.unwrap_or_else(|| rng.pick(&Kind::ALL));
+        let kind = self.kind.unwrap_or_else(|| progress.pick(rng));
         self.run = Some(Run::new(make(kind, rng)));
         self.answer.clear();
     }
@@ -539,15 +632,15 @@ impl Quizzes {
         };
         self.kind = Some(kind);
         self.rng = Some(Rng::new(12345));
-        self.new_question();
+        self.new_question(&mut Progress::default());
         self.open = true;
         true
     }
 
     /// Fill the tab: the question at the left, the circuit to probe beside it.
-    pub(crate) fn show_tab(&mut self, ui: &mut Ui) {
+    pub(crate) fn show_tab(&mut self, ui: &mut Ui, progress: &mut Progress) {
         if self.run.is_none() {
-            self.new_question();
+            self.new_question(progress);
         }
         crate::calculators::tighten(ui);
         egui::SidePanel::left("quiz_side")
@@ -556,7 +649,7 @@ impl Quizzes {
             .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| self.side(ui));
+                    .show(ui, |ui| self.side(ui, progress));
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -589,22 +682,29 @@ impl Quizzes {
         run.theory = open;
     }
 
-    fn side(&mut self, ui: &mut Ui) {
+    fn side(&mut self, ui: &mut Ui, progress: &mut Progress) {
         ui.add_space(8.0);
         ui.heading("Quiz");
+        ui.label(format!(
+            "Streak: {}  ·  best {}",
+            progress.streak, progress.best
+        ));
         ui.horizontal_wrapped(|ui| {
             ui.label("Questions about");
             egui::ComboBox::from_id_salt("quiz_kind")
-                .selected_text(self.kind.map_or("anything", Kind::name))
+                .selected_text(
+                    self.kind
+                        .map_or("anything, favouring what is hard", Kind::name),
+                )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.kind, None, "anything");
+                    ui.selectable_value(&mut self.kind, None, "anything, favouring what is hard");
                     for k in Kind::ALL {
                         ui.selectable_value(&mut self.kind, Some(k), k.name());
                     }
                 });
         });
         if ui.button("New question").clicked() {
-            self.new_question();
+            self.new_question(progress);
         }
         ui.add_space(10.0);
         let Some(run) = &mut self.run else { return };
@@ -631,12 +731,46 @@ impl Quizzes {
                 .weak()
                 .small(),
         );
-        let answer = run.op.as_ref().and_then(|op| run.question.simulated(op));
+        let answer = run.question.answer(run.op.as_ref());
         if check
             && !self.answer.trim().is_empty()
             && let Some(answer) = answer
         {
-            run.verdict = Some(mark(&self.answer, answer, run.question.tolerance));
+            let verdict = mark(&self.answer, answer, run.question.tolerance);
+            if verdict != Verdict::Unreadable {
+                run.tries += 1;
+            }
+            if verdict == Verdict::Right && !run.recorded {
+                progress.solved(run.question.kind, run.tries == 1 && run.hints == 0);
+                run.recorded = true;
+            }
+            run.verdict = Some(verdict);
+        }
+        // Hints, each stronger than the last.
+        if !answered {
+            ui.horizontal(|ui| {
+                let label = if run.hints == 0 {
+                    "Give me a hint"
+                } else {
+                    "Another hint"
+                };
+                if ui
+                    .add_enabled(run.hints < hints::COUNT, egui::Button::new(label))
+                    .clicked()
+                {
+                    run.hints += 1;
+                }
+                ui.label(
+                    RichText::new(format!("{} of {}", run.hints, hints::COUNT))
+                        .weak()
+                        .small(),
+                );
+            });
+        }
+        for n in 0..run.hints {
+            if let Some(hint) = hints::hint(&run.question, n) {
+                ui.label(format!("Hint {}: {hint}", n + 1));
+            }
         }
         ui.add_space(6.0);
         match &run.verdict {
@@ -660,6 +794,10 @@ impl Quizzes {
         }
         if !answered && ui.button("Show the working").clicked() {
             run.shown = true;
+            if !run.recorded {
+                progress.gave_up(run.question.kind);
+                run.recorded = true;
+            }
         }
         if answered {
             ui.add_space(6.0);
@@ -672,7 +810,12 @@ impl Quizzes {
                 Some(a) => {
                     ui.label(
                         RichText::new(format!(
-                            "The simulator says {}.",
+                            "{} {}.",
+                            if run.question.has_circuit() {
+                                "The simulator says"
+                            } else {
+                                "The answer is"
+                            },
                             format_value(a, run.question.unit)
                         ))
                         .strong(),
@@ -690,8 +833,17 @@ impl Quizzes {
                 run.theory = true;
             }
         }
+        if run.question.has_circuit() {
+            ui.add_space(10.0);
+            ui.separator();
+            Self::probe_notes(ui, run.probes);
+        }
         ui.add_space(10.0);
         ui.separator();
+        self.progress_list(ui, progress);
+    }
+
+    fn probe_notes(ui: &mut Ui, probes: usize) {
         ui.label(RichText::new("Probe the circuit").strong());
         ui.label(
             RichText::new(
@@ -699,11 +851,83 @@ impl Quizzes {
             )
             .weak(),
         );
-        ui.label(format!("Readings taken: {}", run.probes));
+        ui.label(format!("Readings taken: {probes}"));
+    }
+
+    /// How the kinds of question have gone as a gauge, and a square for each kind: it stays short
+    /// however many kinds there are.
+    fn progress_list(&mut self, ui: &mut Ui, progress: &mut Progress) {
+        ui.label(RichText::new("Your progress").strong());
+        ui.add(
+            egui::ProgressBar::new(progress.overall() as f32)
+                .text(format!("{:.0} %", progress.overall() * 100.0))
+                .desired_height(14.0),
+        );
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
+            for kind in Kind::ALL {
+                let topic = progress.topic(kind);
+                let color = if topic.tried == 0 {
+                    ui.visuals().widgets.inactive.bg_fill
+                } else if topic.needs_practice() {
+                    Color32::from_rgb(230, 150, 60)
+                } else {
+                    // From amber to green as it goes better.
+                    let t = topic.mastery() as f32;
+                    Color32::from_rgb(
+                        (230.0 - 150.0 * t) as u8,
+                        (150.0 + 40.0 * t) as u8,
+                        (60.0 + 50.0 * t) as u8,
+                    )
+                };
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 3.0, color);
+                let detail = if topic.tried == 0 {
+                    format!("{}: not tried", kind.name())
+                } else {
+                    let practice = if topic.needs_practice() {
+                        ". Needs practice"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "{}: {} of {} solved, {} with no help{practice}",
+                        kind.name(),
+                        topic.solved,
+                        topic.tried,
+                        topic.clean
+                    )
+                };
+                response.on_hover_text(detail);
+            }
+        });
+        ui.label(
+            RichText::new("One square for each kind of question: grey if not tried, amber if it needs work, green if it is going well. Point at one for the details.")
+                .weak()
+                .small(),
+        );
+        ui.add_space(4.0);
+        let label = if self.confirm_reset {
+            "Press again to forget it all"
+        } else {
+            "Reset progress"
+        };
+        if ui.small_button(label).clicked() {
+            if self.confirm_reset {
+                progress.reset();
+            }
+            self.confirm_reset = !self.confirm_reset;
+        }
     }
 
     fn circuit(&mut self, ui: &mut Ui) {
         let Some(run) = &mut self.run else { return };
+        if let Target::Reading { picture, .. } = &run.question.target {
+            show_picture(ui, picture);
+            return;
+        }
         run.canvas.tool = Tool::Probe;
         let lights = Lights::default();
         run.canvas
@@ -756,6 +980,10 @@ mod tests {
         for kind in Kind::ALL {
             for _ in 0..40 {
                 let q = make(kind, &mut rng);
+                if !q.has_circuit() {
+                    assert!(close(q.answer(None).unwrap(), q.expected, 1e-9), "{kind:?}");
+                    continue;
+                }
                 assert!(q.schematic.check().is_ok(), "{kind:?}");
                 let (netlist, op) = solve(&q.schematic);
                 assert!(
@@ -764,7 +992,7 @@ mod tests {
                     netlist.diagnostics
                 );
                 let op = op.unwrap_or_else(|| panic!("{kind:?} did not solve"));
-                let simulated = q.simulated(&op).expect("a reading");
+                let simulated = q.answer(Some(&op)).expect("a reading");
                 assert!(
                     close(simulated, q.expected, q.tolerance),
                     "{kind:?}: simulated {simulated}, by hand {} ({})",
@@ -784,6 +1012,11 @@ mod tests {
         assert_eq!(mark("10mA", 0.0101, 0.02), Verdict::Right);
         assert!(matches!(mark("5", 3.3, 0.02), Verdict::Off(x) if x > 0.0));
         assert_eq!(mark("abc", 3.3, 0.02), Verdict::Unreadable);
+        // The units of every kind of answer.
+        assert_eq!(mark("100nF", 100e-9, 0.01), Verdict::Right);
+        assert_eq!(mark("47 pF", 47e-12, 0.01), Verdict::Right);
+        assert_eq!(mark("1kΩ", 1000.0, 0.01), Verdict::Right);
+        assert_eq!(mark("25mW", 0.025, 0.01), Verdict::Right);
     }
 
     #[test]
@@ -794,7 +1027,7 @@ mod tests {
         let map = NodeMap::new(s, &run.netlist);
         // The top of the second resistor is VOUT.
         let node = map.node_at(s, &run.netlist, Point::new(8, -2)).unwrap();
-        let out = run.question.simulated(op).unwrap();
+        let out = run.question.answer(Some(op)).unwrap();
         assert!(close(op.voltage(node), out, 1e-9));
         assert!(op.current("R1").is_some());
     }

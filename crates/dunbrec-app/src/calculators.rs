@@ -673,7 +673,7 @@ impl Calculators {
     }
 }
 
-fn color_name(index: usize) -> String {
+pub(crate) fn color_name(index: usize) -> String {
     match index {
         10 => "gold".to_owned(),
         11 => "silver".to_owned(),

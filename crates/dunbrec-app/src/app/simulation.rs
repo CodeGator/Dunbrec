@@ -1207,6 +1207,7 @@ impl DunbrecApp {
             add_part: &mut add_part,
             calculators: &mut self.calculators,
             quizzes: &mut self.quizzes,
+            quiz_progress: &mut self.settings.quiz_progress,
             accent: ctx.style().visuals.selection,
         };
         // There is one active circuit, so circuits are not put side by side.

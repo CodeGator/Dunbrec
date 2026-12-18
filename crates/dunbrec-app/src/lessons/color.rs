@@ -60,6 +60,10 @@ pub(crate) fn color_resistor(ui: &mut Ui, bands: &[Band<'_>], has_tolerance: boo
             Stroke::new(1.0_f32, weak),
             egui::StrokeKind::Inside,
         );
+        // Without captions, as in a quiz, the bands are all there is.
+        if name.is_empty() && value.is_empty() {
+            continue;
+        }
         let drop = body.bottom() + 4.0;
         p.line_segment(
             [Pos2::new(x, body.bottom()), Pos2::new(x, drop + 2.0)],

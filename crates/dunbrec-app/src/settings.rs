@@ -178,6 +178,8 @@ pub(crate) struct Settings {
     pub costing: crate::bom::Costing,
     /// The language model behind the Assistant panel.
     pub ai: crate::ai::AiSettings,
+    /// How the quizzes have gone.
+    pub quiz_progress: crate::quiz::Progress,
 }
 
 /// One setting of `$text`, read by itself: `None` if it is not there or this
@@ -234,6 +236,7 @@ impl Settings {
         keep!(s.tour_seen, text, tour_seen);
         keep!(s.costing, text, costing);
         keep!(s.my_parts, text, my_parts);
+        keep!(s.quiz_progress, text, quiz_progress);
         keep!(s.ai.provider, text, ai.provider);
         keep!(s.ai.ollama_url, text, ai.ollama_url);
         keep!(s.ai.ollama_model, text, ai.ollama_model);

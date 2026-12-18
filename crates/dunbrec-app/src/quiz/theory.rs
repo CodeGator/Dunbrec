@@ -179,6 +179,75 @@ pub(super) fn theory(kind: Kind) -> &'static [Block] {
                 "An op-amp cannot output more than its supply. Past about two volts short of the rails, the output stops following.",
             ),
         ],
+        Kind::OhmsLaw => &[
+            Heading("Voltage, current and resistance"),
+            Text(
+                "Ohm's law ties the three together: for a resistor, the current is proportional to the voltage across it and inversely proportional to its resistance.",
+            ),
+            Formula("I = V ÷ R"),
+            Text("Turned round, V = I × R and R = V ÷ I. Any two of them give the third."),
+            Heading("Mind the prefixes"),
+            Text(
+                "Volts divided by ohms gives amps. With a resistance in kilohms the answer comes out in milliamps: 9 V ÷ 1 kΩ = 9 mA. With megohms, in microamps.",
+            ),
+            Tip(
+                "A quick check: more resistance means less current, and more voltage means more current. If your answer goes the other way, the sum is upside down.",
+            ),
+        ],
+        Kind::Power => &[
+            Heading("Power is voltage times current"),
+            Text(
+                "Every watt a resistor dissipates turns into heat. The power in a part is the voltage across it times the current through it.",
+            ),
+            Formula("P = V × I"),
+            Text(
+                "With Ohm's law this is also P = I² × R and P = V² ÷ R. Use whichever suits the figures you have.",
+            ),
+            Heading("Ratings"),
+            Text(
+                "A resistor has a power rating, often ¼ W for the small leaded kind, and above it the part overheats. It is wise to keep to about half the rating.",
+            ),
+            Tip(
+                "With two resistors in series, each one's power comes from the current, which is the same in both, and its own resistance. The supply voltage is shared between them, so V² ÷ R with the whole supply would be wrong.",
+            ),
+        ],
+        Kind::ResistorBands => &[
+            Heading("What the bands say"),
+            Text(
+                "Each color stands for a digit: black 0, brown 1, red 2, orange 3, yellow 4, green 5, blue 6, violet 7, grey 8, white 9.",
+            ),
+            Text(
+                "On a four-band resistor, the first two bands are digits, the third is the multiplier and the fourth is the tolerance. A five-band resistor has three digits, then the multiplier and the tolerance.",
+            ),
+            Formula("Value = digits × multiplier"),
+            Text(
+                "The multiplier is a power of ten: black ×1, brown ×10, red ×100, orange ×1 000, and so on. Gold is ×0.1 and silver is ×0.01.",
+            ),
+            Heading("The tolerance"),
+            Text(
+                "Gold is ±5 %, silver ±10 %, brown ±1 % and red ±2 %. A resistor with no tolerance band is ±20 %.",
+            ),
+            Tip(
+                "Read from the end away from the tolerance band, which is set a little apart from the others. Gold and silver are never the first band.",
+            ),
+        ],
+        Kind::CapacitorCode => &[
+            Heading("Two figures and a count of zeros"),
+            Text(
+                "Small capacitors are too small to print a value on, so they carry a code: two figures and a third digit that says how many zeros follow, in picofarads (pF).",
+            ),
+            Formula("104 = 10 and four zeros = 100 000 pF = 100 nF = 0.1 µF"),
+            Text(
+                "Below 100 pF the number is the value itself: 47 is 47 pF. An R stands for a decimal point, so 4R7 is 4.7 pF.",
+            ),
+            Heading("The letter"),
+            Text("A letter after the digits is the tolerance: J is ±5 %, K ±10 % and M ±20 %."),
+            Heading("Converting"),
+            Text(
+                "1000 pF is 1 nF, and 1000 nF is 1 µF. So 104 is 0.1 µF, the most common bypass capacitor, and 105 is 1 µF.",
+            ),
+            Tip("A 3 as the last digit means ×1 000, so 473 is 47 000 pF, or 47 nF."),
+        ],
         Kind::NonInvertingAmp => &[
             Heading("Negative feedback holds the inputs together"),
             Text(

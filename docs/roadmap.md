@@ -45,13 +45,13 @@ _Nothing open._
   heat, reactance and resonance, six-band (temperature coefficient) resistors; a chart of what each color means, as a popup if wanted.
   - [ ] "Place in circuit": put the calculated parts into the drawing with their values set. How it
     would work is not worked out yet.
-- [ ] Quizzes. Built (Learn > Quizzes, `quiz.rs`): a tab with the question at the left and a circuit to probe beside it, ten kinds (divider, loaded divider, series and parallel, current in a branch, LED current, diode drop, transistor bias, transistor switch, inverting and non-inverting op-amp), answers checked against the simulator, not yet seen by the user. Left: RC time constants and other questions that need a transient run, MOSFETs, filters, and more kinds. The original idea: a circuit is shown and the user works out a value ("what is the voltage at node A?",
+- [ ] Quizzes. Built (Learn > Quizzes, `quiz.rs`): a tab with the question at the left and a circuit to probe beside it, fourteen kinds (Ohm's law, power, resistor bands and capacitor code to read off a picture, divider, loaded divider, series and parallel, current in a branch, LED current, diode drop, transistor bias, transistor switch, inverting and non-inverting op-amp), answers checked against the simulator, not yet seen by the user. Left: RC time constants and other questions that need a transient run, MOSFETs, filters, and more kinds. The original idea: a circuit is shown and the user works out a value ("what is the voltage at node A?",
   a transistor's bias point, an op-amp stage's gain). Dunbrec checks the answer against the
   simulator, so the answer is never a stored table, and can explain the working. Questions are
   generated from circuit templates with random part values, so they don't repeat. Related to the
   guided lessons above, and could share their checking.
-- [ ] Hint ladder: progressively stronger hints before the answer, for quizzes, lessons and checks.
-- [ ] Progress and streaks: topics covered, kept locally; quizzes weight the weak ones.
+- [ ] Hint ladder: progressively stronger hints before the answer, for lessons and checks. Built for quizzes (three hints: where to look, the rule, the first step; `quiz/hints.rs`), not yet seen by the user.
+- [ ] Progress and streaks: topics covered, kept locally. Built for quizzes (`quiz/progress.rs`, kept in the settings: a streak, how each kind has gone, and kinds that go badly come up more often), not yet seen by the user. Left: the calculators' lessons, and the Assistant.
 - [ ] Predict, then run: guess a value or waveform before Run, then see how far off it was.
 - [ ] Break it: a fault switch on examples (open resistor, shorted capacitor, swapped part); find
   the fault from measurements alone.

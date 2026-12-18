@@ -60,6 +60,7 @@ pub(super) struct PaneViewer<'a> {
     pub(super) add_part: &'a mut bool,
     pub(super) calculators: &'a mut crate::calculators::Calculators,
     pub(super) quizzes: &'a mut crate::quiz::Quizzes,
+    pub(super) quiz_progress: &'a mut crate::quiz::Progress,
     /// The colors of the active circuit's tab.
     pub(super) accent: egui::style::Selection,
 }
@@ -215,7 +216,7 @@ impl TabViewer for PaneViewer<'_> {
                 }
             }
             Pane::Calculators => self.calculators.show_tab(ui),
-            Pane::Quizzes => self.quizzes.show_tab(ui),
+            Pane::Quizzes => self.quizzes.show_tab(ui, self.quiz_progress),
             Pane::Workspace | Pane::Retired => {}
         }
     }
