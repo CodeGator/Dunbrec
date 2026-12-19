@@ -806,7 +806,10 @@ pub(crate) fn tighten(ui: &mut Ui) {
     style.spacing.button_padding *= 0.8;
     style.spacing.interact_size.y *= 0.9;
     // Fractional sizes are expected now; the debug build would flag each one.
-    style.debug.show_unaligned = false;
+    #[cfg(debug_assertions)]
+    {
+        style.debug.show_unaligned = false;
+    }
 }
 
 // ------------------------------------------------------ pictures ---
