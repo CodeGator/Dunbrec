@@ -158,9 +158,6 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Dunbrec")
-            // Hidden until the splash screen, which has a window of its own, is over. (A
-            // screenshot run has no splash.)
-            .with_visible(shot.is_none())
             .with_inner_size([width, height])
             .with_min_inner_size([800.0, 500.0])
             .with_icon(std::sync::Arc::new(
@@ -176,6 +173,12 @@ fn main() -> eframe::Result {
         }),
         ..Default::default()
     };
+    // The splash screen is a program of its own, run to its end before the real window is made:
+    // eframe shows a window as soon as it has painted once, so a window made first would flash.
+    // (A screenshot run has no splash.)
+    if shot.is_none() {
+        splash::run()?;
+    }
     std::thread::spawn(ai::claude_code::tidy);
     std::thread::spawn(updates::install::tidy);
     let ran = eframe::run_native(

@@ -2,9 +2,8 @@
 //! slams down.
 //!
 //! It is drawn entirely with egui's painter (no image files), so it scales to any window. It
-//! has a window of its own, so the program's window can stay hidden until it is over. Call
-//! [`Splash::show`] once per frame; while it returns `true` the program should draw nothing.
-//! It ends by itself, or on a click or key press.
+//! is a program of its own: [`run`] shows it and returns when it is over, before the real window
+//! is made. It ends by itself, or on a click or key press.
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, vec2};
 
@@ -27,84 +26,62 @@ const FADE: f64 = 0.5;
 /// When the whole splash is over.
 const TOTAL: f64 = T_GRIN + 4.2 + FADE;
 
-/// The splash screen's state.
-#[derive(Debug, Default)]
-pub(crate) struct Splash {
-    start: Option<f64>,
-    done: bool,
-}
-
-impl Splash {
-    /// A splash that has not started yet; it starts at the first call to [`Splash::show`].
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    /// A splash that is already over: for tests and screenshot runs, which have none.
-    pub(crate) fn skipped() -> Self {
-        Self {
-            start: None,
-            done: true,
-        }
-    }
-
-    /// Shows the splash in a small window of its own, centred on the monitor, while the
-    /// program's window is hidden, and shows the program when it is over. Returns `true` while
-    /// it is still showing.
-    pub(crate) fn show(&mut self, ctx: &egui::Context) -> bool {
-        if self.done {
-            return false;
-        }
-        let now = ctx.input(|i| i.time);
-        let start = *self.start.get_or_insert(now);
-        let t = now - start;
-        // The program's window is kept hidden (eframe shows it after its first frame whatever it
-        // was built with).
-        ctx.send_viewport_cmd_to(
-            egui::ViewportId::ROOT,
-            egui::ViewportCommand::Visible(false),
-        );
-        let size = vec2(WINDOW[0], WINDOW[1]);
-        let mut builder = egui::ViewportBuilder::default()
+/// Shows the splash screen in a small window of its own, centred on the monitor, and returns when
+/// it is over (it ends by itself, or on a click or key press).
+///
+/// It is a program of its own, run before the real window is made: eframe shows a window as soon
+/// as it has painted once, whatever it was built with, so hiding the real window behind a splash
+/// that is part of it always let it flash first.
+///
+/// # Errors
+///
+/// Fails if the window can't be made.
+pub(crate) fn run() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
             .with_title("Dunbrec")
-            .with_inner_size(size)
+            .with_inner_size(vec2(WINDOW[0], WINDOW[1]))
             .with_decorations(false)
             .with_resizable(false)
             .with_taskbar(false)
-            .with_always_on_top();
-        if let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) {
-            builder = builder.with_position(((monitor - size) * 0.5).to_pos2());
-        }
-        let mut skip = false;
-        ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("dunbrec_splash"),
-            builder,
-            |ctx, _class| {
-                skip = ctx.input(|i| {
-                    i.pointer.any_click()
-                        || i.events
-                            .iter()
-                            .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
-                });
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        let rect = ui.max_rect();
-                        let mut painter = ui.painter_at(rect);
-                        painter.set_opacity(1.0 - smooth((t - (TOTAL - FADE)) / FADE));
-                        draw_scene(&painter, rect, t);
-                    });
-            },
-        );
+            .with_always_on_top(),
+        centered: true,
+        persist_window: false,
+        ..Default::default()
+    };
+    // Another name from the program's own: eframe keeps each name's saved window size and place,
+    // and the splash must not be given the program's.
+    eframe::run_native(
+        "Dunbrec splash",
+        options,
+        Box::new(|_| Ok(Box::new(SplashApp { start: None }))),
+    )
+}
+
+struct SplashApp {
+    start: Option<f64>,
+}
+
+impl eframe::App for SplashApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        let t = now - *self.start.get_or_insert(now);
+        let skip = ctx.input(|i| {
+            i.pointer.any_click()
+                || i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+        });
         if skip || t >= TOTAL {
-            self.done = true;
-            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Visible(true));
-            ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
-            ctx.request_repaint();
-            return false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
         }
+        let rect = ui.max_rect();
+        let mut painter = ui.painter_at(rect);
+        painter.set_opacity(1.0 - smooth((t - (TOTAL - FADE)) / FADE));
+        draw_scene(&painter, rect, t);
         ctx.request_repaint();
-        true
     }
 }
 

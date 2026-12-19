@@ -248,9 +248,6 @@ pub(crate) struct DunbrecApp {
     show_shortcuts: bool,
     /// A screenshot run: the scene it sets up, and how far it has got.
     shot: Option<screenshot::Shot>,
-    /// The splash screen shown when the program starts (over from the first, in tests and
-    /// screenshot runs).
-    splash: crate::splash::Splash,
     /// The ribbon: its tab, and whether the File backstage is open.
     ribbon: ribbon::Ribbon,
     settings: Settings,
@@ -454,7 +451,6 @@ impl DunbrecApp {
             other => (other, None),
         };
         let mut app = Self::opened(cc, startup);
-        app.splash = crate::splash::Splash::new();
         let copies = eframe::storage_dir("Dunbrec").map(|d| d.join("recovery"));
         app.recovery = crate::recovery::Recovery::new(copies);
         app.offer_recovery();
@@ -574,7 +570,6 @@ impl DunbrecApp {
             about: Default::default(),
             show_shortcuts: false,
             shot: None,
-            splash: crate::splash::Splash::skipped(),
             ribbon: ribbon::Ribbon::default(),
             settings,
             settings_dialog: Default::default(),
@@ -1197,10 +1192,6 @@ impl eframe::App for DunbrecApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
-        // The program is not drawn until the splash screen is over.
-        if self.splash.show(ctx) {
-            return;
-        }
         self.drive_screenshot(ctx);
         // The tour points at what is drawn this frame.
         if self.tour.is_some() {
