@@ -58,6 +58,7 @@ mod serial_ui;
 mod settings;
 mod settings_ui;
 mod speakers;
+mod splash;
 mod style;
 mod suggest;
 mod symbols;
@@ -157,6 +158,9 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Dunbrec")
+            // Hidden until the splash screen, which has a window of its own, is over. (A
+            // screenshot run has no splash.)
+            .with_visible(shot.is_none())
             .with_inner_size([width, height])
             .with_min_inner_size([800.0, 500.0])
             .with_icon(std::sync::Arc::new(
