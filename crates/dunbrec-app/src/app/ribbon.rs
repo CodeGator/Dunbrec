@@ -294,19 +294,20 @@ impl BackstageList {
 
 impl DunbrecApp {
     /// The ribbon at the top of the window, and the File backstage over what is below it.
-    pub(super) fn ribbon_bar(&mut self, ctx: &Context) {
+    pub(super) fn ribbon_bar(&mut self, ui: &mut Ui) {
+        let ctx = &ui.ctx().clone();
         // The ribbon grows with the size setting, but by about half as much as the menus did:
         // its buttons are big already, and it takes room from the circuit.
         let size = 1.0 + (self.settings.bar_size.factor() - 1.0) * 0.55;
         ctx.data_mut(|d| d.insert_temp(scale_id(), size));
-        let strip = Look::new(ctx.style().visuals.dark_mode).strip;
-        let panel = egui::TopBottomPanel::top("ribbon")
+        let strip = Look::new(ctx.global_style().visuals.dark_mode).strip;
+        let panel = egui::Panel::top("ribbon")
             .frame(
                 egui::Frame::new()
                     .fill(strip)
                     .inner_margin(egui::Margin::symmetric(6, 2)),
             )
-            .show(ctx, |ui| self.ribbon_ui(ui));
+            .show(ui, |ui| self.ribbon_ui(ui));
         self.backstage_ui(ctx, panel.response.rect.bottom());
     }
 

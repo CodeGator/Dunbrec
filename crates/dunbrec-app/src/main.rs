@@ -185,6 +185,33 @@ fn main() -> eframe::Result {
     ran
 }
 
+/// egui 0.36 runs a frame with a root `Ui`, and wants the textures a frame
+/// made to be uploaded. Tests draw nothing, so these run a frame and drop
+/// them.
+#[cfg(test)]
+pub(crate) trait RunWithContext {
+    fn run_headless(&self, input: egui::RawInput, f: impl FnMut(&mut egui::Ui))
+    -> egui::FullOutput;
+    fn run(&self, input: egui::RawInput, f: impl FnMut(&egui::Context)) -> egui::FullOutput;
+}
+
+#[cfg(test)]
+impl RunWithContext for egui::Context {
+    fn run_headless(
+        &self,
+        input: egui::RawInput,
+        f: impl FnMut(&mut egui::Ui),
+    ) -> egui::FullOutput {
+        let mut out = self.run_ui(input, f);
+        out.textures_delta.clear();
+        out
+    }
+
+    fn run(&self, input: egui::RawInput, mut f: impl FnMut(&egui::Context)) -> egui::FullOutput {
+        self.run_headless(input, |ui| f(&ui.ctx().clone()))
+    }
+}
+
 #[cfg(test)]
 mod startup_tests {
     use super::*;

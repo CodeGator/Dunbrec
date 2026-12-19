@@ -242,13 +242,7 @@ impl TabViewer for PaneViewer<'_> {
     }
 
     /// A circuit tab's menu closes more than the one tab as well.
-    fn context_menu(
-        &mut self,
-        ui: &mut egui::Ui,
-        tab: &mut Pane,
-        _surface: egui_dock::SurfaceIndex,
-        _node: egui_dock::NodeIndex,
-    ) {
+    fn context_menu(&mut self, ui: &mut egui::Ui, tab: &mut Pane, _path: egui_dock::NodePath) {
         let Pane::Circuit(id) = *tab else { return };
         let others = egui::Button::new("Close all but this one");
         if ui.add_enabled(self.circuits.len() > 1, others).clicked() {

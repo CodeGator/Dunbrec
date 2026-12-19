@@ -1362,6 +1362,7 @@ fn paint(ui: &Ui, set: Set, top_left: Pos2, color: Color32, size: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     fn found(text: &str) -> Vec<(String, bool)> {
         extract(text)
@@ -1478,8 +1479,8 @@ mod tests {
     fn equations_are_drawn_and_fractions_are_taller() {
         let ctx = egui::Context::default();
         let heights = std::cell::RefCell::new(Vec::new());
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_headless(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 for source in [
                     "a = b",
                     r"a = \frac{b}{c}",

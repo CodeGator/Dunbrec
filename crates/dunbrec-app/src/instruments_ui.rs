@@ -1278,6 +1278,7 @@ fn draw_screen(ui: &Ui, rect: Rect, scope: &Scope) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     #[test]
     fn a_crowded_trace_keeps_its_height_with_few_points() {

@@ -256,6 +256,12 @@ fn byte_of_column(line: &str, col: usize) -> usize {
         .map_or(line.len(), |(i, _)| i)
 }
 
+/// A galley section's byte range, as the plain range that slices a string.
+#[cfg(test)]
+pub(crate) fn span(range: &egui::text::ByteRange) -> std::ops::Range<usize> {
+    range.start.0..range.end.0
+}
+
 /// The text as a colored layout, with the places of `errors` underlined.
 fn highlight(
     text: &str,
@@ -327,7 +333,8 @@ fn highlight(
                 job.text.push_str(&raw[a..z]);
                 job.sections.push(egui::text::LayoutSection {
                     leading_space: 0.0,
-                    byte_range: offset..job.text.len(),
+                    byte_range: egui::text::ByteIndex(offset)
+                        ..egui::text::ByteIndex(job.text.len()),
                     format,
                 });
             }
@@ -642,7 +649,7 @@ impl CodeEditor {
             }
         };
 
-        egui::TopBottomPanel::top(Id::new(("code_header", name))).show_inside(ui, |ui| {
+        egui::Panel::top(Id::new(("code_header", name))).show(ui, |ui| {
             ui.add_space(2.0);
             self.header(ui, name, &file, chip);
             location_note(ui, doc, name);
@@ -650,10 +657,10 @@ impl CodeEditor {
         });
 
         if !errors.is_empty() {
-            egui::TopBottomPanel::bottom(Id::new(("code_errors", name)))
+            egui::Panel::bottom(Id::new(("code_errors", name)))
                 .resizable(true)
-                .default_height(86.0)
-                .show_inside(ui, |ui| {
+                .default_size(86.0)
+                .show(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
@@ -684,15 +691,12 @@ impl CodeEditor {
             }) = self.last_build(name, &file.text, chip)
         {
             let message = e.to_string();
-            egui::TopBottomPanel::bottom(Id::new(("code_build_note", name))).show_inside(
-                ui,
-                |ui| {
-                    ui.label(RichText::new(message).color(ERROR_RED));
-                },
-            );
+            egui::Panel::bottom(Id::new(("code_build_note", name))).show(ui, |ui| {
+                ui.label(RichText::new(message).color(ERROR_RED));
+            });
         }
 
-        egui::CentralPanel::default().show_inside(ui, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             self.editor(ui, doc, debugger, live, name, &file, &errors);
         });
     }
@@ -884,7 +888,7 @@ impl CodeEditor {
                         .id(id)
                         .font(font.clone())
                         .code_editor()
-                        .frame(false)
+                        .frame(egui::Frame::NONE)
                         .desired_width(f32::INFINITY)
                         .desired_rows(rows)
                         .layouter(&mut layouter)
@@ -961,6 +965,7 @@ fn location_note(ui: &mut Ui, doc: &Document, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     fn kinds(line: &str) -> Vec<(&str, Kind)> {
         tokenize(line)
@@ -1071,7 +1076,7 @@ mod tests {
                     let job = highlight(text, language, &font, &palette, &errors);
                     assert_eq!(job.text, text);
                     for s in &job.sections {
-                        assert!(job.text.get(s.byte_range.clone()).is_some(), "{text:?}");
+                        assert!(job.text.get(span(&s.byte_range)).is_some(), "{text:?}");
                     }
                 }
             }
@@ -1096,7 +1101,7 @@ mod tests {
                 let number = job
                     .sections
                     .iter()
-                    .find(|s| &job.text[s.byte_range.clone()] == "42")
+                    .find(|s| &job.text[span(&s.byte_range)] == "42")
                     .expect("the number is a piece of its own");
                 assert_eq!(number.format.color, orange);
             }
@@ -1132,7 +1137,7 @@ mod tests {
             let section = job
                 .sections
                 .iter()
-                .find(|s| s.byte_range.contains(&at))
+                .find(|s| span(&s.byte_range).contains(&at))
                 .unwrap();
             section.format.color
         };
@@ -1172,11 +1177,11 @@ mod tests {
         let ctx = egui::Context::default();
         // Side by side, as two tabs split in the circuit's row.
         for _ in 0..3 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::SidePanel::left("left").show(ctx, |ui| {
+            let _ = ctx.run_headless(egui::RawInput::default(), |ui| {
+                egui::Panel::left("left").show(ui, |ui| {
                     editor.show_file(ui, &mut doc, &mut debugger, None, "good.asm")
                 });
-                egui::CentralPanel::default().show(ctx, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     editor.show_file(ui, &mut doc, &mut debugger, None, "bad.asm");
                 });
             });
@@ -1186,8 +1191,8 @@ mod tests {
         assert_eq!(errors[0].line, 2);
         // A file that has gone draws nothing.
         doc.edit(|s| s.sources.clear());
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_headless(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 editor.show_file(ui, &mut doc, &mut debugger, None, "good.asm");
             });
         });
@@ -1217,8 +1222,8 @@ mod tests {
                 )),
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = ctx.run_headless(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     editors[which].show_file(ui, doc, &mut debugger, None, "blink.asm");
                 });
             });

@@ -72,7 +72,7 @@ impl DunbrecApp {
         }
         dock::open(&mut self.dock, Pane::Project);
         if let Some(at) = self.dock.find_tab(&Pane::Project) {
-            self.dock.set_active_tab(at);
+            let _ = self.dock.set_active_tab(at);
         }
         self.offer_recovery();
     }

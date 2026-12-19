@@ -793,6 +793,7 @@ fn rows(ui: &mut Ui, rows: &[Row]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
     use dunbrec_core::{GateOp, Point, RelayForm, Waveform};
     use egui::{Context, Event, Key, Modifiers, RawInput};
 

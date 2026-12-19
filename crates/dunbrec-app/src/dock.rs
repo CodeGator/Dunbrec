@@ -5,7 +5,7 @@
 //! Instruments are deliberately not part of this: they are floating windows
 //! that never dock.
 
-use egui_dock::{DockState, Node, NodeIndex, Split, SurfaceIndex};
+use egui_dock::{DockState, Node, NodeIndex, NodePath, Split, SurfaceIndex, TabPath};
 use serde::{Deserialize, Serialize};
 
 /// Storage key for the saved arrangement. Bump the suffix when panes change
@@ -128,7 +128,7 @@ pub(crate) fn close(dock: &mut DockState<Pane>, pane: Pane) {
 /// Bring `pane`'s tab to the front of its tab group, if it is open.
 pub(crate) fn bring_to_front(dock: &mut DockState<Pane>, pane: Pane) {
     if let Some(at) = dock.find_tab(&pane) {
-        dock.set_active_tab(at);
+        let _ = dock.set_active_tab(at);
     }
 }
 
@@ -162,7 +162,12 @@ pub(crate) fn open(dock: &mut DockState<Pane>, pane: Pane) {
         Pane::Workspace => dock.push_to_first_leaf(pane),
         // Beside the circuits, and in front.
         Pane::Calculators | Pane::Quizzes => {
-            if let Some((surface, centre, _)) = dock.find_tab(&Pane::Workspace) {
+            if let Some(TabPath {
+                surface,
+                node: centre,
+                ..
+            }) = dock.find_tab(&Pane::Workspace)
+            {
                 dock[surface][centre].append_tab(pane);
                 bring_to_front(dock, pane);
             }
@@ -175,8 +180,13 @@ pub(crate) fn open(dock: &mut DockState<Pane>, pane: Pane) {
 /// (left or top) child: the new panel for `Left`, the central area otherwise.
 fn split_centre(dock: &mut DockState<Pane>, side: Split, fraction: f32, pane: Pane) {
     match dock.find_tab(&Pane::Workspace) {
-        Some((surface, node, _)) => {
-            dock.split((surface, node), side, fraction, Node::leaf(pane));
+        Some(TabPath { surface, node, .. }) => {
+            dock.split(
+                NodePath::new(surface, node),
+                side,
+                fraction,
+                Node::leaf(pane),
+            );
         }
         None => dock.push_to_first_leaf(pane),
     }
@@ -185,13 +195,13 @@ fn split_centre(dock: &mut DockState<Pane>, side: Split, fraction: f32, pane: Pa
 /// Add `pane` to the tab group of the first open member of `group`. Returns
 /// false if none is open.
 fn join(dock: &mut DockState<Pane>, group: &[Pane], pane: Pane) -> bool {
-    let Some((surface, node)) = group
+    let Some(path) = group
         .iter()
-        .find_map(|p| dock.find_tab(p).map(|(s, n, _)| (s, n)))
+        .find_map(|p| dock.find_tab(p).map(|t| NodePath::new(t.surface, t.node)))
     else {
         return false;
     };
-    dock.set_focused_node_and_surface((surface, node));
+    dock.set_focused_node_and_surface(path);
     dock.push_to_focused_leaf(pane);
     true
 }
@@ -208,7 +218,12 @@ pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bo
     }
     // Removing a tab can renumber the areas, so each one is looked for afresh.
     loop {
-        let Some((surface, centre, _)) = dock.find_tab(&Pane::Workspace) else {
+        let Some(TabPath {
+            surface,
+            node: centre,
+            ..
+        }) = dock.find_tab(&Pane::Workspace)
+        else {
             return changed;
         };
         let wrong = dock.iter_all_tabs().map(|(_, p)| *p).find(|p| match p {
@@ -216,11 +231,11 @@ pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bo
                 !circuits.contains(id)
                     || dock
                         .find_tab(p)
-                        .is_some_and(|(s, n, _)| (s, n) != (surface, centre))
+                        .is_some_and(|t| (t.surface, t.node) != (surface, centre))
             }
             Pane::Calculators | Pane::Quizzes => dock
                 .find_tab(p)
-                .is_some_and(|(s, n, _)| (s, n) != (surface, centre)),
+                .is_some_and(|t| (t.surface, t.node) != (surface, centre)),
             _ => false,
         });
         let Some(wrong) = wrong else { break };
@@ -229,7 +244,11 @@ pub(crate) fn sync_documents(dock: &mut DockState<Pane>, circuits: &[u32]) -> bo
     }
     for &id in circuits {
         if !is_open(dock, Pane::Circuit(id))
-            && let Some((surface, centre, _)) = dock.find_tab(&Pane::Workspace)
+            && let Some(TabPath {
+                surface,
+                node: centre,
+                ..
+            }) = dock.find_tab(&Pane::Workspace)
         {
             dock[surface][centre].append_tab(Pane::Circuit(id));
             changed = true;
@@ -252,7 +271,7 @@ pub(crate) fn quizzes_in_front(dock: &DockState<Pane>) -> bool {
 }
 
 fn in_front(dock: &DockState<Pane>, pane: Pane) -> bool {
-    let Some((surface, node, _)) = dock.find_tab(&Pane::Workspace) else {
+    let Some(TabPath { surface, node, .. }) = dock.find_tab(&Pane::Workspace) else {
         return false;
     };
     match &dock[surface][node] {
@@ -263,7 +282,7 @@ fn in_front(dock: &DockState<Pane>, pane: Pane) -> bool {
 
 /// The open circuits in the order of their tabs, which the user can change.
 pub(crate) fn circuit_order(dock: &DockState<Pane>) -> Vec<u32> {
-    let Some((surface, node, _)) = dock.find_tab(&Pane::Workspace) else {
+    let Some(TabPath { surface, node, .. }) = dock.find_tab(&Pane::Workspace) else {
         return Vec::new();
     };
     match &dock[surface][node] {
@@ -281,7 +300,7 @@ pub(crate) fn circuit_order(dock: &DockState<Pane>) -> Vec<u32> {
 
 /// The circuit whose tab is in front in the central area, if one is.
 pub(crate) fn front_circuit(dock: &DockState<Pane>) -> Option<u32> {
-    let (surface, node, _) = dock.find_tab(&Pane::Workspace)?;
+    let TabPath { surface, node, .. } = dock.find_tab(&Pane::Workspace)?;
     match &dock[surface][node] {
         Node::Leaf(leaf) => match leaf.tabs.get(leaf.active.0) {
             Some(Pane::Circuit(id)) => Some(*id),
@@ -349,19 +368,20 @@ pub(crate) fn sanitize(state: DockState<Pane>) -> DockState<Pane> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     fn panes(dock: &DockState<Pane>) -> Vec<Pane> {
         dock.iter_all_tabs().map(|(_, p)| *p).collect()
     }
 
-    fn leaf_of(dock: &DockState<Pane>, pane: Pane) -> (egui_dock::SurfaceIndex, NodeIndex) {
-        let (surface, node, _) = dock.find_tab(&pane).expect("pane is open");
-        (surface, node)
+    fn leaf_of(dock: &DockState<Pane>, pane: Pane) -> NodePath {
+        let TabPath { surface, node, .. } = dock.find_tab(&pane).expect("pane is open");
+        NodePath::new(surface, node)
     }
 
     /// The share of its parent's area that `pane`'s tab group occupies.
     fn share_of(dock: &DockState<Pane>, pane: Pane) -> f32 {
-        let (_, node, _) = dock.find_tab(&pane).expect("pane is open");
+        let TabPath { node, .. } = dock.find_tab(&pane).expect("pane is open");
         let parent = node.parent().expect("not the root");
         let (Node::Horizontal(split) | Node::Vertical(split)) = &dock.main_surface()[parent] else {
             panic!("parent is a split");
@@ -449,7 +469,7 @@ mod tests {
         sync_documents(&mut dock, &[1, 2]);
         // Into another panel's tab strip.
         close(&mut dock, Pane::Circuit(2));
-        let (surface, node) = leaf_of(&dock, Pane::Palette);
+        let NodePath { surface, node } = leaf_of(&dock, Pane::Palette);
         dock[surface][node].append_tab(Pane::Circuit(2));
         assert!(sync_documents(&mut dock, &[1, 2]));
         assert_eq!(
@@ -488,7 +508,7 @@ mod tests {
 
     /// Which tab of `pane`'s group is in front.
     fn front_of(dock: &DockState<Pane>, pane: Pane) -> usize {
-        let (surface, node, _) = dock.find_tab(&pane).expect("pane is open");
+        let TabPath { surface, node, .. } = dock.find_tab(&pane).expect("pane is open");
         match &dock[surface][node] {
             Node::Leaf(leaf) => leaf.active.0,
             _ => panic!("a pane sits in a leaf"),
@@ -501,9 +521,9 @@ mod tests {
         let checks = dock.find_tab(&Pane::Checks).unwrap();
         let values = dock.find_tab(&Pane::Values).unwrap();
         bring_to_front(&mut dock, Pane::Values);
-        assert_eq!(front_of(&dock, Pane::Checks), values.2.0);
+        assert_eq!(front_of(&dock, Pane::Checks), values.tab.0);
         bring_to_front(&mut dock, Pane::Checks);
-        assert_eq!(front_of(&dock, Pane::Checks), checks.2.0);
+        assert_eq!(front_of(&dock, Pane::Checks), checks.tab.0);
         // A pane that is not open is left alone.
         close(&mut dock, Pane::Values);
         bring_to_front(&mut dock, Pane::Values);
@@ -556,7 +576,7 @@ mod tests {
         // Saved with the schematic as a panel, and the Code panel beside it.
         let mut old = default_layout();
         let centre = leaf_of(&old, Pane::Workspace);
-        old[centre.0][centre.1].append_tab(Pane::Retired);
+        old[centre.surface][centre.node].append_tab(Pane::Retired);
         close(&mut old, Pane::Values);
         let text = ron::to_string(&old)
             .unwrap()
@@ -598,6 +618,9 @@ mod tests {
 
     impl egui_dock::TabViewer for Blank {
         type Tab = Pane;
+        fn id(&mut self, tab: &mut Pane) -> egui::Id {
+            egui::Id::new(tab.title())
+        }
         fn title(&mut self, tab: &mut Pane) -> egui::WidgetText {
             tab.title().into()
         }
@@ -621,8 +644,8 @@ mod tests {
         let mut restored = restored;
         let ctx = egui::Context::default();
         for _ in 0..2 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                egui_dock::DockArea::new(&mut restored).show(ctx, &mut Blank);
+            let _ = ctx.run_headless(egui::RawInput::default(), |ui| {
+                egui_dock::DockArea::new(&mut restored).show_inside(ui, &mut Blank);
             });
         }
         assert!(is_open(&restored, Pane::Workspace));

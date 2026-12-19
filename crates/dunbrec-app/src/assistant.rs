@@ -573,9 +573,9 @@ impl Assistant {
 
         let problem = view.settings.problem();
         // The input box and its buttons sit at the bottom.
-        egui::TopBottomPanel::bottom("assistant_input")
+        egui::Panel::bottom("assistant_input")
             .show_separator_line(false)
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 if let Some(error) = &self.error {
                     ui.colored_label(Color32::from_rgb(210, 65, 65), error);
                 }

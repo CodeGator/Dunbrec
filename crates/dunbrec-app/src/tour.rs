@@ -216,7 +216,7 @@ impl Tour {
             .and_then(|spot| place_of(ctx, spot))
             .map(|rect| rect.expand(REACH).intersect(screen))
             .filter(|rect| rect.is_positive());
-        let accent = ctx.style().visuals.selection.bg_fill;
+        let accent = ctx.global_style().visuals.selection.bg_fill;
 
         // The dimming also keeps clicks from reaching the window beneath.
         Area::new(Id::new("tour dim"))
@@ -325,6 +325,7 @@ fn card_place(screen: Rect, hole: Option<Rect>) -> (Pos2, Align2) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
     use egui::{Event, RawInput};
 
     fn screen() -> Rect {

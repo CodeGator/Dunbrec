@@ -157,6 +157,7 @@ impl SerialMonitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     #[test]
     fn what_arrives_stands_out_in_both_themes() {
@@ -172,8 +173,8 @@ mod tests {
             let mut behind = egui::Color32::TRANSPARENT;
             let mut out = Default::default();
             for _ in 0..2 {
-                out = ctx.run(egui::RawInput::default(), |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                out = ctx.run_headless(egui::RawInput::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
                         behind = ui.visuals().panel_fill;
                         m.ui(ui);
                     });

@@ -1968,6 +1968,7 @@ mod tests {
 #[cfg(test)]
 mod layout_tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     /// A description that does not wrap makes the panel far wider than its
     /// fields, and the end of every line is cut off.

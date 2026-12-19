@@ -55,6 +55,7 @@ pub(crate) fn showable(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
     use egui::FontId;
 
     #[test]
@@ -62,10 +63,15 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.set_fonts(definitions());
         let _ = ctx.run(egui::RawInput::default(), |_| {});
-        let signs = showable("→←↑↓↔⇒⟶➔≈≤≥≠≪≫±×÷∼∥∝√∞µμΩΔπτ°²³⁻₁₂½⅓⅔—–‑•…✓✔✗✅❌⚠");
+        let signs = showable("→←↑↓↔⇒⟶➔≈≤≥≠≪≫±×÷∼∥∝√∞µμΩΔπτ°²³⁻₁₂½⅓⅔—–‑•…✓✔✗");
+        // `has_glyph` says no to every sign that only egui's emoji fonts have:
+        // since egui 0.36 it compares with the font of the replacement box,
+        // which is one of them. These are drawn by those fonts all the same.
+        let emoji_font_signs = "✔✅❌⚠";
         let missing: String = ctx.fonts_mut(|f| {
             signs
                 .chars()
+                .filter(|&c| !emoji_font_signs.contains(c))
                 .filter(|&c| !f.has_glyph(&FontId::proportional(14.0), c))
                 .collect()
         });

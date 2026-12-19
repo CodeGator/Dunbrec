@@ -484,7 +484,8 @@ impl UpdateCheck {
         if matches!(self.state, State::Asking(_) | State::Downloading(..)) {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        let frame = egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::same(MARGIN));
+        let frame =
+            egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::same(MARGIN));
         let mut pressed = egui::Modal::new(egui::Id::new("updates"))
             .frame(frame)
             .backdrop_color(Color32::TRANSPARENT)
@@ -603,6 +604,7 @@ pub(crate) fn stand_in_files(files: Vec<(&str, &str, Vec<u8>)>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
     use egui::{Context, Event, Key, Modifiers, OutputCommand, RawInput};
 
     fn version(text: &str) -> Version {

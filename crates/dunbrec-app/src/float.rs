@@ -95,6 +95,9 @@ fn inside(
 ) {
     let mut window_open = *open;
     let mut window = egui::Window::new(spec.title)
+        // As before egui 0.36 made the id from the title: kept, so that
+        // a window's remembered place and size are too.
+        .id(egui::Id::new(spec.title))
         .open(&mut window_open)
         .default_size(spec.size)
         .resizable(spec.resizable);
@@ -128,14 +131,14 @@ fn popped_out(
         .with_resizable(spec.resizable);
     let mut dock_back = false;
     let mut closed = false;
-    ctx.show_viewport_immediate(ViewportId::from_hash_of(spec.title), builder, |ctx, _| {
-        egui::CentralPanel::default().show(ctx, |ui| {
+    ctx.show_viewport_immediate(ViewportId::from_hash_of(spec.title), builder, |ui, _| {
+        egui::CentralPanel::default().show(ui, |ui| {
             dock_back |= pop_button(ui, "⧉ Dock", "Put this back inside the main window");
             if let Some(body) = body.take() {
                 body(ui);
             }
         });
-        closed |= ctx.input(|i| i.viewport().close_requested());
+        closed |= ui.input(|i| i.viewport().close_requested());
     });
     if closed {
         *open = false;
@@ -159,6 +162,7 @@ fn pop_button(ui: &mut Ui, label: &str, hint: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     fn spec() -> Spec {
         Spec {

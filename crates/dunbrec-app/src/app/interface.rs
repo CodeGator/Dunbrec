@@ -403,53 +403,52 @@ impl DunbrecApp {
     /// The bar along the bottom: how to use the tool in hand, if it is not
     /// plain selecting, and the zoom of the schematic. Empty with no circuit
     /// open. (It also takes the color of a running simulation.)
-    pub(super) fn status_bar(&mut self, ctx: &egui::Context) {
+    pub(super) fn status_bar(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let frame = self.run_frame(ctx);
-        egui::TopBottomPanel::bottom("status")
-            .frame(frame)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    // As tall empty as full, so that nothing above it moves.
-                    ui.set_min_height(ui.spacing().interact_size.y);
-                    if !self.circuit_in_front() {
-                        return;
+        egui::Panel::bottom("status").frame(frame).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                // As tall empty as full, so that nothing above it moves.
+                ui.set_min_height(ui.spacing().interact_size.y);
+                if !self.circuit_in_front() {
+                    return;
+                }
+                let mut fit = false;
+                let canvas = &mut self.circuits[self.active].canvas;
+                // The zoom is placed first; the hint gets what is left,
+                // and is cut short rather than run under it. (Pointing at
+                // it then shows the whole of it.)
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // From the right: the row is filled backwards.
+                    let button = |ui: &mut egui::Ui, text: &str, hint: &str| {
+                        let wide = ui.spacing().interact_size.y * 1.5;
+                        ui.add(egui::Button::new(text).min_size(egui::vec2(wide, 0.0)))
+                            .on_hover_text(hint)
+                            .clicked()
+                    };
+                    if button(ui, "Actual size", "Zoom to 100 % (0)") {
+                        canvas.actual_size();
                     }
-                    let mut fit = false;
-                    let canvas = &mut self.circuits[self.active].canvas;
-                    // The zoom is placed first; the hint gets what is left,
-                    // and is cut short rather than run under it. (Pointing at
-                    // it then shows the whole of it.)
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // From the right: the row is filled backwards.
-                        let button = |ui: &mut egui::Ui, text: &str, hint: &str| {
-                            let wide = ui.spacing().interact_size.y * 1.5;
-                            ui.add(egui::Button::new(text).min_size(egui::vec2(wide, 0.0)))
-                                .on_hover_text(hint)
-                                .clicked()
-                        };
-                        if button(ui, "Actual size", "Zoom to 100 % (0)") {
-                            canvas.actual_size();
+                    fit = button(ui, "Fit", "Show the whole circuit (F)");
+                    if button(ui, "+", "Zoom in (+)") {
+                        canvas.zoom_in();
+                    }
+                    let percent = canvas.camera.scale / Camera::ACTUAL * 100.0;
+                    ui.label(format!("{percent:.0}%"));
+                    if button(ui, "\u{2212}", "Zoom out (-)") {
+                        canvas.zoom_out();
+                    }
+                    ui.add_space(12.0);
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        if let Some(hint) = tool_hint(&canvas.tool) {
+                            ui.add(egui::Label::new(hint).truncate());
                         }
-                        fit = button(ui, "Fit", "Show the whole circuit (F)");
-                        if button(ui, "+", "Zoom in (+)") {
-                            canvas.zoom_in();
-                        }
-                        let percent = canvas.camera.scale / Camera::ACTUAL * 100.0;
-                        ui.label(format!("{percent:.0}%"));
-                        if button(ui, "\u{2212}", "Zoom out (-)") {
-                            canvas.zoom_out();
-                        }
-                        ui.add_space(12.0);
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            if let Some(hint) = tool_hint(&canvas.tool) {
-                                ui.add(egui::Label::new(hint).truncate());
-                            }
-                        });
                     });
-                    if fit {
-                        self.fit_circuit();
-                    }
                 });
+                if fit {
+                    self.fit_circuit();
+                }
             });
+        });
     }
 }

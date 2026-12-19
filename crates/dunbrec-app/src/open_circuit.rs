@@ -595,14 +595,16 @@ impl OpenCircuit {
             }
             // Beside the schematic, without taking its place in front.
             match self.tabs.find_tab(&DocTab::Schematic) {
-                Some((surface, node, _)) => {
+                Some(egui_dock::TabPath { surface, node, .. }) => {
                     let front = match &self.tabs[surface][node] {
                         Node::Leaf(leaf) => Some(leaf.active),
                         _ => None,
                     };
                     self.tabs[surface][node].append_tab(tab);
                     if let Some(front) = front {
-                        self.tabs.set_active_tab((surface, node, front));
+                        let _ = self
+                            .tabs
+                            .set_active_tab(egui_dock::TabPath::new(surface, node, front));
                     }
                 }
                 None => self.tabs.push_to_first_leaf(tab),
@@ -616,16 +618,17 @@ impl OpenCircuit {
         self.hidden.remove(name);
         self.sync_tabs();
         if let Some(at) = self.tabs.find_tab(&DocTab::Source(name.to_string())) {
-            self.tabs.set_active_tab(at);
-            self.tabs.set_focused_node_and_surface((at.0, at.1));
+            let _ = self.tabs.set_active_tab(at);
+            self.tabs
+                .set_focused_node_and_surface(egui_dock::NodePath::new(at.surface, at.node));
         }
     }
 
     /// Whether the tab of `tab` is the one in front in its group.
     #[cfg(test)]
     pub(crate) fn is_in_front(&self, tab: &DocTab) -> bool {
-        self.tabs.find_tab(tab).is_some_and(|(surface, node, index)| {
-            matches!(&self.tabs[surface][node], Node::Leaf(leaf) if leaf.active == index)
+        self.tabs.find_tab(tab).is_some_and(|at| {
+            matches!(&self.tabs[at.surface][at.node], Node::Leaf(leaf) if leaf.active == at.tab)
         })
     }
 
@@ -812,8 +815,8 @@ impl OpenCircuit {
             let in_front = self
                 .tabs
                 .find_tab(&DocTab::Source(old.clone()))
-                .is_some_and(|(surface, node, index)| {
-                    matches!(&self.tabs[surface][node], Node::Leaf(leaf) if leaf.active == index)
+                .is_some_and(|at| {
+                    matches!(&self.tabs[at.surface][at.node], Node::Leaf(leaf) if leaf.active == at.tab)
                 });
             let s = self.doc.schematic_mut();
             if let Some(file) = s.sources.remove(&old) {

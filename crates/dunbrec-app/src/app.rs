@@ -1184,13 +1184,14 @@ impl eframe::App for DunbrecApp {
     }
 
     /// Closing as it should: what was not saved was discarded by choice.
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         self.stop_installing();
         self.recovery.end();
         self.remove_tour_example();
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         self.drive_screenshot(ctx);
         // The tour points at what is drawn this frame.
         if self.tour.is_some() {
@@ -1228,14 +1229,14 @@ impl eframe::App for DunbrecApp {
                 ctx.send_viewport_cmd(ViewportCommand::Title("Dunbrec".into()));
                 self.title = "Dunbrec".into();
             }
-            self.ribbon_bar(ctx);
+            self.ribbon_bar(ui);
             let unsaved = self.circuit_open.then(|| self.active().name());
             let view = crate::projects_screen::View {
                 recent: &self.settings.recent_projects,
                 waiting: self.waiting_circuit.as_deref(),
                 unsaved: unsaved.as_deref(),
             };
-            if let Some(command) = self.projects_screen.show(ctx, &view) {
+            if let Some(command) = self.projects_screen.show(ui, &view) {
                 self.run_screen_command(command);
             }
             self.dialogs(ctx);
@@ -1286,10 +1287,10 @@ impl eframe::App for DunbrecApp {
             self.title = title;
         }
 
-        self.ribbon_bar(ctx);
-        self.run_toolbar(ctx);
-        self.status_bar(ctx);
-        self.dock_area(ctx);
+        self.ribbon_bar(ui);
+        self.run_toolbar(ui);
+        self.status_bar(ui);
+        self.dock_area(ui);
 
         if let Some((at, part)) = self.active_mut().canvas.take_probe_request() {
             let s = self.active().doc.schematic();

@@ -122,7 +122,7 @@ impl Dialog<'_> {
         body: impl FnOnce(&mut Ui),
     ) -> Option<usize> {
         let mut answer = None;
-        let frame = Frame::popup(&ctx.style()).inner_margin(Margin::same(20));
+        let frame = Frame::popup(&ctx.global_style()).inner_margin(Margin::same(20));
         egui::Modal::new(Id::new(self.id))
             .frame(frame)
             .show(ctx, |ui| {
@@ -287,6 +287,7 @@ pub(crate) fn show_message(ctx: &Context, message: &Message) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     fn key(key: Key) -> egui::RawInput {
         let mut input = egui::RawInput::default();

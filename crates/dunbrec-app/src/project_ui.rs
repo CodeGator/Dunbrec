@@ -971,6 +971,7 @@ fn no_project(ui: &mut Ui, recent: &[PathBuf]) -> Option<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     fn scratch() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("dunbrec-ui-{}", std::process::id()));
@@ -987,8 +988,8 @@ mod tests {
         let ctx = egui::Context::default();
         let mut asked = None;
         for _ in 0..3 {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = ctx.run_headless(egui::RawInput::default(), |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     if let Some(c) = panel.show(ui, view) {
                         asked = Some(c);
                     }
@@ -1075,8 +1076,8 @@ mod tests {
                 )),
                 ..Default::default()
             };
-            let out = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| ProjectPanel.show(ui, &view));
+            let out = ctx.run_headless(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| ProjectPanel.show(ui, &view));
             });
             if let Some(update) = out.platform_output.accesskit_update {
                 found = update

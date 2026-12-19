@@ -431,6 +431,7 @@ pub(crate) fn show(ui: &mut Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     fn words(spans: &[Span]) -> String {
         spans.iter().map(|s| s.text.as_str()).collect()
@@ -538,8 +539,8 @@ mod tests {
         let text = "## Parts\n| Part | Job |\n|---|---|\n| R1, R2, C2 | Set the timing of the \
                     whole circuit, which is a long thing to say |\n\n- one\n";
         let mut used = 0.0;
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = ctx.run_headless(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 ui.allocate_ui(vec2(300.0, 400.0), |ui| {
                     ui.set_max_width(300.0);
                     show(ui, text);

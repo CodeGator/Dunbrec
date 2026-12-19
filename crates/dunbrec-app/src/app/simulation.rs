@@ -26,7 +26,7 @@ impl DunbrecApp {
                 self.save(false);
             }
         }
-        if ctx.wants_keyboard_input() {
+        if ctx.egui_wants_keyboard_input() {
             return;
         }
         if !self.circuit_open {
@@ -689,7 +689,7 @@ impl DunbrecApp {
     /// is running (green) or paused (amber); `None` when there is none.
     pub(super) fn run_tint(&self, ctx: &egui::Context) -> Option<Color32> {
         let live = self.simulation.sim()?;
-        let dark = ctx.style().visuals.dark_mode;
+        let dark = ctx.global_style().visuals.dark_mode;
         Some(match (live.paused, dark) {
             (false, true) => Color32::from_rgb(22, 78, 42),
             (false, false) => Color32::from_rgb(196, 232, 204),
@@ -700,17 +700,18 @@ impl DunbrecApp {
 
     /// A panel frame in the run tint, or the usual one when stopped.
     pub(super) fn run_frame(&self, ctx: &egui::Context) -> egui::Frame {
-        let frame = egui::Frame::side_top_panel(&ctx.style());
+        let frame = egui::Frame::side_top_panel(&ctx.global_style());
         match self.run_tint(ctx) {
             Some(fill) => frame.fill(fill),
             None => frame,
         }
     }
 
-    pub(super) fn run_toolbar(&mut self, ctx: &egui::Context) {
+    pub(super) fn run_toolbar(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         let frame = self.run_frame(ctx);
         let size = self.settings.bar_size.factor();
-        let bar = egui::TopBottomPanel::top("run").frame(frame).show(ctx, |ui| {
+        let bar = egui::Panel::top("run").frame(frame).show(ui, |ui| {
             enlarge(ui.style_mut(), size);
             ui.add_space(3.0);
             // In a narrow window the rest goes on a second line.
@@ -1017,7 +1018,8 @@ impl DunbrecApp {
     }
 
     /// Draw the dockable panels, with the open circuits in the middle.
-    pub(super) fn dock_area(&mut self, ctx: &egui::Context) {
+    pub(super) fn dock_area(&mut self, ui: &mut egui::Ui) {
+        let ctx = &ui.ctx().clone();
         // A press on a circuit's tab (as drawn last frame) may become a drag
         // of it.
         let pressed = ctx.input(|i| {
@@ -1208,7 +1210,7 @@ impl DunbrecApp {
             calculators: &mut self.calculators,
             quizzes: &mut self.quizzes,
             quiz_progress: &mut self.settings.quiz_progress,
-            accent: ctx.style().visuals.selection,
+            accent: ctx.global_style().visuals.selection,
         };
         // There is one active circuit, so circuits are not put side by side.
         let splits = if self.dragging_circuit {
@@ -1217,7 +1219,7 @@ impl DunbrecApp {
             AllowedSplits::All
         };
         let dock = DockArea::new(&mut self.dock)
-            .style(egui_dock::Style::from_egui(ctx.style().as_ref()))
+            .style(egui_dock::Style::from_egui(ctx.global_style().as_ref()))
             // Each tab has its own close button. One more that closes a whole
             // group at once only invites doing it by accident.
             .show_leaf_close_all_buttons(false)
@@ -1226,10 +1228,10 @@ impl DunbrecApp {
             .allowed_splits(splits);
         // `DockArea::show` paints nothing behind the panels, which leaves
         // black specks at the rounded corners of their rows of tabs.
-        let backdrop = egui::Frame::central_panel(&ctx.style()).inner_margin(0);
+        let backdrop = egui::Frame::central_panel(&ctx.global_style()).inner_margin(0);
         egui::CentralPanel::default()
             .frame(backdrop)
-            .show(ctx, |ui| dock.show_inside(ui, &mut viewer));
+            .show(ui, |ui| dock.show_inside(ui, &mut viewer));
         if ctx.input(|i| !i.pointer.any_down() && !i.pointer.any_released()) {
             self.dragging_circuit = false;
         }

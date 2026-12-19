@@ -643,17 +643,17 @@ impl Quizzes {
             self.new_question(progress);
         }
         crate::calculators::tighten(ui);
-        egui::SidePanel::left("quiz_side")
+        egui::Panel::left("quiz_side")
             .resizable(false)
-            .exact_width(SIDE_WIDTH)
-            .show_inside(ui, |ui| {
+            .exact_size(SIDE_WIDTH)
+            .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| self.side(ui, progress));
             });
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show_inside(ui, |ui| self.circuit(ui));
+            .show(ui, |ui| self.circuit(ui));
         self.theory_window(ui.ctx());
     }
 

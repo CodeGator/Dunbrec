@@ -1,4 +1,5 @@
 use super::*;
+use crate::RunWithContext as _;
 use crate::settings::BarSize;
 
 /// The whole app in a headless context, clicked by the labels it shows.
@@ -23,7 +24,7 @@ impl Rig {
         self.app.raw_input_hook(&self.ctx, &mut input);
         let app = &mut self.app;
         let mut frame = eframe::Frame::_new_kittest();
-        let out = self.ctx.run(input, |ctx| app.update(ctx, &mut frame));
+        let out = self.ctx.run_headless(input, |ui| app.ui(ui, &mut frame));
         if let Some(update) = out.platform_output.accesskit_update {
             // The nodes come in no fixed order, and a word can be shown
             // twice: "Delete" is a dialog's title and its button. Buttons
@@ -399,7 +400,11 @@ fn a_circuit_tab_cannot_be_dragged_out_of_the_row() {
         let central = f.rig.app.dock.find_tab(&Pane::Workspace).unwrap();
         for id in f.rig.app.open_ids() {
             let at = f.rig.app.dock.find_tab(&Pane::Circuit(id)).unwrap();
-            assert_eq!((at.0, at.1), (central.0, central.1), "dropped at {to:?}");
+            assert_eq!(
+                (at.surface, at.node),
+                (central.surface, central.node),
+                "dropped at {to:?}"
+            );
         }
         assert_eq!(
             format!("{:?}", f.rig.app.dock.iter_all_tabs().count()),
@@ -1296,7 +1301,7 @@ fn ctrl_tab_leaves_the_text_alone_stops_the_run_and_waits_for_questions() {
     // Put the cursor in the source file.
     f.rig
         .click_at(egui::pos2(700.0, 400.0), egui::PointerButton::Primary);
-    assert!(f.rig.ctx.wants_keyboard_input(), "typing");
+    assert!(f.rig.ctx.egui_wants_keyboard_input(), "typing");
     ctrl_tab(&mut f.rig, false);
     assert_eq!(f.rig.active_name(), "Divider");
     ctrl_tab(&mut f.rig, false);
@@ -1394,7 +1399,7 @@ fn bottom_bar(app: &mut DunbrecApp, width: f32) -> Vec<(String, f64, f64)> {
             )),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| app.status_bar(ctx));
+        let out = ctx.run_headless(input, |ui| app.status_bar(ui));
         if let Some(update) = out.platform_output.accesskit_update {
             shown = update
                 .nodes
@@ -1485,7 +1490,7 @@ fn the_toolbar_is_large_and_all_of_it_fits_a_narrow_window() {
                 ..Default::default()
             };
             let app = &mut f.rig.app;
-            let out = ctx.run(input, |ctx| app.run_toolbar(ctx));
+            let out = ctx.run_headless(input, |ui| app.run_toolbar(ui));
             if let Some(update) = out.platform_output.accesskit_update {
                 shown = update
                     .nodes
@@ -1874,7 +1879,7 @@ fn typing_fixture(tag: &str) -> Fixture {
 fn type_in_the_file(f: &mut Fixture, text: &str) {
     f.rig
         .click_at(egui::pos2(700.0, 400.0), egui::PointerButton::Primary);
-    assert!(f.rig.ctx.wants_keyboard_input(), "typing");
+    assert!(f.rig.ctx.egui_wants_keyboard_input(), "typing");
     f.rig.frame(vec![egui::Event::Text(text.into())]);
     f.rig.settle();
 }
@@ -1896,7 +1901,7 @@ fn ctrl_s_saves_while_typing_and_later_text_is_unsaved() {
     assert!(blink_on_disk(&f).contains("; first"));
     assert!(!f.rig.app.active().doc.is_dirty());
     // The cursor stays, and typing goes on.
-    assert!(f.rig.ctx.wants_keyboard_input(), "still typing");
+    assert!(f.rig.ctx.egui_wants_keyboard_input(), "still typing");
     f.rig.frame(vec![egui::Event::Text("; second".into())]);
     f.rig.settle();
     assert!(f.rig.app.active().doc.is_dirty(), "not saved yet");
@@ -2996,7 +3001,7 @@ fn a_copy_is_kept_only_while_there_is_unsaved_work() {
     f.open(&f.divider.clone());
     f.add_a_resistor();
     use eframe::App as _;
-    f.rig.app.on_exit(None);
+    f.rig.app.on_exit();
     assert_eq!(f.copies(), 0);
 }
 

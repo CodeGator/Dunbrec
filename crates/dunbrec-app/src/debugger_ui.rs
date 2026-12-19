@@ -765,6 +765,7 @@ impl Debugger {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
     use dunbrec_core::{ComponentKind as K, NetlistBuilder};
     use dunbrec_mcu::asm::{Asm, io};
 
@@ -828,8 +829,8 @@ mod tests {
             d.store(snapshot(pc, [0; 32]), Some(HaltReason::Breakpoint));
             let mut output = Default::default();
             for _ in 0..3 {
-                output = context.run(egui::RawInput::default(), |context| {
-                    egui::CentralPanel::default().show(context, |ui| {
+                output = context.run_headless(egui::RawInput::default(), |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
                         d.listing(ui, Some(&mut live));
                     });
                 });

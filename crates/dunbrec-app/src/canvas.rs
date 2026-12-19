@@ -1920,7 +1920,7 @@ impl Canvas {
             // The palette and the bottom bar show the tool too.
             ui.ctx().request_repaint();
         }
-        if !ui.ctx().wants_keyboard_input() {
+        if !ui.ctx().egui_wants_keyboard_input() {
             self.keyboard(ui, doc);
         }
 
@@ -3092,6 +3092,7 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
     use crate::examples::voltage_divider;
 
     /// A canvas filling a headless window, driven by made-up events.
@@ -3126,19 +3127,20 @@ mod tests {
 
         fn frame(&mut self, modifiers: egui::Modifiers, events: Vec<egui::Event>) {
             self.time += 0.1;
+            let mut all = vec![egui::Event::ModifiersChanged(modifiers)];
+            all.extend(events);
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Self::WINDOW)),
                 time: Some(self.time),
-                modifiers,
-                events,
+                events: all,
                 ..Default::default()
             };
             let (canvas, doc, netlist) = (&mut self.canvas, &mut self.doc, &self.netlist);
             let lights = &self.lights;
-            let out = self.ctx.run(input, |ctx| {
+            let out = self.ctx.run_headless(input, |ui| {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
+                    .show(ui, |ui| {
                         canvas.show(ui, doc, netlist, &[], &[], lights);
                     });
             });
@@ -3160,6 +3162,7 @@ mod tests {
                 vec![egui::Event::MouseWheel {
                     unit: egui::MouseWheelUnit::Line,
                     delta: vec2(0.0, lines),
+                    phase: egui::TouchPhase::Move,
                     modifiers,
                 }],
             );
@@ -3669,8 +3672,8 @@ mod tests {
             }],
             ..Default::default()
         };
-        let _ = egui::Context::default().run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| canvas.keyboard(ui, doc));
+        let _ = egui::Context::default().run_headless(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| canvas.keyboard(ui, doc));
         });
     }
 

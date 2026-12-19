@@ -181,9 +181,9 @@ fn stem_of(path: &Path) -> String {
 
 impl ProjectsScreen {
     /// Draw the screen; the command the user chose this frame, if any.
-    pub(crate) fn show(&mut self, ctx: &egui::Context, view: &View) -> Option<Command> {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &View) -> Option<Command> {
         let mut out = None;
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -200,7 +200,7 @@ impl ProjectsScreen {
                     });
                 });
         });
-        if let Some(command) = self.rename_box(ctx) {
+        if let Some(command) = self.rename_box(ui.ctx()) {
             out = Some(command);
         }
         out
@@ -550,6 +550,7 @@ fn select_argument(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
 
     fn paths(names: &[&str]) -> Vec<PathBuf> {
         names.iter().map(PathBuf::from).collect()
@@ -631,13 +632,13 @@ mod tests {
                 ..Default::default()
             };
             let (screen, recent, asked) = (&mut self.screen, &self.recent, &mut self.asked);
-            let out = self.ctx.run(input, |ctx| {
+            let out = self.ctx.run_headless(input, |ui| {
                 let view = View {
                     recent,
                     waiting: None,
                     unsaved: None,
                 };
-                asked.extend(screen.show(ctx, &view));
+                asked.extend(screen.show(ui, &view));
             });
             if let Some(update) = out.platform_output.accesskit_update {
                 self.seen = update

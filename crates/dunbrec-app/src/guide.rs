@@ -588,6 +588,7 @@ impl Guide {
         );
         let mut open = true;
         egui::Window::new(TITLE)
+            .id(egui::Id::new(TITLE))
             .open(&mut open)
             .collapsible(false)
             .default_size(size)
@@ -769,7 +770,7 @@ mod tests {
         let job = item_text(&visuals, "Wire: Click a pin: any pin.");
         assert_eq!(job.text, "Wire: Click a pin: any pin.");
         let term = &job.sections[0];
-        assert_eq!(&job.text[term.byte_range.clone()], "Wire:");
+        assert_eq!(&job.text[crate::code_ui::span(&term.byte_range)], "Wire:");
         assert_eq!(term.format.color, visuals.strong_text_color());
         assert_eq!(job.sections[1].format.color, visuals.text_color());
     }

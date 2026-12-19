@@ -137,6 +137,7 @@ fn entry(ui: &egui::Ui, name: &str, about: &str, width: f32) -> LayoutJob {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RunWithContext as _;
     use egui::{Context, Event, Key, Modifiers, RawInput};
 
     fn key(key: Key) -> RawInput {
