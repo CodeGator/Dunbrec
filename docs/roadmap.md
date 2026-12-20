@@ -38,6 +38,11 @@ _Nothing open._
   - [ ] More checks: a supply shorted through wires only, a net with no DC path to ground, a chip
     without power, fixes that can be applied with a click.
 - [ ] Guided lessons with a goal and automatic checking, built on the tour and examples.
+  - [ ] Learning paths: an ordered course (Ohm's law, dividers, RC, diodes, transistors, op-amps,
+    digital) linking the lessons, quizzes, calculators and examples, with a tick on each finished
+    step. Needs the least new machinery (suggested first).
+  - [ ] Build to a target: "make this LED draw about 10 mA", checked against the simulator, with
+    more than one right answer.
 - [x] Calculators for common circuit equations, in a tab beside the circuits, a list on the left (Learn >
   Calculators, `calculators.rs`; the sums are in `dunbrec_core::calc`), each with a teaching lesson
   (`lessons.rs`): Ohm's law and power, voltage divider, LED resistor, RC and RL, resistor color code
@@ -66,6 +71,8 @@ _Nothing open._
 - [ ] Predict, then run: guess a value or waveform before Run, then see how far off it was.
 - [ ] Break it: a fault switch on examples (open resistor, shorted capacitor, swapped part); find
   the fault from measurements alone.
+  - [ ] Fix the broken circuit: a puzzle where the learner finds the fault and repairs it.
+  - [ ] Missing-value challenges: one value hidden, to be worked out from probe measurements.
 - [ ] Concept cards: short guide cards ("what is a pull-up") opened from a part or a diagnostic.
 - [ ] Design rule checks: missing pull-up, no decoupling capacitor, LED over its current rating.
   Extends the "why isn't this working?" checks.
@@ -76,6 +83,18 @@ _Nothing open._
 - [ ] Compare two versions of a circuit: what changed in parts and nets.
 - [ ] Revision history: named snapshots of a circuit, shown with the compare item above.
 - [ ] Microcontroller debugger linked to the schematic: pin changes highlight on the drawing.
+- [ ] Water analogy view: a toggle that draws current as flowing water, voltage as pressure and a
+  capacitor as a tank (suggested for beginners).
+- [ ] Slow-motion charge flow: animated dots along wires, speed in proportion to current.
+- [ ] Phasor view for AC: voltage and current phase as rotating arrows beside the scope.
+- [ ] "Why did this change?": click a node for a short written chain of what sets its voltage.
+- [ ] Component identification quiz: a symbol to name, and the reverse. Fits the quiz system.
+- [ ] Weak-spot review: repeat the question kinds the learner gets wrong most, from the progress
+  already kept in the settings.
+- [ ] Step-through Arduino lessons: a small program beside the schematic, each line explained as it
+  runs (builds on the debugger and breakpoints).
+- [ ] Timer and PWM visualizer: what a register setting does to the pin's waveform.
+- [ ] Printable progress sheet for classroom use (minor).
 
 ## Parts and libraries
 
