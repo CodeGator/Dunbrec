@@ -180,6 +180,12 @@ Unsupported today:
   export item above.
 - [ ] Share a read-only link or single-file bundle that opens into a running simulation.
 - [ ] Embed a live circuit in a web page with a lightweight viewer.
+- [ ] MCP server, so an outside agent can check a design against the real simulator: a separate,
+  headless binary that depends on `dunbrec_core` only, never on the app crate. Read-only and
+  simulate-only: load a circuit file, run the operating point, a transient or an AC sweep, list
+  the parts, run the checks, and return the results. It never writes a circuit. Kept apart from
+  the in-app assistant by rule: the assistant can't call it, and it can't start or steer the
+  assistant. (Proposed 20 December, not yet agreed to build.)
 
 ## Assistant
 
