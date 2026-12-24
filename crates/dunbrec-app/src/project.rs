@@ -1502,6 +1502,7 @@ mod tests {
         let moved = extract_embedded(&mut s, &root, &root).unwrap();
         assert_eq!(moved, vec![("main".into(), "main2.asm".into())]);
         assert_eq!(std::fs::read(&theirs).unwrap(), [0xff, 0xfe]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

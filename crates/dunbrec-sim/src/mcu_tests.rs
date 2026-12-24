@@ -99,12 +99,30 @@ fn start(circuit: Circuit, options: TransientOptions) -> Result<Transient, SimEr
     Transient::with_firmware(circuit, options, &Folder(std::env::temp_dir()))
 }
 
+/// The temporary program folders a test made, deleted when its thread ends (even if the test
+/// fails). Each test runs on a thread of its own.
+#[derive(Default)]
+struct Programs(std::cell::RefCell<Vec<std::path::PathBuf>>);
+
+impl Drop for Programs {
+    fn drop(&mut self) {
+        for dir in self.0.take() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+thread_local! {
+    static PROGRAMS: Programs = Programs::default();
+}
+
 /// A circuit whose MCU runs an assembled program from a temporary .hex
 /// file, to be simulated with [`start`].
 fn circuit_with_program(b: NetlistBuilder, program: &Asm, tag: &str) -> Circuit {
     let folder = format!("dunbrec-mcu-{tag}-{}", std::process::id());
     let dir = std::env::temp_dir().join(&folder);
     std::fs::create_dir_all(&dir).unwrap();
+    PROGRAMS.with(|p| p.0.borrow_mut().push(dir.clone()));
     let image = program.finish().unwrap();
     std::fs::write(dir.join("fw.hex"), dunbrec_mcu::hex::write(&image)).unwrap();
     circuit(with_mcu(b, &format!("{folder}/fw.hex")))

@@ -741,11 +741,29 @@ mod tests {
         assert!(text.contains("A0 = 05"), "{text:?}");
     }
 
+    /// The temporary program folders a test made, deleted when its thread ends (even if the test
+    /// fails). Each test runs on a thread of its own.
+    #[derive(Default)]
+    struct Programs(std::cell::RefCell<Vec<std::path::PathBuf>>);
+
+    impl Drop for Programs {
+        fn drop(&mut self) {
+            for dir in self.0.take() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
+
+    thread_local! {
+        static PROGRAMS: Programs = Programs::default();
+    }
+
     /// A microcontroller on its own, running `program` from a temporary
     /// .hex file. Returns the netlist and the folder holding the file.
     fn mcu_circuit(program: &Asm, tag: &str) -> (Netlist, PathBuf) {
         let dir = std::env::temp_dir().join(format!("dunbrec-live-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        PROGRAMS.with(|p| p.0.borrow_mut().push(dir.clone()));
         let image = program.finish().unwrap();
         std::fs::write(dir.join("fw.hex"), dunbrec_mcu::hex::write(&image)).unwrap();
         let pins: Vec<&str> = dunbrec_mcu::ARDUINO_NAMES.to_vec();

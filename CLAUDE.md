@@ -45,7 +45,8 @@ next branch exists. The steps:
    once failed on a withdrawn crate there while the release build passed, so look at both.
 4. **Check the draft's assets and checksums** (the installer, the portable zip and
    `SHA256SUMS.txt`): download them into a new, empty folder under `target/` and run
-   `sha256sum -c SHA256SUMS.txt` there. Don't run what was downloaded.
+   `sha256sum -c SHA256SUMS.txt` there. Don't run what was downloaded; delete that folder once
+   the check has passed.
 5. **Publish it:** `gh release edit v<version> --draft=false --latest`. Check the tag
    `v<version>` is on the pushed commit. A published release and its tag can't be changed; if
    something is wrong, raise the version.
