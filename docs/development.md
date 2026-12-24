@@ -289,8 +289,15 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   `msiexec /passive`, and starts the app with `--after-update` and a report. The older version
   writes the report and the newer one reads it: keep the argument, and give new fields a serde
   default.
-- The checksum guards the download, not the release: both files come from the same place, and
-  nothing is code-signed.
+- Installed copies install only a release whose `SHA256SUMS.txt` has a valid minisign signature
+  (`SHA256SUMS.txt.minisig`) from the key in `updates/update-key.pub`, embedded in the program and
+  checked in `download::fetch` before the installer is asked for (`verify_sums`; `key` is `None`
+  only for the tests' stand-in server). The maintainer signs with `tools/sign-release.ps1`; the
+  private key (`%USERPROFILE%\.minisign\dunbrec.key`, passphrase-protected) is never in the
+  repository or CI. The key is SLH-DSA, whose signatures are about 10 KB of text, hence
+  `MOST_SIGNATURE`. A lost key can't be replaced for installed copies; rotating it means shipping
+  a release signed with the old key that carries the new one. The installer is not
+  Authenticode-signed. Copies older than the first signed release don't check.
 - Tests never reach GitHub or run an installer: set the app's `updater` (`updates::Setup`) to
   `updates::stand_in`, `stand_in_files` and stand-in functions.
 
