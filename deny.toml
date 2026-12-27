@@ -14,7 +14,10 @@ yanked = "deny"
 # ttf-parser (RUSTSEC-2026-0192, with egui) are no longer looked after, nor are zbus_names,
 # zvariant and zvariant_derive (RUSTSEC-2026-0370 to -0372, Linux only, with rfd). None reports a
 # vulnerability. Update them with egui.
-ignore = []
+# zbus (RUSTSEC-2026-0724, a message can cut a program off from D-Bus) is Linux only, with eframe's
+# accessibility: it is in no Windows build. Its users there don't yet allow a fixed version.
+# Drop this when egui brings one.
+ignore = ["RUSTSEC-2026-0724"]
 
 [sources]
 unknown-registry = "deny"
