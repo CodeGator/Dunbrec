@@ -19,6 +19,7 @@ mod canvas;
 mod code_ui;
 mod connectors;
 mod cpp_tokens;
+mod data_folder;
 mod debugger_ui;
 mod dialog;
 mod dock;
@@ -166,11 +167,14 @@ fn main() -> eframe::Result {
             )),
         // A screenshot run does not remember where its window was.
         persist_window: shot.is_none(),
-        persistence_path: shot.as_ref().map(|_| {
-            let path = std::env::temp_dir().join("dunbrec-screenshot-storage.ron");
-            let _ = std::fs::remove_file(&path);
-            path
-        }),
+        persistence_path: match &shot {
+            Some(_) => {
+                let path = std::env::temp_dir().join("dunbrec-screenshot-storage.ron");
+                let _ = std::fs::remove_file(&path);
+                Some(path)
+            }
+            None => data_folder::storage("app.ron"),
+        },
         ..Default::default()
     };
     // The splash screen is a program of its own, run to its end before the real window is made:

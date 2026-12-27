@@ -451,7 +451,7 @@ impl DunbrecApp {
             other => (other, None),
         };
         let mut app = Self::opened(cc, startup);
-        let copies = eframe::storage_dir("Dunbrec").map(|d| d.join("recovery"));
+        let copies = crate::data_folder::storage("recovery");
         app.recovery = crate::recovery::Recovery::new(copies);
         app.offer_recovery();
         if let Some(report) = report {

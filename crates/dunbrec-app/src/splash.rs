@@ -47,6 +47,7 @@ pub(crate) fn run() -> eframe::Result {
             .with_always_on_top(),
         centered: true,
         persist_window: false,
+        persistence_path: crate::data_folder::storage("splash.ron"),
         ..Default::default()
     };
     // Another name from the program's own: eframe keeps each name's saved window size and place,

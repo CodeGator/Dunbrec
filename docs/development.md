@@ -181,7 +181,7 @@ python tools/make_icon.py   # regenerate assets/dunbrec.png and .ico
   `schematic_mut` (which is for changes that are not edits). Test saving while typing with real key
   events.
 - **Crash recovery** (`recovery.rs`, `app/recover.rs`): each dirty circuit or program has a copy
-  in `%APPDATA%\Dunbrec\data\recovery\<session>`, brought up to date at the end of a frame. A
+  in `%APPDATA%\CodeGator\Dunbrec\data\recovery\<session>`, brought up to date at the end of a frame. A
   session holds a lock on its folder; one whose lock can be taken was not closed properly, and its
   copies are offered when their project is opened. Only `on_exit` removes a session's folder: don't
   do it on drop, which a panic also reaches. Copies are found by the project file's path, so a

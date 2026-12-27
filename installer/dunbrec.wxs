@@ -21,16 +21,10 @@
     <Icon Id="dunbrec.ico" SourceFile="$(var.AssetsDir)\dunbrec.ico" />
     <Property Id="ARPPRODUCTICON" Value="dunbrec.ico" />
 
-    <!-- The screens: welcome, folder, confirm. WiX's set also has a licence
-         page, which is stepped over: the GPL asks nobody to accept it in order
-         to install. An update from inside Dunbrec shows none of them. -->
+    <!-- The screens: welcome, license (which must be accepted), folder, confirm. An
+         install with no UI, or with /passive, shows none of them. -->
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
-    <UI>
-      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg"
-               Order="5" Condition="NOT Installed" />
-      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg"
-               Order="5" />
-    </UI>
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.License)" />
 
     <!-- A newer version goes where the installed one is: the folder is written
          to the registry (below) and read back here, unless one is given on the

@@ -30,6 +30,11 @@ $out = Join-Path $root "target\installer"
 New-Item -ItemType Directory -Force $out | Out-Null
 $msi = Join-Path $out "Dunbrec-$version-x64.msi"
 
+# The installer shows the license as rich text.
+$license = Join-Path $out "license.rtf"
+$body = (Get-Content -LiteralPath LICENSE -Raw) -replace '([\\{}])', '\$1' -replace '\r?\n\r?\n', '\par\par ' -replace '\r?\n', ' '
+Set-Content -LiteralPath $license -Encoding ascii -Value "{\rtf1\ansi{\fonttbl{\f0 Segoe UI;}}\f0\fs18 $body}"
+
 Write-Host "Building installer $msi ..."
 wix build installer\dunbrec.wxs -arch x64 -ext WixToolset.UI.wixext `
     -d "Version=$version" `
@@ -37,6 +42,7 @@ wix build installer\dunbrec.wxs -arch x64 -ext WixToolset.UI.wixext `
     -d "BinDir=$(Join-Path $root 'target\release')" `
     -d "AssetsDir=$(Join-Path $root 'assets')" `
     -d "RootDir=$root" `
+    -d "License=$license" `
     -o $msi
 if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 Write-Host "Done: $msi"
